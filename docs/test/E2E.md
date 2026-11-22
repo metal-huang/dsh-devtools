@@ -1,0 +1,94 @@
+# DSH 插件 E2E 规范（dsh-plugin-e2e）
+
+> 目标：**一套插件无关的 E2E 复用器**，每个 DSH 插件仓库只加 `e2e.config.mjs` + 一个 spec，就能复用同一套「隔离实例 + mock 模型 + Playwright + 感知」流程。
+> 边界：不 vendor harness、不依赖 DSH 源码树、工具仅 devDependency；每次 run 独立 `DSH_HOME` + 随机端口，多项目/并行互不污染。
+
+## 一、接入（每个插件仓库只做这 3 步）
+
+1. 把引擎加为开发依赖（本机用 link，发布后换版本号）：
+   ```json
+   "devDependencies": { "dsh-plugin-e2e": "link:<你的 devtools 路径>/packages/dsh-plugin-e2e" },
+   "scripts": { "e2e": "dsh-plugin-e2e run" }
+   ```
+2. 写 `e2e.config.mjs`（见字段表）。
+3. 写 `e2e/<name>.spec.mjs`（`export default async function ({ page, h, expect, expectClose }) { ... }`，**不 import 引擎包**，由 CLI 注入上下文）。
+
+## 二、`e2e.config.mjs` 字段
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `plugin` | ✓ | 目标插件目录（含 `package.json` 的 `dsh.bundle`；指向其**构建产物**目录，含 `client.js`） |
+| `spec` | ✓ | spec 相对路径，默认 `e2e/spec.mjs` |
+| `out` |  | 产物目录，默认 `.tmp/e2e`（务必 gitignore） |
+| `home` |  | 复用预热好的隔离 home（profile 已生成，启动快）；不给则每次新建临时 home（首次可能慢） |
+| `keepHome` |  | 保留 home（配合 `home` 复用） |
+| `channel` |  | Playwright 浏览器频道，默认 `msedge`（用系统 Edge，免下载） |
+| `extraPatch` |  | 额外 cordis patch（追加到 mock provider patch 之后） |
+| `dshCli` |  | 安装版 `dsh` CLI 路径，默认自动指向桌面安装位置，可用 `DSH_CLI` 覆盖 |
+| `bootWaitMs` / `dismissOnboarding` |  | 启动后等待毫秒 / 是否自动关「预览版说明」引导弹窗（默认 true） |
+
+## 三、spec 契约
+
+CLI 注入：`{ page, h, expect, expectClose, emit, instance }`
+- `page`：Playwright Page（已导航到隔离实例、已关引导）。
+- `h.enableSetting(page, key, value)`：写 localStorage 开关。
+- `h.mockPost(page, pattern, body, status?)`：拦某请求返回固定 JSON（浏览器层 mock，避免真模型）。
+- `h.typeDraft(page, text)`：主输入框键入草稿。
+- `h.clickAttr(page, 'data-xxx')`：点带该 data-* 属性的按钮。
+- `h.rects(page, prevSel, cardSel)`：取几何 `{leftDiff,widthDiff,gapAboveCard,...}`。
+- `h.shot(name)`：截图到 `out/name.png`。
+- `expect(cond,msg)` / `expectClose(actual,expected,tol,msg)`：断言，失败抛错 → CLI 记 FAIL、退出码 1。
+
+## 四、产物（感知）
+每次 run 在 `out/` 产出：
+- `events.json`：结构化事件流 `{ts,phase,status,detail}`（stage/step 级）。
+- `summary.json`：`{failed, plugin, spec, outDir, events}`。
+- `<name>.png`：spec 里 `h.shot(name)` 的每步截图。
+- `trace.zip`：Playwright trace（`npx playwright show-trace trace.zip` 回放）。
+
+## 五、退出码与开关
+`dsh-plugin-e2e run [--config e2e.config.mjs] [--plugin <dir>] [--spec <file>] [--out <dir>] [--channel msedge|chromium] [--keep-on-failure] [--keep-home]`
+- 退出码：`0` PASS / `1` FAIL。
+- `--keep-on-failure`：失败时**保留实例与进程**，打印实例 URL，供人工接手（`--inspect` 产物同 `out/`）。
+
+## 六、已知坑（踩过）
+1. **引导弹窗**：「预览版说明」模态会让背景 `inert`，必须先点「继续」（引擎默认自动关，可用 `dismissOnboarding:false` 关掉此行为）。
+2. **输入框 inert 无模型**：隔离 profile 默认无模型 → 编辑器禁用。引擎注入 **mock provider**（`llm-pi-ai` + `agent-default-model`）只为解锁输入框；真正的业务请求由 spec 的 `mockPost` 拦。
+3. **browse/扩展只能 observe、不能 mock 请求**：所以浏览器层用 **Playwright**（系统 Edge），不用扩展。
+4. **PowerShell 坑**：`$home` 是只读自动变量；按命令行文本 `-match` 杀进程会把"跑命令的宿主进程"自己匹配杀掉（尤其命令文本里带 `--no-open`/插件名时）——**不要用命令行文本匹配做清理**。
+5. **上下文型 UI**：某些插件（如 dsh-subagent-resume）的 UI 只在特定上下文（子代理子会话）渲染；普通会话断言不到时，用其客户端注入的 `style[data-plugin]` 等 DOM 证据做"已装载"smoke。
+
+## 七、CI（模板）
+E2E 需要**已安装 DSH 桌面版 + 系统 Edge**，因此跑在 **self-hosted Windows** runner 上（云端 Linux 无桌面版）。每个插件仓库：
+```yaml
+# .github/workflows/e2e.yml（模板，需 self-hosted windows + 已装 DSH + Edge）
+name: e2e
+on: [push, pull_request]
+jobs:
+  e2e:
+    runs-on: [self-hosted, windows]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build            # 确保 client.js 产物存在
+      - run: npm run e2e              # dsh-plugin-e2e run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: e2e-artifacts, path: .tmp/e2e }
+```
+
+## 九 · 两种通道、金标准与 CI（P1 进展）
+- `lane:'browser'`（默认）：Playwright 真 GUI；金标准 `h.golden(name)`（像素：首次创建、之后精确 sha match/diff）、`h.aria(name)`（aria 快照文本比对）。
+- `lane:'http'`：headless 行为通道——自带 mock 当模型 + 直接 POST 插件 host 路由断言（无浏览器、秒级）。
+- `lane:'stdio'`：真行为通道——启动 shipped `sdk` profile，用 **stdio JSON-RPC** 驱动真实 harness，模型走自带 mock；证据取自 JSON-RPC **事件流**（会话日志是 zstd 压缩的）。注意：依赖 `webServer` 服务的插件（如带 HTTP 路由的）在 sdk 下不激活，属预期。
+- 自带 mock server：`dsh-plugin-e2e mock-server`；序列 success/stall/tool_call（`/v1/models` + `/v1/chat/completions` SSE/JSON）。
+- CI 模板：`docs/test/ci/e2e-web.yml`（ubuntu/chromium）、`e2e-desktop.yml`（windows `_electron`，**待实现驱动**）。
+- Linux 从 npm 起 web **实测可行且已端到端跑通**：`npm i @deepseek-ai/dsh@0.2.2-rc.5`（**必须钉版本**）→ `dsh --profile web --no-open` 无桌面可起；再装 Playwright chromium + 系统库（`libnss3 libnspr4 …`）、给隔离 home **seed 一个默认工作区**（否则输入框禁用"Choose a workspace to start"），preview-dock **browser lane 在 WSL Linux PASS**（截图/trace 产出）。⚠️ 坑：`dsh-web-app` 的 npm `latest` 指向过期坏版本 `0.0.1-rc.1`（E404）；另 WSL 默认缺中文字体（豆腐块，纯视觉，装 `fonts-noto-cjk` 即可）。
+- 仍未完成：stdio agent-loop 通道、electron 桌面驱动。
+- **Linux 依赖清单（Ubuntu/Debian）**：`libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2`（chromium 运行库）+ **`fonts-noto-cjk`（否则中文截图豆腐块/□□□）**。`npx playwright install --with-deps chromium` 会装浏览器本体及多数系统库，但**不含 CJK 字体**，需单独 `apt-get install fonts-noto-cjk`。
+
+## 八、无密钥 replay（后续，暂缓）官方做法：禁用真实 adapter 行 + `installLlmReplay` 在空 provider 目录回放录制的会话日志（`DSH_SNAPSHOT=record` 带 key 录一次，之后无密钥确定性回放）；另提供 `dsh-llm-mock-server`（脚本化 OpenAI 兼容）、`dsh-llm-replay` 包。
+- 现阶段**未采用 replay**：用 mock provider + `mockPost` 即可跨项目验证，无需真实 key/日志。
+- 若要用 replay：需解决 ① fixture 来源与授权（无日志需真实 key 录一次并脱敏）；② `installLlmReplay` 能否黑盒外置（官方车道是进程内 scaffold，未必能直接外置）。**先验证跨项目复用（已完成），再投入 replay。**

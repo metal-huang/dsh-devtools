@@ -1,0 +1,25 @@
+# 模板：插件仓库 .github/workflows/e2e-desktop.yml —— Desktop(_electron) 车道（windows-2022）。
+# ⚠️ 需要引擎提供"启动打包版 DSH 的 Electron 驱动"（当前为 roadmap，未实现）。
+# 思路：windows-2022 + 安装/打包 DSH 桌面 + Playwright _electron 驱动，跑同一 config+spec。
+name: e2e-desktop
+on: [push, pull_request]
+jobs:
+  e2e-desktop:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      # 安装 DSH 桌面版（或构建打包版），并把 DSH_CLI 指到其 cli
+      - name: Run E2E (desktop _electron lane)
+        env:
+          DSH_CLI: C:\path\to\dsh-install\resources\runtime\cli\bin\dsh.cmd
+        run: npx dsh-plugin-e2e run --config e2e.config.mjs --lane desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-desktop-artifacts
+          path: .tmp/e2e
