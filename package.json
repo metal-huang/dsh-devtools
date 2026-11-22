@@ -1,0 +1,6 @@
+{
+  "name": "dsh-devtools",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"]
+}
