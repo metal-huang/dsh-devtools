@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+// dsh-plugin-e2e run —— 读 e2e.config.mjs，起隔离实例 + 浏览器，跑 spec，产出事件/截图/trace/断言结果。
+import { pathToFileURL, fileURLToPath } from 'node:url'
+import { resolve, dirname, isAbsolute, join } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { startInstance } from './instance.mjs'
+import { runStdioLane } from './stdio.mjs'
+import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, clickAttr, rects, golden, goldenAria } from './browser.mjs'
+import { createPerception } from './perception.mjs'
+import { expect, expectClose } from './index.mjs'
+
+function parseArgs(argv) {
+  const out = { _: [] }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a.startsWith('--')) {
+      const key = a.slice(2)
+      const next = argv[i + 1]
+      if (next === undefined || next.startsWith('--')) out[key] = true
+      else {
+        out[key] = next
+        i++
+      }
+    } else out._.push(a)
+  }
+  return out
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2))
+  const cwd = process.cwd()
+  const sub = args._[0] || 'run'
+  if (sub === 'print-skill') return printSkill()
+  if (sub === 'install-skill') return installSkill(args, cwd)
+  if (sub === 'init') return initScaffold(args, cwd)
+  if (sub === 'mock-server') {
+    const { startMockServer } = await import('./mock-server.mjs')
+    const s = await startMockServer()
+    console.log(JSON.stringify({ t: 'ready', url: s.url, port: s.port }))
+    return
+  }
+  if (sub !== 'run') throw new Error(`未知子命令: ${sub}（可用: run | print-skill | install-skill | init | mock-server）`)
+  const configPath = resolve(cwd, args.config || 'e2e.config.mjs')
+  const configDir = dirname(configPath)
+  const mod = await import(pathToFileURL(configPath).href)
+  const config = mod.default || mod
+
+  const plugin = resolve(configDir, args.plugin || config.plugin || '.')
+  const specPath = resolve(configDir, args.spec || config.spec || 'e2e/spec.mjs')
+  const outDir = resolve(configDir, args.out || config.out || '.tmp/e2e')
+  await mkdir(outDir, { recursive: true })
+
+  const lane = config.lane || 'browser'
+  if (lane === 'http') return runHttpLane({ config, plugin, specPath, outDir })
+  if (lane === 'stdio') return runStdioLaneCli({ config, plugin, specPath, outDir })
+
+  const p = createPerception(outDir)
+  let instance
+  let browserBox
+  let failed = false
+  let error
+
+  try {
+    p.emit('config', 'ok', { plugin, spec: specPath, out: outDir })
+    instance = await startInstance({
+      plugin,
+      home: config.home || process.env.DSH_E2E_HOME,
+      keepHome: Boolean(args['keep-home'] || config.keepHome),
+      extraPatch: config.extraPatch,
+      dshCli: config.dshCli,
+    })
+    p.emit('instance', 'ok', { url: instance.url, port: instance.port })
+
+    browserBox = await launchBrowser({ channel: args.channel || config.channel, headless: config.headless })
+    const { context, page } = browserBox
+    await p.startTrace(context)
+
+    await page.goto(instance.url, { waitUntil: 'domcontentloaded', timeout: 60000 })
+    await page.waitForTimeout(config.bootWaitMs || 5000)
+    if (config.dismissOnboarding !== false) await dismissOnboarding(page)
+    p.emit('browser', 'ok', { url: page.url() })
+
+    const specMod = await import(pathToFileURL(specPath).href)
+    const spec = specMod.default
+    const h = {
+      enableSetting,
+      mockPost,
+      typeDraft,
+      clickAttr,
+      rects,
+      shot: (name) => p.shot(page, name),
+      dismissOnboarding: () => dismissOnboarding(page),
+      golden: (name, opts = {}) => golden(page, name, { goldenDir: join(outDir, 'golden'), ...opts }),
+      aria: (name, opts = {}) => goldenAria(page, name, { dir: join(outDir, 'aria'), ...opts }),
+    }
+    p.emit('spec:start', 'ok', {})
+    await spec({ page, h, expect, expectClose, emit: p.emit, instance })
+    p.emit('spec:done', 'ok', {})
+  } catch (e) {
+    failed = true
+    error = String((e && e.stack) || e)
+    p.emit('error', 'fail', { error })
+    try {
+      if (browserBox && browserBox.page) await browserBox.page.screenshot({ path: join(outDir, 'error.png') })
+    } catch {}
+  } finally {
+    try {
+      if (browserBox) {
+        await p.stopTrace(browserBox.context)
+        await browserBox.browser.close()
+      }
+    } catch {}
+    const keep = args['keep-on-failure'] || config.keepOnFailure
+    if (instance && !(failed && keep)) {
+      await instance.stop()
+      p.emit('instance:stop', 'ok', {})
+    } else if (instance) {
+      console.log('\n[keep-on-failure] 实例保留：' + instance.url)
+    }
+    await p.writeReport({ failed, error, plugin, spec: specPath, outDir })
+    console.log('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    console.log('artifacts: ' + outDir)
+    // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
+    process.exit(failed ? 1 : 0)
+  }
+}
+
+const SKILL_PATH = fileURLToPath(new URL('../skill/SKILL.md', import.meta.url))
+
+/** 打印随包发布的 skill（接入说明书）。 */
+async function printSkill() {
+  process.stdout.write(await readFile(SKILL_PATH, 'utf8'))
+}
+
+/** 把 skill 复制到目标 skills 目录（默认 ./.dsh/skills/dsh-plugin-e2e），便于 agent 自动发现。 */
+async function installSkill(args, cwd) {
+  const dir = resolve(cwd, args.dir || args._[1] || '.dsh/skills/dsh-plugin-e2e')
+  await mkdir(dir, { recursive: true })
+  const dest = resolve(dir, 'SKILL.md')
+  await writeFile(dest, await readFile(SKILL_PATH, 'utf8'))
+  console.log('已安装 skill → ' + dest)
+}
+
+/** 在目标仓库生成 e2e.config.mjs + e2e/e2e.spec.mjs 骨架（已存在则不覆盖）。 */
+async function initScaffold(args, cwd) {
+  const cfgPath = resolve(cwd, 'e2e.config.mjs')
+  const specDir = resolve(cwd, 'e2e')
+  const specPath = resolve(specDir, 'e2e.spec.mjs')
+  await mkdir(specDir, { recursive: true })
+  const cfg = `// dsh-plugin-e2e 配置：plugin 指向本插件构建产物目录，spec 指向本 spec。
+export default {
+  plugin: '.',
+  spec: 'e2e/e2e.spec.mjs',
+  out: '.tmp/e2e',
+  channel: 'msedge',
+}
+`
+  const spec = `// 示例 spec：由 dsh-plugin-e2e 注入 { page, h, expect, expectClose }。
+export default async function ({ page, h, expect }) {
+  await h.shot('home')
+  expect(true, '跑通了')
+}
+`
+  const created = []
+  for (const [p, body] of [[cfgPath, cfg], [specPath, spec]]) {
+    try {
+      await readFile(p)
+    } catch {
+      await writeFile(p, body)
+      created.push(p)
+    }
+  }
+  console.log(created.length ? '已生成: ' + created.join(', ') : 'config/spec 已存在，未覆盖')
+  console.log('下一步：编辑 e2e.config.mjs 与 e2e/e2e.spec.mjs，然后 dsh-plugin-e2e run')
+}
+
+/** headless HTTP/行为通道：起自带 mock + 隔离实例（模型指向 mock），直接 POST 插件 host 路由断言。 */
+async function runHttpLane({ config, plugin, specPath, outDir }) {
+  const p = createPerception(outDir)
+  let inst
+  let mock
+  let failed = false
+  let error
+  try {
+    p.emit('lane', 'ok', { lane: 'http' })
+    const { startMockServer } = await import('./mock-server.mjs')
+    mock = await startMockServer({
+      port: 0,
+      sequence: config.mock?.sequence,
+      successText: config.mock?.successText,
+      toolName: config.mock?.toolName,
+      toolArguments: config.mock?.toolArguments,
+    })
+    p.emit('mock', 'ok', { url: mock.url })
+    inst = await startInstance({
+      plugin,
+      home: config.home || process.env.DSH_E2E_HOME,
+      keepHome: Boolean(config.keepHome),
+      extraPatch: config.extraPatch,
+      dshCli: config.dshCli,
+      mockBaseURL: mock.url,
+    })
+    p.emit('instance', 'ok', { url: inst.url, port: inst.port })
+    const origin = new URL(inst.url).origin
+    const jsonOf = async (r) => {
+      let json = null
+      try {
+        json = await r.json()
+      } catch {}
+      return { status: r.status, json }
+    }
+    const h = {
+      post: (path, body, init = {}) =>
+        fetch(origin + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...init }).then(jsonOf),
+      get: (path) => fetch(origin + path).then(jsonOf),
+    }
+    const spec = (await import(pathToFileURL(specPath).href)).default
+    p.emit('spec:start', 'ok', {})
+    await spec({ instance: inst, mock, h, expect, expectClose, emit: p.emit })
+    p.emit('spec:done', 'ok', {})
+  } catch (e) {
+    failed = true
+    error = String((e && e.stack) || e)
+    p.emit('error', 'fail', { error })
+  } finally {
+    if (mock) await mock.close().catch(() => {})
+    if (inst) await inst.stop().catch(() => {})
+    await p.writeReport({ lane: 'http', failed, error, plugin, spec: specPath, outDir })
+    console.log('\n=== dsh-e2e(http) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    console.log('artifacts: ' + outDir)
+    process.exit(failed ? 1 : 0)
+  }
+}
+
+/** stdio 行为通道 CLI 包装：感知 + 报告 + 退出码。 */
+async function runStdioLaneCli({ config, plugin, specPath, outDir }) {
+  const p = createPerception(outDir)
+  let failed = false
+  let error
+  try {
+    p.emit('lane', 'ok', { lane: 'stdio' })
+    await runStdioLane({ config, plugin, specPath, outDir, emit: p.emit, expect, expectClose })
+  } catch (e) {
+    failed = true
+    error = String((e && e.stack) || e)
+    p.emit('error', 'fail', { error })
+  } finally {
+    await p.writeReport({ lane: 'stdio', failed, error, plugin, spec: specPath, outDir })
+    console.log('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    console.log('artifacts: ' + outDir)
+    process.exit(failed ? 1 : 0)
+  }
+}
+
+main().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})
