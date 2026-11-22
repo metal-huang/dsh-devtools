@@ -24,7 +24,7 @@
 | `keepHome` |  | 保留 home（配合 `home` 复用） |
 | `channel` |  | Playwright 浏览器频道，默认 `msedge`（用系统 Edge，免下载） |
 | `extraPatch` |  | 额外 cordis patch（追加到 mock provider patch 之后） |
-| `dshCli` |  | 安装版 `dsh` CLI 路径，默认自动指向桌面安装位置，可用 `DSH_CLI` 覆盖 |
+| `dshCli` |  | `dsh` CLI 路径；默认取 `DSH_CLI`，否则用 PATH 里的 `dsh`/`dsh.cmd`（**不再内置任何机器绝对路径**）——建议显式设 `DSH_CLI` |
 | `bootWaitMs` / `dismissOnboarding` |  | 启动后等待毫秒 / 是否自动关「预览版说明」引导弹窗（默认 true） |
 
 ## 三、spec 契约
