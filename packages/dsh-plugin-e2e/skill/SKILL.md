@@ -11,44 +11,53 @@ description: 给任意 DSH 插件加/跑浏览器 E2E（隔离实例 + mock 模�
 1. 安装（一次性）：
    ```sh
    npm i -D dsh-plugin-e2e
-   npx playwright install chromium   # 首次需要（本地也可 channel:msedge 用系统 Edge）
+   npx dsh-plugin-e2e install-browser   # 下载 chromium（本地也可 channel:'msedge' 用系统 Edge）
    ```
 2. 生成骨架：
    ```sh
-   npx dsh-plugin-e2e init           # 生成 e2e.config.mjs + e2e/e2e.spec.mjs
+   npx dsh-plugin-e2e init             # 生成 e2e.config.mjs + e2e/e2e.spec.mjs
    ```
    编辑 `e2e.config.mjs` 的 `plugin`（指向本插件构建产物目录），写 `e2e/*.spec.mjs`。
 3. 跑：
    ```sh
-   npx dsh-plugin-e2e run            # 默认读 ./e2e.config.mjs
-   npx dsh-plugin-e2e run --keep-on-failure   # 失败保留实例并打印 URL
+   npx dsh-plugin-e2e run              # 默认读 ./e2e.config.mjs
+   npx dsh-plugin-e2e run --keep-on-failure   # 失败保留实例，summary.url 里有 URL
+   npx dsh-plugin-e2e run --json       # 机器可读结果（含 summary.json）
    ```
-   产物落 `out/`：`events.json` / `summary.json` / `*.png` / `trace.zip`。
 
-## spec 契约（CLI 注入）
-`export default async function ({ page, h, expect, expectClose, emit, instance }) { ... }`
-- `h.enableSetting(page,key,val)`：写 localStorage 开关。
-- `h.mockPost(page, pattern, body)`：拦请求返回固定 JSON（浏览器层 mock，不花模型额度）。
-- `h.typeDraft(page,text)` / `h.clickAttr(page,'data-xxx')` / `h.rects(page,prevSel,cardSel)` / `h.shot(name)`。
-- `expect(cond,msg)` / `expectClose(actual,expected,tol,msg)`：断言，失败→退出码 1。
+## spec 契约（CLI 注入，无需 import）
+```js
+export default async function ({ page, h, expect, expectClose, emit, instance }) {
+  await h.enableSetting(page, 'myplugin.someFlag', '1')
+  await h.mockPost(page, '**/myplugin/api', { ok: true, text: '...' })
+  await h.typeDraft(page, '草稿')
+  await h.clickAttr(page, 'data-myplugin-btn')
+  const g = await h.rects(page, '.my-preview', '[data-composer-card]')
+  expectClose(g.widthDiff, 0, 2, '预览宽度应等于输入框卡片')
+  await h.shot('result')          // h.shot(name)
+}
+```
+> 也支持 `import { defineSpec } from 'dsh-plugin-e2e'` 包裹（恒等）；两者等价。
+
+## h 助手
+- browser：`enableSetting / mockPost / typeDraft / clickAttr / click(sel) / waitFor(sel) / smoke(attr) / rects / shot(name) / golden(name) / aria(name) / dismissOnboarding`
+- http：`h.post(path,body)` / `h.get(path)`
+- stdio：`h.prompt(text)` → `{turnEnd,events,mockRequests}`；`h.readLog(sessionId)`
+- 断言：`expect(cond,msg)` / `expectClose(actual,expected,tol,msg)`，失败→退出码 1。
 
 ## 配置字段
-`plugin`(✓目标插件构建产物目录) / `spec` / `out`(默认 .tmp/e2e) / `channel`(默认 msedge；CI 可 chromium) / `home`(复用预热隔离 home；也可用环境变量 `DSH_E2E_HOME`) / `keepHome` / `dshCli`(默认自动找安装版，可用 `DSH_CLI` 覆盖) / `dismissOnboarding`。
+`plugin`(✓) / `spec` / `out`(默认 .tmp/e2e) / `lane`(browser|http|stdio) / `channel`(msedge|chromium) / `trace`(on-failure|always|off，默认 on-failure) / `failOnPageError`(bool) / `home`(复用预热 home，或 `DSH_E2E_HOME`) / `keepHome` / `keepOnFailure` / `dshCli`(**默认取 DSH_CLI，否则 PATH 的 dsh/dsh.cmd；Windows 桌面版示例 `C:\...\resources\runtime\cli\bin\dsh.cmd`**) / `dismissOnboarding`。
 
-## 引擎会做什么（插件无关）
-临时 `DSH_HOME` + 从 shipped `web` 模板建 profile + 按插件 `package.json` junction 接线 + 注入 mock provider（解锁输入框）+ 起 `dsh web` + 抓 token URL + 启动浏览器；跑完清理。每次独立 home + 随机端口，不碰你的真实实例。
+## 三种通道 + 金标准
+- `lane:'browser'`（默认）：Playwright 真 GUI；`h.golden(name)` 像素金标准（首次创建、之后 sha match/diff）、`h.aria(name)` aria 快照。
+- `lane:'http'`：headless（无浏览器、秒级）——自带 mock 当模型，`h.post` 打插件 host 路由断言。
+- `lane:'stdio'`：shipped `sdk` profile + stdio JSON-RPC 驱动真 harness，证据取事件流/读盘日志。
+- 自带 mock：`npx dsh-plugin-e2e mock-server`（success/stall/tool_call，OpenAI 兼容，不依赖 DSH 源码）。
 
 ## 坑（省排查）
 - 「预览版说明」引导弹窗会让背景 inert —— 引擎默认自动点「继续」。
-- 隔离 profile 无模型 → 输入框 inert；引擎注入 mock provider 解锁（业务请求由 spec 的 `mockPost` 拦）。
-- 扩展/browse 只能 observe、不能 mock 请求 → 浏览器层用 Playwright（系统 Edge 或 chromium）。
-- 首次全新 home 可能较慢：用 `home`/`DSH_E2E_HOME` 复用预热好的隔离 home。
-- 上下文型 UI（如某些插件只在子会话渲染）：用其客户端注入的 `style[data-plugin]` 等 DOM 证据做"已装载"smoke。
-- 只作 devDependency，不进插件发布产物。
-
-## 两种通道 + 金标准（P1）
-- `lane:'browser'`（默认）：Playwright 真 GUI；用 `h.golden(name)` 做像素金标准（首次创建、之后 sha match/diff）、`h.aria(name)` 做 aria 快照比对。
-- `lane:'http'`：headless 行为通道（无浏览器、秒级）——自带 mock 当模型，直接 `h.post(插件host路由, body)` 断言返回。
-- `lane:'stdio'`：真行为通道——起 shipped `sdk` profile，用 stdio JSON-RPC 驱动真实 harness（`h.prompt(text)` 返回 {turnEnd,events,mockRequests}），模型走自带 mock；证据取事件流。
-- 自带 mock：`npx dsh-plugin-e2e mock-server`（success/stall/tool_call 序列，OpenAI 兼容，不依赖 DSH 源码）。
-- CI 模板见包仓库 `docs/test/ci/`（ubuntu web / windows _electron 占位）。
+- 隔离 profile 无模型 → 输入框 inert；引擎注入 mock provider 解锁（业务请求由 `mockPost` 拦）。
+- 扩展/browse 只能 observe、不能 mock 请求 → 用 Playwright（msedge 或 chromium）。
+- 首次全新 home 可能较慢：用 `home`/`DSH_E2E_HOME` 复用预热 home。
+- 上下文型 UI（只在子会话渲染）：用其客户端注入的 `style[data-plugin]` 做"已装载"smoke（`h.smoke`）。
+- Linux 需 chromium 系统库 + `fonts-noto-cjk`；只作 devDependency，不进插件发布产物。

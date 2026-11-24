@@ -26,6 +26,9 @@
 | `extraPatch` |  | 额外 cordis patch（追加到 mock provider patch 之后） |
 | `dshCli` |  | `dsh` CLI 路径；默认取 `DSH_CLI`，否则用 PATH 里的 `dsh`/`dsh.cmd`（**不再内置任何机器绝对路径**）——建议显式设 `DSH_CLI` |
 | `bootWaitMs` / `dismissOnboarding` |  | 启动后等待毫秒 / 是否自动关「预览版说明」引导弹窗（默认 true） |
+| `lane` |  | `browser`(默认) / `http` / `stdio` |
+| `trace` |  | `on-failure`(默认：成功不存、失败存) / `always` / `off` |
+| `failOnPageError` |  | `true` 时，pageerror / console.error 非空判失败 |
 
 ## 三、spec 契约
 
@@ -35,8 +38,9 @@ CLI 注入：`{ page, h, expect, expectClose, emit, instance }`
 - `h.mockPost(page, pattern, body, status?)`：拦某请求返回固定 JSON（浏览器层 mock，避免真模型）。
 - `h.typeDraft(page, text)`：主输入框键入草稿。
 - `h.clickAttr(page, 'data-xxx')`：点带该 data-* 属性的按钮。
+- `h.click(selector)` / `h.waitFor(selector)` / `h.smoke(attr)`：通用点击 / 等可见 / `[attr]` 已装载证据（返回 bool）。
 - `h.rects(page, prevSel, cardSel)`：取几何 `{leftDiff,widthDiff,gapAboveCard,...}`。
-- `h.shot(name)`：截图到 `out/name.png`。
+- `h.shot(name)`：截图到 `out/name.png`（注意签名是 `h.shot(name)`，不是 `h.shot(page,name)`）。
 - `expect(cond,msg)` / `expectClose(actual,expected,tol,msg)`：断言，失败抛错 → CLI 记 FAIL、退出码 1。
 
 ## 四、产物（感知）
@@ -47,9 +51,11 @@ CLI 注入：`{ page, h, expect, expectClose, emit, instance }`
 - `trace.zip`：Playwright trace（`npx playwright show-trace trace.zip` 回放）。
 
 ## 五、退出码与开关
-`dsh-plugin-e2e run [--config e2e.config.mjs] [--plugin <dir>] [--spec <file>] [--out <dir>] [--channel msedge|chromium] [--keep-on-failure] [--keep-home]`
+`dsh-plugin-e2e run [--config e2e.config.mjs] [--plugin <dir>] [--spec <file>] [--out <dir>] [--channel msedge|chromium] [--keep-on-failure] [--keep-home] [--json]`
 - 退出码：`0` PASS / `1` FAIL。
-- `--keep-on-failure`：失败时**保留实例与进程**，打印实例 URL，供人工接手（`--inspect` 产物同 `out/`）。
+- `--keep-on-failure`：失败时**保留实例与进程**，URL 写入 `summary.json` 的 `url` 字段，供人工接手。
+- `--json`：stdout 额外打印机器可读 summary（同 `out/summary.json`，含 `lane/failed/url/pageErrors/consoleErrors`）。
+- `dsh-plugin-e2e install-browser`：装 chromium（内部调用 playwright-core 的 cli；无需额外 playwright 包）。
 
 ## 六、已知坑（踩过）
 1. **引导弹窗**：「预览版说明」模态会让背景 `inert`，必须先点「继续」（引擎默认自动关，可用 `dismissOnboarding:false` 关掉此行为）。

@@ -1,0 +1,113 @@
+// dsh-plugin-e2e 公共类型（spec 的 ctx / helpers / config）。
+
+export type Lane = 'browser' | 'http' | 'stdio'
+
+export interface E2EConfig {
+  /** 目标插件目录（含 package.json 的 dsh.bundle；指向构建产物目录）。 */
+  plugin: string
+  spec?: string
+  out?: string
+  lane?: Lane
+  /** Playwright 浏览器通道：'msedge' | 'chromium'（chromium=用自带浏览器）。默认 msedge。 */
+  channel?: string
+  headless?: boolean
+  /** 复用预热好的隔离 home；也可用环境变量 DSH_E2E_HOME。 */
+  home?: string
+  keepHome?: boolean
+  keepOnFailure?: boolean
+  extraPatch?: string
+  /** dsh CLI 路径；默认取 DSH_CLI，否则 PATH 的 dsh/dsh.cmd。 */
+  dshCli?: string
+  bootWaitMs?: number
+  dismissOnboarding?: boolean
+  /** trace 录制策略，默认 'on-failure'。 */
+  trace?: 'on-failure' | 'always' | 'off'
+  /** 出现 pageerror / console.error 时是否判失败。 */
+  failOnPageError?: boolean
+  mock?: {
+    sequence?: string[]
+    successText?: string
+    toolName?: string
+    toolArguments?: string
+  }
+}
+
+export interface RectInfo {
+  found: boolean
+  preview?: { left: number; top: number; bottom: number; width: number }
+  card?: { left: number; top: number; width: number }
+  leftDiff?: number
+  widthDiff?: number
+  gapAboveCard?: number
+}
+
+export interface GoldenResult {
+  status: 'created' | 'match' | 'diff'
+  file: string
+  hash?: string
+  prevHash?: string
+}
+
+/** browser 通道 h 助手。 */
+export interface BrowserHelpers {
+  enableSetting(page: unknown, key: string, value: string | number | boolean): Promise<void>
+  mockPost(page: unknown, pattern: string, body: unknown, status?: number): Promise<void>
+  typeDraft(page: unknown, text: string): Promise<void>
+  clickAttr(page: unknown, attr: string): Promise<void>
+  click(page: unknown, selector: string, opts?: { settleMs?: number }): Promise<void>
+  waitFor(page: unknown, selector: string, timeout?: number): Promise<void>
+  smoke(page: unknown, attr: string): Promise<boolean>
+  rects(page: unknown, prevSel: string, cardSel: string): Promise<RectInfo>
+  shot(name: string): Promise<string | undefined>
+  golden(name: string, opts?: { sel?: string }): Promise<GoldenResult>
+  aria(name: string, opts?: { sel?: string }): Promise<{ status: 'created' | 'match' | 'diff'; file: string }>
+  dismissOnboarding(): Promise<void>
+}
+
+export interface HttpResponse {
+  status: number
+  json: any
+}
+export interface HttpHelpers {
+  post(path: string, body: unknown, init?: RequestInit): Promise<HttpResponse>
+  get(path: string): Promise<HttpResponse>
+}
+
+export interface StdioHelpers {
+  prompt(text: string, opts?: { sessionId?: string; timeoutMs?: number }): Promise<{
+    sessionId: string
+    turnEnd: boolean
+    events: any[]
+    mockRequests: number
+    messageId?: string
+  }>
+  readLog(sessionId: string): Promise<{ dir: string; files: string[]; hasTurnEnd: boolean; hasAssistant: boolean; hasUser: boolean; text: string }>
+}
+
+export interface BrowserSpecContext {
+  page: any
+  h: BrowserHelpers
+  expect: typeof expect
+  expectClose: typeof expectClose
+  emit: (phase: string, status: string, detail?: any) => void
+  instance: any
+}
+export interface HttpSpecContext {
+  instance: any
+  mock: any
+  h: HttpHelpers
+  expect: typeof expect
+  expectClose: typeof expectClose
+  emit: (phase: string, status: string, detail?: any) => void
+}
+export interface StdioSpecContext {
+  h: StdioHelpers
+  expect: typeof expect
+  expectClose: typeof expectClose
+  emit: (phase: string, status: string, detail?: any) => void
+  instance: { home: string; url: string }
+}
+
+export function defineSpec<T>(fn: T): T
+export function expect(cond: any, msg?: string): void
+export function expectClose(actual: number, expected: number, tol: number, msg?: string): void

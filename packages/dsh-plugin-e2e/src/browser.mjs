@@ -114,3 +114,25 @@ export async function goldenAria(page, name, opts = {}) {
   }
   return { status: prev.trim() === snap.trim() ? 'match' : 'diff', file }
 }
+
+/** 截图到指定文件（spec 可直接用；CLI 的 h.shot 绑定到感知目录，签名 h.shot(name)）。 */
+export async function shot(page, filePath) {
+  await page.screenshot({ path: filePath })
+  return filePath
+}
+
+/** 点任意选择器（不只 data-*）。 */
+export async function click(page, selector, opts = {}) {
+  await page.locator(selector).first().click(opts)
+  await page.waitForTimeout(opts.settleMs ?? 300)
+}
+
+/** 等元素可见。 */
+export async function waitFor(page, selector, timeout = 15000) {
+  await page.locator(selector).first().waitFor({ state: 'visible', timeout })
+}
+
+/** 插件已装载的 DOM 证据：返回带该 data-* 属性的元素是否存在。 */
+export async function smoke(page, attr) {
+  return (await page.locator(`[${attr}]`).count()) > 0
+}

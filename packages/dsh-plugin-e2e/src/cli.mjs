@@ -5,7 +5,7 @@ import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { startInstance } from './instance.mjs'
 import { runStdioLane } from './stdio.mjs'
-import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, clickAttr, rects, golden, goldenAria } from './browser.mjs'
+import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, clickAttr, click, waitFor, smoke, rects, golden, goldenAria } from './browser.mjs'
 import { createPerception } from './perception.mjs'
 import { expect, expectClose } from './index.mjs'
 
@@ -39,7 +39,26 @@ async function main() {
     console.log(JSON.stringify({ t: 'ready', url: s.url, port: s.port }))
     return
   }
-  if (sub !== 'run') throw new Error(`未知子命令: ${sub}（可用: run | print-skill | install-skill | init | mock-server）`)
+  if (sub === 'install-browser') {
+    // 用 playwright-core 自带 cli 装 chromium（`npx playwright install` 属 playwright 包，core 无该 bin）。
+    const { createRequire } = await import('node:module')
+    const { spawnSync } = await import('node:child_process')
+    const req = createRequire(import.meta.url)
+    let cli = null
+    for (const p of ['playwright-core', 'playwright']) {
+      try {
+        cli = join(dirname(req.resolve(`${p}/package.json`), 'cli.js'))
+        break
+      } catch {}
+    }
+    if (!cli) {
+      console.error('依赖里找不到 playwright(-core) 的 cli，无法安装浏览器；请先 npm install。')
+      process.exit(1)
+    }
+    const r = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' })
+    process.exit(r.status ?? 1)
+  }
+  if (sub !== 'run') throw new Error(`未知子命令: ${sub}（可用: run | print-skill | install-skill | init | mock-server | install-browser）`)
   const configPath = resolve(cwd, args.config || 'e2e.config.mjs')
   const configDir = dirname(configPath)
   const mod = await import(pathToFileURL(configPath).href)
@@ -59,6 +78,8 @@ async function main() {
   let browserBox
   let failed = false
   let error
+  const pageErrors = []
+  const consoleErrors = []
 
   try {
     p.emit('config', 'ok', { plugin, spec: specPath, out: outDir })
@@ -73,6 +94,10 @@ async function main() {
 
     browserBox = await launchBrowser({ channel: args.channel || config.channel, headless: config.headless })
     const { context, page } = browserBox
+    page.on('pageerror', (err) => pageErrors.push(String(err)))
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text())
+    })
     await p.startTrace(context)
 
     await page.goto(instance.url, { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -87,6 +112,9 @@ async function main() {
       mockPost,
       typeDraft,
       clickAttr,
+      click: (sel, opts) => click(page, sel, opts),
+      waitFor: (sel, t) => waitFor(page, sel, t),
+      smoke: (attr) => smoke(page, attr),
       rects,
       shot: (name) => p.shot(page, name),
       dismissOnboarding: () => dismissOnboarding(page),
@@ -96,6 +124,9 @@ async function main() {
     p.emit('spec:start', 'ok', {})
     await spec({ page, h, expect, expectClose, emit: p.emit, instance })
     p.emit('spec:done', 'ok', {})
+    if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
+      throw new Error(`failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`)
+    }
   } catch (e) {
     failed = true
     error = String((e && e.stack) || e)
@@ -104,9 +135,14 @@ async function main() {
       if (browserBox && browserBox.page) await browserBox.page.screenshot({ path: join(outDir, 'error.png') })
     } catch {}
   } finally {
+    const traceMode = config.trace || 'on-failure'
     try {
       if (browserBox) {
-        await p.stopTrace(browserBox.context)
+        if (traceMode === 'always' || (failed && traceMode !== 'off')) {
+          await p.stopTrace(browserBox.context) // 保存 trace.zip
+        } else {
+          await browserBox.context.tracing.stop().catch(() => {}) // 成功且非 always：丢弃 trace
+        }
         await browserBox.browser.close()
       }
     } catch {}
@@ -117,7 +153,9 @@ async function main() {
     } else if (instance) {
       console.log('\n[keep-on-failure] 实例保留：' + instance.url)
     }
-    await p.writeReport({ failed, error, plugin, spec: specPath, outDir })
+    const summary = { lane: 'browser', failed, error, plugin, spec: specPath, outDir, url: instance?.url, trace: traceMode, pageErrors, consoleErrors }
+    await p.writeReport(summary)
+    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     console.log('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     console.log('artifacts: ' + outDir)
     // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
@@ -224,8 +262,11 @@ async function runHttpLane({ config, plugin, specPath, outDir }) {
     p.emit('error', 'fail', { error })
   } finally {
     if (mock) await mock.close().catch(() => {})
+    const url = inst?.url
     if (inst) await inst.stop().catch(() => {})
-    await p.writeReport({ lane: 'http', failed, error, plugin, spec: specPath, outDir })
+    const summary = { lane: 'http', failed, error, plugin, spec: specPath, outDir, url }
+    await p.writeReport(summary)
+    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     console.log('\n=== dsh-e2e(http) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     console.log('artifacts: ' + outDir)
     process.exit(failed ? 1 : 0)
@@ -245,7 +286,9 @@ async function runStdioLaneCli({ config, plugin, specPath, outDir }) {
     error = String((e && e.stack) || e)
     p.emit('error', 'fail', { error })
   } finally {
-    await p.writeReport({ lane: 'stdio', failed, error, plugin, spec: specPath, outDir })
+    const summary = { lane: 'stdio', failed, error, plugin, spec: specPath, outDir, url: config.home || process.env.DSH_E2E_HOME }
+    await p.writeReport(summary)
+    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     console.log('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     console.log('artifacts: ' + outDir)
     process.exit(failed ? 1 : 0)
