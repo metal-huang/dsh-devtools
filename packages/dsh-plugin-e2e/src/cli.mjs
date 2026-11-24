@@ -3,7 +3,7 @@
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { startInstance } from './instance.mjs'
+import { startInstance } from 'dsh-isolated-env'
 import { runStdioLane } from './stdio.mjs'
 import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, clickAttr, click, waitFor, smoke, rects, golden, goldenAria } from './browser.mjs'
 import { createPerception } from './perception.mjs'

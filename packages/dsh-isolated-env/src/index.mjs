@@ -1,9 +1,9 @@
-// 起一个隔离的 DSH web 实例：临时 DSH_HOME + 从 shipped `web` 模板建 profile
-// + 按目标插件 package.json 接线(junction+bundles) + 注入 mock provider + dsh web + 抓 token URL。
+// dsh-isolated-env：一行起一个隔离的 DSH 环境（开发者/测试/CI 复用）。
+// 临时 DSH_HOME + 从 shipped `web` 模板建 profile + 按插件 package.json 接线(junction+bundles)
+// + 注入 mock provider + seed 默认工作区 + 起 dsh web + 抓 token URL；stop() 清理。
 //
-// 硬约束（对应 DSH 官方 e2e 的安全边界）：
-// - 不 vendor harness、不依赖 DSH 源码树：只用安装版 CLI。
-// - 每次 run 独立：独立 DSH_HOME + 随机端口 + mock provider → 多项目/并行互不污染。
+// 硬约束：不 vendor harness、不依赖 DSH 源码树（只用安装版 CLI）；每次独立 DSH_HOME + 随机端口，
+// 多项目/并行互不污染。
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
@@ -12,8 +12,7 @@ import { join, dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
 
-/** 默认安装版 dsh CLI；可用 DSH_CLI 覆盖。 */
-// 不内置任何机器绝对路径：优先 DSH_CLI；否则假定 `dsh` 在 PATH（win32 为 dsh.cmd）。
+/** 默认安装版 dsh CLI；可用 DSH_CLI 覆盖。不内置任何机器绝对路径。 */
 export const DEFAULT_DSH_CLI = process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
 
 /** 预留一个 loopback 端口再释放。 */
@@ -44,7 +43,6 @@ function toCmdline(cmd, args) {
 }
 
 function spawnCmd(cmd, args, opts) {
-  // win32 用 shell（.cmd 需要）；Linux/mac 直接 spawn 参数数组（避免依赖 /bin/sh）。
   if (process.platform === 'win32') return spawn(toCmdline(cmd, args), { ...opts, shell: true })
   return spawn(cmd, args, opts)
 }
@@ -61,7 +59,7 @@ function run(cmd, args, opts) {
 }
 
 /** 给隔离 home seed 一个默认工作区 —— fresh home 无工作区会导致输入框禁用("Choose a workspace to start")。 */
-async function seedWorkspace(home) {
+export async function seedWorkspace(home) {
   const dir = join(home, 'storages')
   await mkdir(dir, { recursive: true })
   const file = join(dir, 'workspace.json')
@@ -78,7 +76,9 @@ async function seedWorkspace(home) {
   await writeFile(file, JSON.stringify(data, null, 2))
 }
 
-function mockPatch(baseURL) {  return `# e2e 专用：给隔离实例一个 mock 模型（baseURL 指向自带 mock server 或占位）。
+/** 生成 mock provider 的 cordis patch（baseURL 可指向自带 mock server 或占位）。 */
+export function mockPatch(baseURL) {
+  return `# devbox 专用：给隔离实例一个 mock 模型（baseURL 指向自带 mock server 或占位）。
 - id: llm-pi-ai
   name: '@deepseek-ai/dsh-llm-pi-ai'
   config:
@@ -103,14 +103,13 @@ function mockPatch(baseURL) {  return `# e2e 专用：给隔离实例一个 mock
 
 async function linkPlugin(profDir, pluginDir) {
   const pkg = JSON.parse(await readFile(join(pluginDir, 'package.json'), 'utf8'))
-  const name = pkg.name // e.g. @local/dsh-prompt-wit
+  const name = pkg.name
   const real = realpathSync(pluginDir)
   const linkPath = join(profDir, 'node_modules', ...name.split('/'))
   await mkdir(dirname(linkPath), { recursive: true })
   try {
     await rm(linkPath, { force: true })
   } catch {}
-  // Windows junction（需要绝对路径）；非 Windows 用 symlink。
   const { symlinkSync } = await import('node:fs')
   symlinkSync(real, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
 
@@ -134,7 +133,7 @@ export async function startInstance(opts) {
   const pluginDir = opts.plugin
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
-  const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-e2e-')))
+  const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
   await mkdir(dshHome, { recursive: true })
   await seedWorkspace(dshHome)
   const env = baseEnv(dshHome)
@@ -144,14 +143,8 @@ export async function startInstance(opts) {
   //    若 home 已被预热（profile 已存在），跳过创建——全新 home 的首次引导可能触发依赖安装而很慢。
   const profPkg = await readFile(join(profDir, 'package.json'), 'utf8').catch(() => null)
   if (profPkg === null) {
-    const made = await run(
-      dshCli,
-      ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'],
-      { env, cwd: dshHome },
-    )
-    if (made.code !== 0) {
-      throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
-    }
+    const made = await run(dshCli, ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'], { env, cwd: dshHome })
+    if (made.code !== 0) throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
   }
 
   // 2) 接线目标插件（读取其 package.json 名称）。

@@ -1,0 +1,10 @@
+{
+  "name": "dsh-isolated-env",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Programmatic isolated DSH environment for development, testing and CI: temp DSH_HOME + shipped profile + plugin wiring + mock provider + seeded workspace + token URL, one call to start/stop.",
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["src/", "README.md"]
+}
