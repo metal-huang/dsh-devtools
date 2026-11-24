@@ -5,6 +5,7 @@
   "fixed": [
     [
       "dsh-isolated-env",
+      "dsh-llm-mock",
       "dsh-plugin-compat",
       "dsh-plugin-e2e",
       "dsh-plugin-doctor"

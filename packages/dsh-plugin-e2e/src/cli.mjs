@@ -34,7 +34,7 @@ async function main() {
   if (sub === 'install-skill') return installSkill(args, cwd)
   if (sub === 'init') return initScaffold(args, cwd)
   if (sub === 'mock-server') {
-    const { startMockServer } = await import('./mock-server.mjs')
+    const { startMockServer } = await import('dsh-llm-mock')
     const s = await startMockServer()
     console.log(JSON.stringify({ t: 'ready', url: s.url, port: s.port }))
     return
@@ -222,7 +222,7 @@ async function runHttpLane({ config, plugin, specPath, outDir }) {
   let error
   try {
     p.emit('lane', 'ok', { lane: 'http' })
-    const { startMockServer } = await import('./mock-server.mjs')
+    const { startMockServer } = await import('dsh-llm-mock')
     mock = await startMockServer({
       port: 0,
       sequence: config.mock?.sequence,

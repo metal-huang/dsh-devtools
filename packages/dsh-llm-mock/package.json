@@ -1,0 +1,10 @@
+{
+  "name": "dsh-llm-mock",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Self-contained, OpenAI-compatible, scriptable mock LLM server for DSH plugin development / testing / CI. No DSH source tree and no real key needed. Sequences: success / stall / tool_call.",
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["src/", "README.md"]
+}

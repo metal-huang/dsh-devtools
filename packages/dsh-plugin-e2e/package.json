@@ -8,7 +8,6 @@
   "types": "./types/index.d.ts",
   "exports": {
     ".": "./src/index.mjs",
-    "./instance": "./src/instance.mjs",
     "./browser": "./src/browser.mjs"
   },
   "files": [
@@ -34,6 +33,7 @@
   },
   "dependencies": {
     "dsh-isolated-env": "*",
+    "dsh-llm-mock": "*",
     "playwright-core": "^1.49.0",
     "pngjs": "^7.0.0",
     "pixelmatch": "^6.0.0"

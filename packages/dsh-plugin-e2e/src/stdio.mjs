@@ -6,7 +6,7 @@ import { realpathSync, symlinkSync, rmSync } from 'node:fs'
 import { zstdDecompressSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { startMockServer } from './mock-server.mjs'
+import { startMockServer } from 'dsh-llm-mock'
 
 const DEFAULT_DSH_CLI = process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
 const q = (s) => (/\s/.test(s) ? `"${s}"` : s)
