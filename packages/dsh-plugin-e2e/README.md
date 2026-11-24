@@ -47,9 +47,10 @@ export default async function ({ page, h, expect, expectClose }) {
 - `stdio` 通道：`h.prompt(text)` → `{ turnEnd, events, mockRequests }`；`h.readLog(sessionId)`
 
 ## 三种通道（`lane`）
-- `browser`（默认）：Playwright 真 GUI；含 `golden` 像素金标准与 `aria` 快照断言。
+- `browser`（默认）：Playwright 真 GUI；含 `golden` 像素金标准（**容差比对**，默认允许 0.2% 像素差 + 稳定化关动画/等字体）与 `aria` 快照断言。
 - `http`：headless——自带 mock 当模型，直接打插件 host 路由断言（无浏览器、秒级）。
 - `stdio`：shipped `sdk` profile + stdio JSON-RPC 驱动真实 harness，证据取事件流/读盘会话日志。
+- `desktop`（实验）：Playwright `_electron` 启动打包版 DSH 桌面，需 `desktopExe` + 预装本插件的隔离 home（建议 CI 验证）。
 
 ## 感知产物（`out/`）
 `events.json` / `summary.json`（含 lane、failed、url、pageErrors、consoleErrors）/ 每步 `*.png` / 失败时 `trace.zip`。

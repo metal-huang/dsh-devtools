@@ -26,7 +26,7 @@
 | `extraPatch` |  | 额外 cordis patch（追加到 mock provider patch 之后） |
 | `dshCli` |  | `dsh` CLI 路径；默认取 `DSH_CLI`，否则用 PATH 里的 `dsh`/`dsh.cmd`（**不再内置任何机器绝对路径**）——建议显式设 `DSH_CLI` |
 | `bootWaitMs` / `dismissOnboarding` |  | 启动后等待毫秒 / 是否自动关「预览版说明」引导弹窗（默认 true） |
-| `lane` |  | `browser`(默认) / `http` / `stdio` |
+| `lane` |  | `browser`(默认) / `http` / `stdio` / `desktop`(实验) |
 | `trace` |  | `on-failure`(默认：成功不存、失败存) / `always` / `off` |
 | `failOnPageError` |  | `true` 时，pageerror / console.error 非空判失败 |
 
@@ -86,7 +86,8 @@ jobs:
 ```
 
 ## 九 · 两种通道、金标准与 CI（P1 进展）
-- `lane:'browser'`（默认）：Playwright 真 GUI；金标准 `h.golden(name)`（像素：首次创建、之后精确 sha match/diff）、`h.aria(name)`（aria 快照文本比对）。
+- `lane:'browser'`（默认）：Playwright 真 GUI；金标准 `h.golden(name)`（像素**容差比对**：默认允许 0.2% 像素差，并稳定化=关动画/等字体，降跨机器误报）、`h.aria(name)`（aria 快照文本比对）。
+- `lane:'desktop'`（实验）：用 Playwright `_electron` 启动打包版 DSH 桌面跑同一 spec；需 `desktopExe`（或 `DSH_DESKTOP_EXE`）+ 指向**已装好本插件的隔离 home**。本机默认不实测（避免再起一个桌面实例干扰运行中的 App），建议在 CI/独立机器验证。
 - `lane:'http'`：headless 行为通道——自带 mock 当模型 + 直接 POST 插件 host 路由断言（无浏览器、秒级）。
 - `lane:'stdio'`：真行为通道——启动 shipped `sdk` profile，用 **stdio JSON-RPC** 驱动真实 harness，模型走自带 mock；证据取自 JSON-RPC **事件流**（会话日志是 zstd 压缩的）。注意：依赖 `webServer` 服务的插件（如带 HTTP 路由的）在 sdk 下不激活，属预期。
 - 自带 mock server：`dsh-plugin-e2e mock-server`；序列 success/stall/tool_call（`/v1/models` + `/v1/chat/completions` SSE/JSON）。

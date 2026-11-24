@@ -18,6 +18,12 @@ export interface E2EConfig {
   extraPatch?: string
   /** dsh CLI 路径；默认取 DSH_CLI，否则 PATH 的 dsh/dsh.cmd。 */
   dshCli?: string
+  /** desktop 通道：打包版 DSH 可执行文件路径（或环境变量 DSH_DESKTOP_EXE）。 */
+  desktopExe?: string
+  /** desktop 通道附加启动参数。 */
+  desktopArgs?: string[]
+  /** desktop 通道使用的 profile 名（默认 desktop）。 */
+  profile?: string
   bootWaitMs?: number
   dismissOnboarding?: boolean
   /** trace 录制策略，默认 'on-failure'。 */
@@ -44,8 +50,13 @@ export interface RectInfo {
 export interface GoldenResult {
   status: 'created' | 'match' | 'diff'
   file: string
-  hash?: string
-  prevHash?: string
+  /** 有差异时的像素统计（容忍度内 match 也会给）。 */
+  diffPixels?: number
+  diffRatio?: number
+  /** diff 时另存的差异图。 */
+  diffFile?: string
+  /** diff 原因（如尺寸不同）。 */
+  reason?: string
 }
 
 /** browser 通道 h 助手。 */
@@ -60,7 +71,7 @@ export interface BrowserHelpers {
   rects(page: unknown, prevSel: string, cardSel: string): Promise<RectInfo>
   shot(name: string): Promise<string | undefined>
   golden(name: string, opts?: { sel?: string }): Promise<GoldenResult>
-  aria(name: string, opts?: { sel?: string }): Promise<{ status: 'created' | 'match' | 'diff'; file: string }>
+  aria(name: string, opts?: { sel?: string; maxDiffLines?: number }): Promise<{ status: 'created' | 'updated' | 'match' | 'diff'; file: string; diffLines?: number; diffFile?: string }>
   dismissOnboarding(): Promise<void>
 }
 

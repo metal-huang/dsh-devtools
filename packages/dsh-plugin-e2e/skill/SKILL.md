@@ -49,9 +49,10 @@ export default async function ({ page, h, expect, expectClose, emit, instance })
 `plugin`(✓) / `spec` / `out`(默认 .tmp/e2e) / `lane`(browser|http|stdio) / `channel`(msedge|chromium) / `trace`(on-failure|always|off，默认 on-failure) / `failOnPageError`(bool) / `home`(复用预热 home，或 `DSH_E2E_HOME`) / `keepHome` / `keepOnFailure` / `dshCli`(**默认取 DSH_CLI，否则 PATH 的 dsh/dsh.cmd；Windows 桌面版示例 `C:\...\resources\runtime\cli\bin\dsh.cmd`**) / `dismissOnboarding`。
 
 ## 三种通道 + 金标准
-- `lane:'browser'`（默认）：Playwright 真 GUI；`h.golden(name)` 像素金标准（首次创建、之后 sha match/diff）、`h.aria(name)` aria 快照。
+- `lane:'browser'`（默认）：Playwright 真 GUI；`h.golden(name)` 像素金标准（容差比对，默认 0.2% 差 + 稳定化）、`h.aria(name)` aria 快照。
 - `lane:'http'`：headless（无浏览器、秒级）——自带 mock 当模型，`h.post` 打插件 host 路由断言。
 - `lane:'stdio'`：shipped `sdk` profile + stdio JSON-RPC 驱动真 harness，证据取事件流/读盘日志。
+- `lane:'desktop'`（实验）：Playwright `_electron` 启动打包版 DSH；需 `desktopExe` + 预装本插件的隔离 home。
 - 自带 mock：`npx dsh-plugin-e2e mock-server`（success/stall/tool_call，OpenAI 兼容，不依赖 DSH 源码）。
 
 ## 坑（省排查）

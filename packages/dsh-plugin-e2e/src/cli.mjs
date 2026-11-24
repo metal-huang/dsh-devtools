@@ -72,6 +72,7 @@ async function main() {
   const lane = config.lane || 'browser'
   if (lane === 'http') return runHttpLane({ config, plugin, specPath, outDir })
   if (lane === 'stdio') return runStdioLaneCli({ config, plugin, specPath, outDir })
+  if (lane === 'desktop') return runDesktopLane({ config, plugin, specPath, outDir })
 
   const p = createPerception(outDir)
   let instance
@@ -290,6 +291,70 @@ async function runStdioLaneCli({ config, plugin, specPath, outDir }) {
     await p.writeReport(summary)
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     console.log('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    console.log('artifacts: ' + outDir)
+    process.exit(failed ? 1 : 0)
+  }
+}
+
+/** 桌面通道（Electron `_electron`，实验性）：启动打包版 DSH 桌面，跑同一 spec。
+ *  前置：config.desktopExe（或 DSH_DESKTOP_EXE）+ config.home/DSH_E2E_HOME 指向已装好本插件的隔离 home。 */
+async function runDesktopLane({ config, plugin, specPath, outDir }) {
+  const p = createPerception(outDir)
+  let app
+  let failed = false
+  let error
+  const pageErrors = []
+  const consoleErrors = []
+  try {
+    p.emit('lane', 'ok', { lane: 'desktop' })
+    const exe = config.desktopExe || process.env.DSH_DESKTOP_EXE
+    if (!exe) throw new Error('desktop 通道需要 config.desktopExe 或环境变量 DSH_DESKTOP_EXE（打包版 DSH 可执行文件路径）')
+    const home = config.home || process.env.DSH_E2E_HOME
+    if (!home) throw new Error('desktop 通道需要 config.home/DSH_E2E_HOME 指向【已装好本插件】的隔离 home')
+    const { _electron } = await import('playwright-core')
+    app = await _electron.launch({
+      executablePath: exe,
+      args: [...(config.desktopArgs || []), `--user-data-dir=${join(home, 'user-data')}`],
+      env: { ...process.env, DSH_HOME: home, DSH_PROFILE: config.profile || 'desktop' },
+    })
+    const page = await app.firstWindow()
+    page.on('pageerror', (e) => pageErrors.push(String(e)))
+    page.on('console', (m) => {
+      if (m.type() === 'error') consoleErrors.push(m.text())
+    })
+    await page.waitForTimeout(config.bootWaitMs || 5000)
+    p.emit('browser', 'ok', { url: page.url() })
+    const h = {
+      enableSetting,
+      mockPost,
+      typeDraft,
+      clickAttr,
+      click: (sel, opts) => click(page, sel, opts),
+      waitFor: (sel, t) => waitFor(page, sel, t),
+      smoke: (attr) => smoke(page, attr),
+      rects: (a, b) => rects(page, a, b),
+      shot: (name) => p.shot(page, name),
+      golden: (name, opts = {}) => golden(page, name, { goldenDir: join(outDir, 'golden'), ...opts }),
+      aria: (name, opts = {}) => goldenAria(page, name, { dir: join(outDir, 'aria'), ...opts }),
+      dismissOnboarding: () => dismissOnboarding(page),
+    }
+    const spec = (await import(pathToFileURL(specPath).href)).default
+    p.emit('spec:start', 'ok', {})
+    await spec({ page, h, expect, expectClose, emit: p.emit, instance: { url: '(desktop)', home } })
+    p.emit('spec:done', 'ok', {})
+    if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
+      throw new Error(`failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`)
+    }
+  } catch (e) {
+    failed = true
+    error = String((e && e.stack) || e)
+    p.emit('error', 'fail', { error })
+  } finally {
+    if (app) await app.close().catch(() => {})
+    const summary = { lane: 'desktop', failed, error, plugin, spec: specPath, outDir, pageErrors, consoleErrors }
+    await p.writeReport(summary)
+    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
+    console.log('\n=== dsh-plugin-e2e(desktop) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     console.log('artifacts: ' + outDir)
     process.exit(failed ? 1 : 0)
   }

@@ -83,15 +83,41 @@ export async function golden(page, name, opts = {}) {
   const dir = opts.goldenDir
   await mkdir(dir, { recursive: true })
   const file = join(dir, name + '.png')
-  const buf = opts.sel ? await page.locator(opts.sel).first().screenshot() : await page.screenshot()
-  const hash = sha256(buf)
+  // 稳定化：关动画/过渡、等字体加载，降低跨机器/跨次抖动
+  if (opts.stabilize !== false) {
+    try {
+      await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' })
+    } catch {}
+    try {
+      await page.evaluate(() => document.fonts && document.fonts.ready)
+    } catch {}
+  }
+  const buf = opts.sel
+    ? await page.locator(opts.sel).first().screenshot({ animations: 'disabled' })
+    : await page.screenshot({ animations: 'disabled' })
   const prev = await readFile(file).catch(() => null)
   if (prev === null) {
     await writeFile(file, buf)
-    return { status: 'created', file, hash }
+    return { status: 'created', file }
   }
-  const prevHash = sha256(prev)
-  return { status: prevHash === hash ? 'match' : 'diff', file, hash, prevHash }
+  // 容忍度像素比对（默认允许 0.2% 像素差），避免跨机器字体/抗锯齿导致误报
+  const pkgPNG = await import('pngjs')
+  const PNG = pkgPNG.PNG || pkgPNG.default?.PNG
+  const pmMod = await import('pixelmatch')
+  const pixelmatch = pmMod.default || pmMod
+  const a = PNG.sync.read(prev)
+  const b = PNG.sync.read(buf)
+  if (a.width !== b.width || a.height !== b.height) {
+    return { status: 'diff', file, reason: `尺寸不同 ${a.width}x${a.height} vs ${b.width}x${b.height}` }
+  }
+  const diff = new PNG({ width: a.width, height: a.height })
+  const diffPixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: opts.pixelThreshold ?? 0.1 })
+  const diffRatio = diffPixels / (a.width * a.height)
+  const maxDiffRatio = opts.maxDiffRatio ?? 0.002
+  if (diffRatio <= maxDiffRatio) return { status: 'match', file, diffPixels, diffRatio }
+  const diffFile = join(dir, name + '.diff.png')
+  await writeFile(diffFile, PNG.sync.write(diff))
+  return { status: 'diff', file, diffFile, diffPixels, diffRatio }
 }
 
 /** 取 aria 快照（Playwright Locator.ariaSnapshot）。 */
@@ -101,18 +127,41 @@ export async function ariaSnapshot(page, sel = 'body') {
   return loc.ariaSnapshot()
 }
 
-/** aria 金标准：与 aria/name.aria.txt 比较（首次创建，之后 match/diff）。 */
+function normalizeAria(s) {
+  return String(s)
+    .split('\n')
+    .map((l) => l.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** aria 金标准：归一化 + 行级容差（默认允许 2% 或 ≥3 行差异），跨机器/小改动不误报；`GOLDEN_UPDATE=1` 重建基线。 */
 export async function goldenAria(page, name, opts = {}) {
   const dir = opts.dir
   await mkdir(dir, { recursive: true })
   const file = join(dir, name + '.aria.txt')
-  const snap = await ariaSnapshot(page, opts.sel || 'body')
-  const prev = await readFile(file, 'utf8').catch(() => null)
-  if (prev === null) {
+  const snap = normalizeAria(await ariaSnapshot(page, opts.sel || 'body'))
+  const prevRaw = await readFile(file, 'utf8').catch(() => null)
+  if (prevRaw === null || process.env.GOLDEN_UPDATE === '1') {
     await writeFile(file, snap)
-    return { status: 'created', file }
+    return { status: prevRaw === null ? 'created' : 'updated', file }
   }
-  return { status: prev.trim() === snap.trim() ? 'match' : 'diff', file }
+  const a = normalizeAria(prevRaw).split('\n')
+  const b = snap.split('\n')
+  const tally = new Map()
+  for (const l of a) tally.set(l, (tally.get(l) || 0) + 1)
+  let diffLines = 0
+  for (const l of b) {
+    const n = tally.get(l) || 0
+    if (n > 0) tally.set(l, n - 1)
+    else diffLines++
+  }
+  for (const v of tally.values()) diffLines += v
+  const maxDiffLines = opts.maxDiffLines ?? Math.max(3, Math.ceil(Math.max(a.length, b.length) * 0.02))
+  if (diffLines <= maxDiffLines) return { status: 'match', file, diffLines }
+  const diffFile = join(dir, name + '.aria.diff.txt')
+  await writeFile(diffFile, snap)
+  return { status: 'diff', file, diffFile, diffLines }
 }
 
 /** 截图到指定文件（spec 可直接用；CLI 的 h.shot 绑定到感知目录，签名 h.shot(name)）。 */

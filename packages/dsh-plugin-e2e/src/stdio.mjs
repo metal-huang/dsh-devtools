@@ -233,7 +233,7 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
   try {
     const spec = (await import(pathToFileURL(specPath).href)).default
     emit('spec:start', 'ok', {})
-    await spec({ h, expect, expectClose, emit, instance: { home, url: '(stdio)' }, mock })
+    await spec({ h, expect, expectClose, emit, instance: { home, url: '(stdio)' }, mock, successText: config.mock?.successText })
     emit('spec:done', 'ok', {})
   } finally {
     sdk.close()

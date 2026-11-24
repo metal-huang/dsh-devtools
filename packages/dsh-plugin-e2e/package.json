@@ -33,6 +33,8 @@
     "publish:dry": "npm publish --dry-run"
   },
   "dependencies": {
-    "playwright-core": "^1.49.0"
+    "playwright-core": "^1.49.0",
+    "pngjs": "^7.0.0",
+    "pixelmatch": "^6.0.0"
   }
 }
