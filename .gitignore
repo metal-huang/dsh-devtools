@@ -1,3 +1,6 @@
 node_modules/
 .tmp/
 *.log
+# 决策/路线图等规划文档暂不入库（保留本地）
+docs/prd/
+docs/spec/
