@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+import { checkPublish } from '../src/index.mjs'
+
+const args = process.argv.slice(2)
+const opt = (n, d) => {
+  const i = args.indexOf('--' + n)
+  return i >= 0 ? args[i + 1] : d
+}
+const dir = opt('dir', '.')
+const r = checkPublish(dir, { pack: args.includes('--pack') })
+if (args.includes('--json')) {
+  console.log(JSON.stringify(r, null, 2))
+} else {
+  console.log('release check: ' + r.dir)
+  for (const c of r.checks) {
+    const mark = c.status === 'ok' ? '✓' : c.status === 'warn' ? '⚠' : '✗'
+    console.log('  ' + mark + ' ' + c.name + (c.detail ? '  ' + c.detail : '') + (c.fix ? '   → ' + c.fix : ''))
+  }
+  console.log('\n=== ' + (r.errors.length ? '✗ ' + r.errors.length + ' 错误' : '✓ 通过') + (r.warnings.length ? '  ⚠ ' + r.warnings.length + ' 警告' : '') + ' ===')
+}
+process.exit(r.errors.length ? 1 : 0)

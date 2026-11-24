@@ -1,0 +1,11 @@
+{
+  "name": "dsh-plugin-release",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Publish-readiness check for DSH plugins: package.json metadata (name/version/private/license/repository), entry/bin/files targets exist, dsh.bundle + patch + client.js, runtime deps, and optional npm pack dry-run.",
+  "bin": { "dsh-plugin-release": "./bin/dsh-plugin-release.mjs" },
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["bin/", "src/", "README.md"]
+}
