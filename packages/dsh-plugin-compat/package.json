@@ -1,0 +1,11 @@
+{
+  "name": "dsh-plugin-compat",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "DSH plugin compatibility toolkit: DSH version detection, cross-version capability fingerprinting (dump-config / dump-config-schema parse), and reusable profile/plugin checks that doctor and other tools build on.",
+  "bin": { "dsh-plugin-compat": "./bin/dsh-plugin-compat.mjs" },
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["bin/", "src/", "README.md"]
+}
