@@ -4,44 +4,86 @@ import { runBench } from '../src/index.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const args = process.argv.slice(2)
-if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
-  console.log('用法: dsh-plugin-bench run --config <e2e.config.mjs> [--runs N] [--baseline <base.config.mjs>] [--json] [--dry-run]')
+const USAGE = '用法: dsh-plugin-bench run --config <e2e.config.mjs> [--runs N] [--baseline <base.config.mjs>] [--json] [--dry-run]'
+
+function parse(argv) {
+  const o = { _: [] }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--') {
+      o._.push(...argv.slice(i + 1))
+      break
+    }
+    if (a.startsWith('--')) {
+      let k = a.slice(2)
+      let v
+      const eq = k.indexOf('=')
+      if (eq >= 0) {
+        v = k.slice(eq + 1)
+        k = k.slice(0, eq)
+      } else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) {
+        v = argv[i + 1]
+        i++
+      }
+      o[k] = v === undefined ? true : v
+    } else {
+      o._.push(a)
+    }
+  }
+  return o
+}
+
+const o = parse(process.argv.slice(2))
+if (o.help || o.h) {
+  console.log(USAGE)
   process.exit(0)
 }
-const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'run'
-if (sub !== 'run') {
-  console.error('未知子命令: ' + sub + '\n用法: dsh-plugin-bench run --config <e2e.config.mjs> [--runs N] [--baseline <base.config.mjs>] [--json] [--dry-run]')
+const sub = o._[0] || 'run'
+if (sub !== 'run' || o._.length > 1) {
+  console.error('未知子命令/多余参数: ' + o._.join(' ') + '\n' + USAGE)
   process.exit(2)
 }
-const opt = (n, d) => {
-  const i = args.indexOf('--' + n)
-  return i >= 0 ? args[i + 1] : d
-}
-const known = new Set(['--config', '--runs', '--baseline', '--json', '--dry-run'])
-const bad = args.find((a) => a.startsWith('-') && !known.has(a))
-if (bad) {
-  console.error('未知参数: ' + bad)
+const allowed = new Set(['config', 'runs', 'baseline', 'json', 'dry-run', 'help', 'h'])
+const bad = Object.keys(o).filter((k) => k !== '_' && !allowed.has(k))
+if (bad.length) {
+  console.error('未知参数: ' + bad.map((k) => '--' + k).join(', ') + '\n' + USAGE)
   process.exit(2)
 }
-const config = opt('config', 'e2e.config.mjs')
-if (!existsSync(resolve(config))) {
-  console.error('config 不存在: ' + resolve(config))
+for (const need of ['config', 'runs', 'baseline']) {
+  if (o[need] === true) {
+    console.error('参数 --' + need + ' 缺值\n' + USAGE)
+    process.exit(2)
+  }
+}
+const config = o.config || 'e2e.config.mjs'
+const absConfig = resolve(config)
+if (!existsSync(absConfig)) {
+  console.error('config 不存在: ' + absConfig)
   process.exit(1)
 }
-if (args.includes('--dry-run')) {
-  console.log('dry-run ok: config=' + resolve(config) + ' runs=' + Number(opt('runs', '1')))
+const baseline = o.baseline || null
+if (baseline && !existsSync(resolve(baseline))) {
+  console.error('baseline config 不存在: ' + resolve(baseline))
+  process.exit(1)
+}
+const runsRaw = o.runs === undefined ? 1 : Number(o.runs)
+if (!Number.isInteger(runsRaw) || runsRaw < 1) {
+  console.error('--runs 必须是正整数，收到 ' + String(o.runs))
+  process.exit(2)
+}
+if (o['dry-run']) {
+  console.log('dry-run ok: config=' + absConfig + ' runs=' + runsRaw + (baseline ? ' baseline=' + resolve(baseline) : ''))
   process.exit(0)
 }
 
 let r
 try {
-  r = runBench({ config, runs: Number(opt('runs', '1')), baseline: opt('baseline', null) })
+  r = runBench({ config, runs: runsRaw, baseline })
 } catch (e) {
   console.error(e.message || String(e))
   process.exit(1)
 }
-if (args.includes('--json')) {
+if (o.json) {
   console.log(JSON.stringify(r, null, 2))
 } else {
   const line = (title, s, pass, fail) =>
@@ -53,4 +95,5 @@ if (args.includes('--json')) {
     console.log('  delta: mean=' + r.baseline.deltaMeanMs + ' ms, p95=' + r.baseline.deltaP95Ms + ' ms（main - base）')
   }
 }
-process.exit(r.main.fail ? 1 : 0)
+const anyFail = r.main.fail > 0 || (r.baseline && r.baseline.fail > 0)
+process.exit(anyFail ? 1 : 0)

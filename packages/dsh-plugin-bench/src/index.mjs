@@ -53,6 +53,7 @@ function stats(times) {
  */
 export function runBench({ config, runs = 1, baseline = null, timeoutMs = 300000 } = {}) {
   if (!config) throw new Error('runBench: 需要 config')
+  if (!Number.isInteger(runs) || runs < 1) throw new Error('runBench: runs 必须是正整数，收到 ' + String(runs))
   const bin = e2eBin()
   const absConfig = resolve(config)
   if (!existsSync(absConfig)) throw new Error('config 不存在: ' + absConfig)
@@ -61,7 +62,9 @@ export function runBench({ config, runs = 1, baseline = null, timeoutMs = 300000
     const r = spawnSync(process.execPath, [bin, 'run', '--config', cfg, '--json'], { encoding: 'utf8', timeout: timeoutMs })
     const ms = Date.now() - t0
     const summary = parseSummary(r.stdout)
-    return { ms, exitCode: r.status, failed: summary ? !!summary.failed : r.status !== 0, summary }
+    // 保守：无有效 summary（或非布尔 failed）一律不算 pass，避免"没拿到结果=通过"
+    const failed = summary && typeof summary.failed === 'boolean' ? summary.failed : true
+    return { ms, exitCode: r.status, failed, summary }
   }
   const doRuns = (cfg) => {
     const times = []
@@ -74,11 +77,14 @@ export function runBench({ config, runs = 1, baseline = null, timeoutMs = 300000
     const pass = results.filter((r) => !r.failed && r.exitCode === 0).length
     return { config: cfg, runs, pass, fail: runs - pass, stats: stats(times), results }
   }
+  let absB = null
+  if (baseline) {
+    absB = resolve(baseline)
+    if (!existsSync(absB)) throw new Error('baseline config 不存在: ' + absB)
+  }
   const main = doRuns(absConfig)
   let base = null
-  if (baseline) {
-    const absB = resolve(baseline)
-    if (!existsSync(absB)) throw new Error('baseline config 不存在: ' + absB)
+  if (absB) {
     const b = doRuns(absB)
     base = {
       ...b,
