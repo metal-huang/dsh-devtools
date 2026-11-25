@@ -95,6 +95,7 @@ function resolveLogFile(p) {
  */
 export function readSessionLog(path) {
   const file = resolveLogFile(path)
+  if (statSync(file).size > MAX_BYTES) throw new Error('会话日志过大(>256MB)，拒绝载入: ' + file)
   const buf = readFileSync(file)
   if (buf.length > MAX_BYTES) throw new Error('会话日志过大(>256MB)，拒绝载入: ' + file)
   if (!buf.includes(MAGIC)) throw new Error('不是 zstd 会话日志（未找到 zstd 魔数）: ' + file)
@@ -118,7 +119,11 @@ export function hasTurnEnd(events) {
 }
 export function hasAssistant(events) {
   return events.some(
-    (e) => e && ((typeof e.type === 'string' && /^assistant\//.test(e.type)) || (e.data && e.data.role === 'assistant')),
+    (e) =>
+      e &&
+      ((typeof e.type === 'string' && /^assistant\//.test(e.type)) ||
+        (e.data && e.data.role === 'assistant') ||
+        e.role === 'assistant'),
   )
 }
 function collectStrings(v, acc) {

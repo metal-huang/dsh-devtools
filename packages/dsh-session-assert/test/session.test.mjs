@@ -32,6 +32,7 @@ test('assistant 只认 type/role（不被 user 文本假通过，P0）', () => {
   assert.equal(hasAssistant([{ role: 'user', content: 'assistant' }]), false)
   assert.equal(hasAssistant([{ type: 'assistant/message' }]), true)
   assert.equal(hasAssistant([{ data: { role: 'assistant' } }]), true)
+  assert.equal(hasAssistant([{ role: 'assistant' }]), true)
 })
 
 test('containsText 用原文（引号/反斜杠不漏，P1）', () => {
