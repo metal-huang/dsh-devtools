@@ -1,0 +1,15 @@
+{
+  "name": "dsh-ui-kit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "DSH UI automation kit (Playwright): launch, dismiss onboarding, set localStorage switches, mock POST, type draft, click/attr/waitFor, geometry, screenshot/golden pixel, aria snapshot — plugin-agnostic helpers for DSH UI testing.",
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["src/", "README.md"],
+  "dependencies": {
+    "playwright-core": "^1.49.0",
+    "pngjs": "^7.0.0",
+    "pixelmatch": "^6.0.0"
+  }
+}

@@ -37,6 +37,7 @@
   "dependencies": {
     "dsh-isolated-env": "*",
     "dsh-llm-mock": "*",
+    "dsh-ui-kit": "*",
     "playwright-core": "^1.49.0",
     "pngjs": "^7.0.0",
     "pixelmatch": "^6.0.0"
