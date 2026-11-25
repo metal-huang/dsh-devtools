@@ -1,0 +1,12 @@
+{
+  "name": "dsh-plugin-bench",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Benchmark a DSH plugin's per-turn impact: run an e2e config N times, report wall-clock latency stats (min/mean/p50/p95/max) and pass/fail, optionally compare against a baseline config.",
+  "bin": { "dsh-plugin-bench": "./bin/dsh-plugin-bench.mjs" },
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["bin/", "src/", "README.md"],
+  "dependencies": { "dsh-plugin-e2e": "*" }
+}
