@@ -3,12 +3,12 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { realpathSync, symlinkSync, rmSync } from 'node:fs'
-import { zstdDecompressSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { startMockServer } from 'dsh-llm-mock'
+import { decodeZstdFrames } from 'dsh-session-assert'
+import { DEFAULT_DSH_CLI, mockPatch } from 'dsh-isolated-env'
 
-const DEFAULT_DSH_CLI = process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
 const q = (s) => (/\s/.test(s) ? `"${s}"` : s)
 const cl = (c, a) => [q(c), ...a.map(q)].join(' ')
 const spawnCmd = (c, a, o) => (process.platform === 'win32' ? spawn(cl(c, a), { ...o, shell: true }) : spawn(c, a, o))
@@ -48,23 +48,7 @@ function projectKey(cwd) {
   return `--${(r.replace(/^-+/, '') || 'root').slice(0, 251)}--`
 }
 
-/** 会话日志是多帧 zstd 串联（每次 append 一帧）；Node 一次性解压只吃第一帧，故按 magic 切帧逐帧解。 */
-function decodeZstdFrames(buf) {
-  const M = [0x28, 0xb5, 0x2f, 0xfd]
-  const idx = []
-  for (let i = 0; i <= buf.length - 4; i += 1) {
-    if (buf[i] === M[0] && buf[i + 1] === M[1] && buf[i + 2] === M[2] && buf[i + 3] === M[3]) idx.push(i)
-  }
-  if (idx.length === 0) return buf.toString('utf8')
-  let t = ''
-  for (let k = 0; k < idx.length; k += 1) {
-    const seg = buf.subarray(idx[k], k + 1 < idx.length ? idx[k + 1] : buf.length)
-    try {
-      t += zstdDecompressSync(seg).toString('utf8')
-    } catch {}
-  }
-  return t
-}
+/** 会话日志是多帧 zstd 串联；用 dsh-session-assert 的按帧结构解码（按魔数切会因负载内嵌魔数截断）。 */
 
 /** 读盘会话日志（自动解压 .zstd），返回合并文本与断言用布尔。 */
 async function readSessionLog(home, cwd, sessionId) {
@@ -75,7 +59,7 @@ async function readSessionLog(home, cwd, sessionId) {
     const buf = await readFile(join(dir, f)).catch(() => null)
     if (!buf) continue
     if (f.endsWith('.zstd')) {
-      text += decodeZstdFrames(buf)
+      text += Buffer.concat(decodeZstdFrames(buf)).toString('utf8')
     } else {
       text += buf.toString('utf8')
     }
@@ -105,29 +89,6 @@ async function linkPlugin(profDir, pluginDir) {
   pj.dsh.profile.bundles = pj.dsh.profile.bundles || []
   if (!pj.dsh.profile.bundles.includes(pkg.name)) pj.dsh.profile.bundles.push(pkg.name)
   await writeFile(join(profDir, 'package.json'), JSON.stringify(pj, null, 2))
-}
-
-function mockPatch(baseURL) {
-  return `- id: llm-pi-ai
-  name: '@deepseek-ai/dsh-llm-pi-ai'
-  config:
-    providers:
-      mock:
-        displayName: Mock
-        apiKeyEnv: MOCK_KEY
-        api: openai-completions
-        baseURL: ${baseURL}
-        models:
-          - id: mock/echo
-            name: Mock Echo
-            contextWindow: 128000
-            maxTokens: 4096
-            input: [text]
-- id: agent-default-model
-  config:
-    provider: mock
-    model: mock/echo
-`
 }
 
 /** 起一个 sdk stdio 客户端：返回 { request, notifs, close }。 */

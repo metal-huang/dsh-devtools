@@ -5,6 +5,7 @@
     "dsh-plugin-e2e -> dsh-isolated-env",
     "dsh-plugin-e2e -> dsh-llm-mock",
     "dsh-plugin-e2e -> dsh-plugin-ui-actions",
+    "dsh-plugin-e2e -> dsh-session-assert",
     "dsh-plugin-repro -> dsh-plugin-compat"
   ]
 }

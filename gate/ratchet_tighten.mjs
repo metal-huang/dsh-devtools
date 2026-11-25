@@ -87,6 +87,8 @@ try {
       ...DUP_SCAN,
       '--min-tokens',
       '50',
+      '--ignore',
+      '**/*.md',
       '--reporters',
       'console',
       '--silent',

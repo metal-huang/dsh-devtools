@@ -31,6 +31,8 @@ try {
       ...SCAN_PATHS,
       '--min-tokens',
       MIN_TOKENS,
+      '--ignore',
+      '**/*.md',
       '--reporters',
       'console',
       '--silent',

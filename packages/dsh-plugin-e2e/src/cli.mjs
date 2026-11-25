@@ -3,11 +3,23 @@
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { startInstance } from 'dsh-isolated-env'
 import { runStdioLane } from './stdio.mjs'
 import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, clickAttr, click, waitFor, smoke, rects, golden, goldenAria } from './browser.mjs'
 import { createPerception } from './perception.mjs'
 import { expect, expectClose } from './index.mjs'
+
+const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
+  run --config <e2e.config.mjs> [--channel msedge|chromium] [--plugin <dir>] [--spec <file>] [--json] [--keep-home]
+  install-browser                 安装 Playwright chromium
+  print-skill                     打印插件作者用 skill
+  install-skill --dir <目标目录>   把 skill 安装到项目
+  init --dir <目标目录>           生成 e2e 配置示例
+  mock-server                     启动自带 OpenAI 兼容 mock server
+  --help, -h                      显示本帮助`
+
+const say = (...a) => (process.env.DSH_E2E_JSON ? console.error(...a) : console.log(...a))
 
 function parseArgs(argv) {
   const out = { _: [] }
@@ -30,6 +42,11 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   const cwd = process.cwd()
   const sub = args._[0] || 'run'
+  if (args.help || args.h || sub === 'help') {
+    console.log(USAGE)
+    return
+  }
+  if (args.json) process.env.DSH_E2E_JSON = '1'
   if (sub === 'print-skill') return printSkill()
   if (sub === 'install-skill') return installSkill(args, cwd)
   if (sub === 'init') return initScaffold(args, cwd)
@@ -60,6 +77,7 @@ async function main() {
   }
   if (sub !== 'run') throw new Error(`未知子命令: ${sub}（可用: run | print-skill | install-skill | init | mock-server | install-browser）`)
   const configPath = resolve(cwd, args.config || 'e2e.config.mjs')
+  if (!existsSync(configPath)) throw new Error('config 不存在: ' + configPath + '\n' + USAGE)
   const configDir = dirname(configPath)
   const mod = await import(pathToFileURL(configPath).href)
   const config = mod.default || mod
@@ -157,8 +175,8 @@ async function main() {
     const summary = { lane: 'browser', failed, error, plugin, spec: specPath, outDir, url: instance?.url, trace: traceMode, pageErrors, consoleErrors }
     await p.writeReport(summary)
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    console.log('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    console.log('artifacts: ' + outDir)
+    say('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    say('artifacts: ' + outDir)
     // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
     process.exit(failed ? 1 : 0)
   }
@@ -268,8 +286,8 @@ async function runHttpLane({ config, plugin, specPath, outDir }) {
     const summary = { lane: 'http', failed, error, plugin, spec: specPath, outDir, url }
     await p.writeReport(summary)
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    console.log('\n=== dsh-e2e(http) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    console.log('artifacts: ' + outDir)
+    say('\n=== dsh-e2e(http) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    say('artifacts: ' + outDir)
     process.exit(failed ? 1 : 0)
   }
 }
@@ -290,8 +308,8 @@ async function runStdioLaneCli({ config, plugin, specPath, outDir }) {
     const summary = { lane: 'stdio', failed, error, plugin, spec: specPath, outDir, url: config.home || process.env.DSH_E2E_HOME }
     await p.writeReport(summary)
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    console.log('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    console.log('artifacts: ' + outDir)
+    say('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    say('artifacts: ' + outDir)
     process.exit(failed ? 1 : 0)
   }
 }
@@ -354,8 +372,8 @@ async function runDesktopLane({ config, plugin, specPath, outDir }) {
     const summary = { lane: 'desktop', failed, error, plugin, spec: specPath, outDir, pageErrors, consoleErrors }
     await p.writeReport(summary)
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    console.log('\n=== dsh-plugin-e2e(desktop) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    console.log('artifacts: ' + outDir)
+    say('\n=== dsh-plugin-e2e(desktop) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
+    say('artifacts: ' + outDir)
     process.exit(failed ? 1 : 0)
   }
 }

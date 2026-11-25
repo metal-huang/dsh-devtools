@@ -1,17 +1,52 @@
 #!/usr/bin/env node
 // dsh-plugin-diagnose：诊断"插件装了但没生效"。文件级检查（跨版本稳定）+ 版本探测 + 官方 dump 补充。
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { runFileChecks, detectVersion, runDsh, extractWarnings } from '../src/index.mjs'
 
+const USAGE =
+  '用法: dsh-plugin-diagnose [--profile-dir <profile目录>] [--plugin <包名>] [--dsh <cli>] [--dump]'
 const args = process.argv.slice(2)
-const opt = (n, d) => {
-  const i = args.indexOf('--' + n)
-  return i >= 0 ? args[i + 1] : d
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(USAGE)
+  process.exit(0)
 }
-const profileDir = opt('profile-dir', process.cwd())
-const plugin = opt('plugin', null)
-const dsh = opt('dsh', null)
+const known = new Set(['--profile-dir', '--plugin', '--dsh', '--dump', '--help', '-h'])
+const bad = args.find((a) => a.startsWith('-') && !known.has(a))
+if (bad) {
+  console.error('未知参数: ' + bad + '\n' + USAGE)
+  process.exit(2)
+}
+const readOpt = (n, d) => {
+  const i = args.indexOf('--' + n)
+  if (i < 0) return d
+  const v = args[i + 1]
+  if (v === undefined || v.startsWith('-')) {
+    console.error('--' + n + ' 缺值\n' + USAGE)
+    process.exit(2)
+  }
+  return v
+}
+const profileDir = readOpt('profile-dir', process.cwd())
+const plugin = readOpt('plugin', null)
+const dsh = readOpt('dsh', null)
 const doDump = args.includes('--dump')
+
+// 前置校验：不是 profile 目录就直接报错，避免"零依赖=零检查=健康"的假阳性。
+let profPkg = null
+try {
+  profPkg = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'))
+} catch {
+  profPkg = null
+}
+if (!profPkg) {
+  console.error('这不是 profile 目录（无 package.json）: ' + profileDir)
+  process.exit(1)
+}
+if (!plugin && Object.keys(profPkg.dependencies || {}).length === 0) {
+  console.error('这不是 profile 目录（package.json 无 dependencies）: ' + profileDir)
+  process.exit(1)
+}
 
 console.log('doctor: profile=' + profileDir + (plugin ? '  plugin=' + plugin : ''))
 if (dsh) {

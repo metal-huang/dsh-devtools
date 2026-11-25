@@ -62,7 +62,7 @@ export function runFileChecks(profileDir, { plugin = null } = {}) {
       if (existsSync(join(real, patchRel))) add('ok', `${name} cordis patch`, patchRel)
       else add('bad', `${name} cordis patch 文件缺失`, patchRel, '检查 package.json files/patch 路径')
     }
-    const clientCfg = dsh.client || (pkg.exports && (pkg.exports['./client'] || pkg.exports['.']))
+    const clientCfg = bundle ? dsh.client || (pkg.exports && pkg.exports['./client']) : null
     if (clientCfg) {
       if (existsSync(join(real, 'client.js'))) add('ok', `${name} client 产物 client.js`, 'exists')
       else add('bad', `${name} client.js 缺失（UI 不显示）`, '', '在插件目录执行 build')

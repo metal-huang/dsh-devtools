@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 import { checkPublish } from '../src/index.mjs'
 
+const USAGE = '用法: dsh-plugin-publish-check check --dir <pluginDir> [--json] [--pack]'
 const args = process.argv.slice(2)
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(USAGE)
+  process.exit(0)
+}
 const sub = args[0] && !args[0].startsWith('--') ? args[0] : null
 if (sub !== 'check') {
-  console.error('用法: dsh-plugin-publish-check check --dir <pluginDir> [--json] [--pack]')
+  console.error(USAGE)
   process.exit(2)
 }
 const opt = (n, d) => {
@@ -12,6 +17,10 @@ const opt = (n, d) => {
   return i >= 0 ? args[i + 1] : d
 }
 const dir = opt('dir', '.')
+if (dir === undefined || String(dir).startsWith('-')) {
+  console.error('--dir 缺值\n' + USAGE)
+  process.exit(2)
+}
 const r = checkPublish(dir, { pack: args.includes('--pack') })
 if (args.includes('--json')) {
   console.log(JSON.stringify(r, null, 2))

@@ -1,5 +1,11 @@
 // 公共入口：spec 定义 + 断言 + 复用 instance/browser 助手。
-export { startInstance, freePort, DEFAULT_DSH_CLI } from 'dsh-isolated-env'
+export {
+  startInstance,
+  freePort,
+  seedWorkspace,
+  mockPatch,
+  DEFAULT_DSH_CLI,
+} from 'dsh-isolated-env'
 export * from './browser.mjs'
 
 /** spec 只是原样返回函数（保留未来加 schema/元数据的位置）。 */

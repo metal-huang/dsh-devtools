@@ -41,6 +41,14 @@ if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).
 
 const args = process.argv.slice(2)
 const sub = args[0] || 'preflight'
+const USAGE = `用法: dsh-plugin-gate-kit <preflight|init|check> [--dir <dir>]
+  preflight  检测跨 OS 原生包错位（默认）
+  init       写入 gate/preflight.mjs
+  check      报告 preflight 与 gate 现状`
+if (args.includes('--help') || args.includes('-h') || sub === 'help') {
+  console.log(USAGE)
+  process.exit(0)
+}
 const opt = (n, d) => {
   const i = args.indexOf('--' + n)
   return i >= 0 ? args[i + 1] : d

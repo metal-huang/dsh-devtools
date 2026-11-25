@@ -93,7 +93,7 @@ jobs:
 - 自带 mock server：`dsh-plugin-e2e mock-server`；序列 success/stall/tool_call（`/v1/models` + `/v1/chat/completions` SSE/JSON）。
 - CI 模板：`docs/test/ci/e2e-web.yml`（ubuntu/chromium）、`e2e-desktop.yml`（windows `_electron`，**待实现驱动**）。
 - Linux 从 npm 起 web **实测可行且已端到端跑通**：`npm i @deepseek-ai/dsh@0.2.2-rc.5`（**必须钉版本**）→ `dsh --profile web --no-open` 无桌面可起；再装 Playwright chromium + 系统库（`libnss3 libnspr4 …`）、给隔离 home **seed 一个默认工作区**（否则输入框禁用"Choose a workspace to start"），preview-dock **browser lane 在 WSL Linux PASS**（截图/trace 产出）。⚠️ 坑：`dsh-web-app` 的 npm `latest` 指向过期坏版本 `0.0.1-rc.1`（E404）；另 WSL 默认缺中文字体（豆腐块，纯视觉，装 `fonts-noto-cjk` 即可）。
-- 仍未完成：stdio agent-loop 通道、electron 桌面驱动。
+- 已完成：stdio 通道；仍未完成：electron 桌面驱动。
 - **Linux 依赖清单（Ubuntu/Debian）**：`libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2`（chromium 运行库）+ **`fonts-noto-cjk`（否则中文截图豆腐块/□□□）**。`npx playwright install --with-deps chromium` 会装浏览器本体及多数系统库，但**不含 CJK 字体**，需单独 `apt-get install fonts-noto-cjk`。
 
 ## 八、无密钥 replay（后续，暂缓）官方做法：禁用真实 adapter 行 + `installLlmReplay` 在空 provider 目录回放录制的会话日志（`DSH_SNAPSHOT=record` 带 key 录一次，之后无密钥确定性回放）；另提供 `dsh-llm-mock-server`（脚本化 OpenAI 兼容）、`dsh-llm-replay` 包。

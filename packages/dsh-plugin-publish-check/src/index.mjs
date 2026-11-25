@@ -12,6 +12,19 @@ const readJson = (p) => {
 }
 const ARTICLE_EXT = /\.(js|mjs|cjs|json|d\.ts|ts)$/
 
+/** 返回 targets（[label, rel]）里未被打进 tarball 的项；用于 --pack 拦"发布缺入口"。 */
+export function entriesMissingFromTarball(targets, packedPaths) {
+  const norm = (p) => String(p).replace(/^\.\//, '').replace(/\\/g, '/')
+  const packed = new Set((packedPaths || []).map(norm))
+  const missing = []
+  for (const [label, rel] of targets) {
+    if (!rel || rel.includes('*')) continue
+    const want = norm(rel)
+    if (!packed.has(want)) missing.push([label, want])
+  }
+  return missing
+}
+
 export function checkPublish(dir, { pack = false } = {}) {
   const checks = []
   const errors = []
@@ -112,11 +125,19 @@ export function checkPublish(dir, { pack = false } = {}) {
     const r = spawnSync('npm pack --dry-run --json', { cwd: dir, encoding: 'utf8', shell: true })
     if (r.status === 0) {
       let n = 0
+      let packed = []
       try {
         const arr = JSON.parse(r.stdout)
         n = arr[0]?.files?.length ?? 0
+        packed = (arr[0]?.files || []).map((f) => f.path)
       } catch {}
       add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
+      const missing = entriesMissingFromTarball(targets, packed)
+      if (missing.length) {
+        for (const [label, want] of missing) add('error', 'tarball 缺少 ' + label, want, '把该文件纳入 files（或修正 exports/bin/main/types）')
+      } else {
+        add('ok', 'tarball 含入口文件', 'exports/bin/main/types 均被打包')
+      }
     } else {
       add('error', 'npm pack --dry-run', (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(), '先修打包错误')
     }

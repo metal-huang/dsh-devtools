@@ -1,7 +1,7 @@
 {
-  "clones": 18,
-  "lines": 149,
-  "percentage": 3.13,
+  "clones": 10,
+  "lines": 95,
+  "percentage": 2.05,
   "tool_version": "5",
   "scan_args": [
     "jscpd",

@@ -5,6 +5,14 @@ import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { runFileChecks, detectVersion } from 'dsh-plugin-compat'
 
+const SELF_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+  } catch {
+    return '0.0.0'
+  }
+})()
+
 // 精确匹配"密钥型"键名（避免把 tokens/maxTokens/prompt_tokens 这类计数误伤）
 const SECRET_KEY =
   /^(authorization|token|access[_-]?token|refresh[_-]?token|api[_-]?key|openai[_-]?key|secret|client[_-]?secret|password|passwd|pwd|cookie|credential|private[_-]?key)$/i
@@ -50,7 +58,7 @@ export function collectRepro({ out = '.', plugin = null, profileDir = null, dshC
 
   const manifest = {
     tool: 'dsh-plugin-repro',
-    toolVersion: '0.1.0',
+    toolVersion: SELF_VERSION,
     createdAt: new Date().toISOString(),
     node: process.version,
     platform: process.platform,

@@ -125,6 +125,11 @@ async function linkPlugin(profDir, pluginDir) {
   return name
 }
 
+/** 只清理本函数自建的临时 home；调用方传入的 home 永不删除（避免误删真实/预热 home）。 */
+export function shouldRemoveHome({ ownHome, keepHome } = {}) {
+  return Boolean(ownHome) && !keepHome
+}
+
 /**
  * @param {{plugin:string, home?:string, profileName?:string, port?:number, timeoutMs?:number, extraPatch?:string, dshCli?:string, keepHome?:boolean}} opts
  * @returns {Promise<{url:string, dshHome:string, port:number, stop:()=>Promise<void>, log:()=>string}>}
@@ -133,6 +138,7 @@ export async function startInstance(opts) {
   const pluginDir = opts.plugin
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
+  const ownHome = !opts.home
   const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
   await mkdir(dshHome, { recursive: true })
   await seedWorkspace(dshHome)
@@ -203,7 +209,7 @@ export async function startInstance(opts) {
       child.stderr?.destroy()
       child.unref?.()
     } catch {}
-    if (!opts.keepHome) await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome })) await rm(dshHome, { recursive: true, force: true }).catch(() => {})
   }
 
   return { url, dshHome, port, stop, log: () => log }

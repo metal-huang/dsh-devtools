@@ -1,7 +1,7 @@
 ---
 "dsh-isolated-env": patch
 "dsh-llm-mock": patch
-"dsh-ui-actions": patch
+"dsh-plugin-ui-actions": patch
 "dsh-plugin-e2e": patch
 "dsh-plugin-compat": patch
 "dsh-plugin-diagnose": patch

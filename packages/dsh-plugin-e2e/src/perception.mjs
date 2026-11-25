@@ -5,12 +5,13 @@ import { join } from 'node:path'
 export function createPerception(outDir) {
   const events = []
   let traceStarted = false
+  const log = process.env.DSH_E2E_JSON ? (...a) => console.error(...a) : (...a) => console.log(...a)
 
   const emit = (phase, status, detail) => {
     const ev = { ts: new Date().toISOString(), phase, status, ...(detail ? { detail } : {}) }
     events.push(ev)
     const tag = status === 'fail' ? '✗' : status === 'ok' ? '✓' : '·'
-    console.log(`${tag} [${phase}]${detail ? ' ' + JSON.stringify(detail) : ''}`)
+    log(`${tag} [${phase}]${detail ? ' ' + JSON.stringify(detail) : ''}`)
     return ev
   }
 

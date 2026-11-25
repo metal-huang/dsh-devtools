@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkPublish } from '../src/index.mjs'
+import { checkPublish, entriesMissingFromTarball } from '../src/index.mjs'
 
 test('健康的插件包：无错误', () => {
   const d = mkdtempSync(join(tmpdir(), 'pc-'))
@@ -24,4 +24,16 @@ test('健康的插件包：无错误', () => {
   writeFileSync(join(d, 'cordis.patch.yml'), '- insert: []\n')
   const r = checkPublish(d)
   assert.deepEqual(r.errors, [])
+})
+
+test('tarball 缺入口文件会被检出（P0 发布盲区）', () => {
+  const targets = [
+    ['main', 'src/index.mjs'],
+    ['bin:x', './bin/x.mjs'],
+  ]
+  assert.deepEqual(entriesMissingFromTarball(targets, ['README.md']), [
+    ['main', 'src/index.mjs'],
+    ['bin:x', 'bin/x.mjs'],
+  ])
+  assert.deepEqual(entriesMissingFromTarball(targets, ['src/index.mjs', 'bin/x.mjs']), [])
 })
