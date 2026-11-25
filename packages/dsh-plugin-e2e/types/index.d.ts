@@ -1,6 +1,6 @@
 // dsh-plugin-e2e 公共类型（spec 的 ctx / helpers / config）。
 
-export type Lane = 'browser' | 'http' | 'stdio'
+export type Lane = 'browser' | 'http' | 'stdio' | 'desktop'
 
 export interface E2EConfig {
   /** 目标插件目录（含 package.json 的 dsh.bundle；指向构建产物目录）。 */

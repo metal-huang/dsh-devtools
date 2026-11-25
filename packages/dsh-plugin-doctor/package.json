@@ -8,5 +8,10 @@
   "bin": { "dsh-plugin-doctor": "./bin/dsh-plugin-doctor.mjs" },
   "exports": { ".": "./src/index.mjs" },
   "dependencies": { "dsh-plugin-compat": "*" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/<your-org>/dsh-devtools.git",
+    "directory": "packages/dsh-plugin-doctor"
+  },
   "files": ["bin/", "src/", "README.md"]
 }

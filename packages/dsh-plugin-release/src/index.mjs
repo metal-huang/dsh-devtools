@@ -38,8 +38,11 @@ export function checkPublish(dir, { pack = false } = {}) {
   const hasLicense = !!pkg.license || ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
   if (hasLicense) add('ok', 'license', pkg.license || 'LICENSE 文件')
   else add('warn', 'license', '无 license 字段/文件', '加 license 字段与 LICENSE')
-  if (pkg.repository) add('ok', 'repository', typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url || '')
-  else add('warn', 'repository', '缺失', '补 repository 与 directory')
+  if (pkg.repository) {
+    const url = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url || ''
+    if (/<[^>]*>|your-org|example\.com/i.test(url)) add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
+    else add('ok', 'repository', url)
+  } else add('warn', 'repository', '缺失', '补 repository 与 directory')
   if (pkg.description) add('ok', 'description')
   else add('warn', 'description', '缺失')
 
