@@ -10,8 +10,7 @@
   "exports": {
     ".": "./src/index.mjs",
     "./instance": "./src/instance.mjs",
-    "./browser": "./src/browser.mjs",
-    "./skill": "./skill/SKILL.md"
+    "./browser": "./src/browser.mjs"
   },
   "files": [
     "bin/",
@@ -35,9 +34,9 @@
     "publish:dry": "npm publish --dry-run"
   },
   "dependencies": {
-    "dsh-isolated-env": "*",
-    "dsh-llm-mock": "*",
-    "dsh-ui-kit": "*",
+    "dsh-isolated-env": "^0.1.0",
+    "dsh-llm-mock": "^0.1.0",
+    "dsh-ui-kit": "^0.1.0",
     "playwright-core": "^1.49.0"
   }
 }

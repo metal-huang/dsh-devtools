@@ -8,5 +8,5 @@
   "bin": { "dsh-plugin-bench": "./bin/dsh-plugin-bench.mjs" },
   "exports": { ".": "./src/index.mjs" },
   "files": ["bin/", "src/", "README.md"],
-  "dependencies": { "dsh-plugin-e2e": "*" }
+  "dependencies": { "dsh-plugin-e2e": "^0.1.0" }
 }
