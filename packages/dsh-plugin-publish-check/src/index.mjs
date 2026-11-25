@@ -89,19 +89,24 @@ export function checkPublish(dir, { pack = false } = {}) {
       if (existsSync(join(dir, patch))) add('ok', 'dsh.bundle.patch', patch)
       else add('error', 'dsh.bundle.patch 文件缺失', patch)
     }
-    const client = dsh.client || (pkg.exports && (pkg.exports['./client'] || pkg.exports['.']))
+    const client = dsh.client || (pkg.exports && pkg.exports['./client'])
     if (client) {
       if (existsSync(join(dir, 'client.js'))) add('ok', 'client 产物 client.js')
       else add('error', 'client.js 缺失（UI 不显示）', '', '在插件目录 build')
     }
   } else {
-    add('warn', 'dsh.bundle', '未声明（确认是 DSH 插件包）')
+    // 没有 dsh.bundle：属库/工具包（非 DSH 插件），不按插件规则要求 bundle。
+    add('ok', '包类型', '非 DSH 插件包（无 dsh.bundle，按库/工具处理）')
   }
 
-  // 运行时依赖
+  // 运行时依赖：插件包要求无运行时依赖（bundle）；库/工具包有依赖是正常的。
   const deps = Object.keys(pkg.dependencies || {})
-  if (deps.length) add('warn', '运行时 dependencies', deps.length + ' 个: ' + deps.join(','), '确认可安装，或改为 build 时 bundle')
-  else add('ok', '运行时 dependencies', '无')
+  if (bundle) {
+    if (deps.length) add('warn', '运行时 dependencies', deps.length + ' 个: ' + deps.join(','), '确认可安装，或改为 build 时 bundle')
+    else add('ok', '运行时 dependencies', '无')
+  } else {
+    add('ok', '运行时 dependencies', deps.length ? deps.length + ' 个（库/工具包，正常）' : '无')
+  }
 
   if (pack) {
     const r = spawnSync('npm pack --dry-run --json', { cwd: dir, encoding: 'utf8', shell: true })

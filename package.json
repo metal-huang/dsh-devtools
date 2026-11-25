@@ -17,6 +17,7 @@
     "check:fast": "npm run preflight && npm run lint && npm run dup:check && npm run format:check",
     "check": "npm run check:fast && npm test",
     "selfcheck": "node gate/selfcheck.mjs",
+    "selfcheck:e2e": "node gate/e2e-selfcheck.mjs",
     "ratchet:tighten": "node gate/ratchet_tighten.mjs"
   },
   "devDependencies": {
