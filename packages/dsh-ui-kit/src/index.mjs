@@ -1,7 +1,6 @@
 // Playwright 薄封装：只做"插件无关"的通用动作，供各插件 spec 复用。
 import { chromium } from 'playwright-core'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
 export async function launchBrowser(opts = {}) {
@@ -72,8 +71,6 @@ export async function rects(page, prevSel, cardSel) {
     [prevSel, cardSel],
   )
 }
-
-const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
 /**
  * 像素金标准：截图（可限定元素）与 golden/name.png 比较。
