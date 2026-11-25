@@ -1,13 +1,33 @@
 {
   "name": "dsh-plugin-repro",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Collect a reproducible bundle for DSH plugin bug reports: versions (node/platform/DSH), env (no secrets), plugin package.json, doctor file-checks for a profile, and optional e2e artifacts.",
-  "bin": { "dsh-plugin-repro": "./bin/dsh-plugin-repro.mjs" },
-  "exports": { ".": "./src/index.mjs" },
-  "files": ["bin/", "src/", "README.md"],
-  "scripts": { "test": "node --test test/redact.test.mjs" },
-  "dependencies": { "dsh-plugin-compat": "^0.1.0" }
+  "bin": {
+    "dsh-plugin-repro": "./bin/dsh-plugin-repro.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/redact.test.mjs"
+  },
+  "dependencies": {
+    "dsh-plugin-compat": "^0.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "directory": "packages/dsh-plugin-repro"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -1,10 +1,23 @@
 {
   "name": "dsh-isolated-env",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Programmatic isolated DSH environment for development, testing and CI: temp DSH_HOME + shipped profile + plugin wiring + mock provider + seeded workspace + token URL, one call to start/stop.",
-  "exports": { ".": "./src/index.mjs" },
-  "files": ["src/", "README.md"]
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "directory": "packages/dsh-isolated-env"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

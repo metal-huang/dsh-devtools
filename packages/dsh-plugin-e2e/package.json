@@ -1,11 +1,13 @@
 {
   "name": "dsh-plugin-e2e",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Plugin-agnostic DSH plugin E2E: isolated dsh web + self-contained mock + Playwright + perception (events/screenshots/trace/asserts). Install the package, follow the bundled skill, plug your plugin into DSH E2E.",
-  "bin": { "dsh-plugin-e2e": "./bin/dsh-plugin-e2e.mjs" },
+  "bin": {
+    "dsh-plugin-e2e": "./bin/dsh-plugin-e2e.mjs"
+  },
   "types": "./types/index.d.ts",
   "exports": {
     ".": "./src/index.mjs",
@@ -24,7 +26,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/<your-org>/dsh-devtools.git",
+    "url": "https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-e2e"
   },
   "publishConfig": {

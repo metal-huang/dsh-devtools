@@ -1,10 +1,23 @@
 {
   "name": "dsh-plugin-testkit",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Lightweight harness to unit-test a DSH plugin's client half: evaluate client.js in a sandbox with a fake window.__ModuleLoader__ + React stub, capture slot registrations, and assert.",
-  "exports": { ".": "./src/index.mjs" },
-  "files": ["src/", "README.md"]
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "directory": "packages/dsh-plugin-testkit"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

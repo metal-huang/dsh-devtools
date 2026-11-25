@@ -1,11 +1,27 @@
 {
   "name": "dsh-plugin-scaffold",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Scaffold a new DSH UI plugin repo (bundle manifest + cordis.patch + host/client halves + build script + minimal e2e config + gate preflight).",
-  "bin": { "dsh-plugin-scaffold": "./bin/dsh-plugin-scaffold.mjs" },
-  "exports": { ".": "./src/index.mjs" },
-  "files": ["bin/", "src/", "README.md"]
+  "bin": {
+    "dsh-plugin-scaffold": "./bin/dsh-plugin-scaffold.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "directory": "packages/dsh-plugin-scaffold"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

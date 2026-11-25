@@ -1,17 +1,30 @@
 {
   "name": "dsh-plugin-doctor",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Diagnose 'DSH plugin installed but not taking effect': version-aware profile/plugin checks (deps, link, dsh.bundle, patch, client.js) plus official --dump-config warnings. Built on dsh-plugin-compat.",
-  "bin": { "dsh-plugin-doctor": "./bin/dsh-plugin-doctor.mjs" },
-  "exports": { ".": "./src/index.mjs" },
-  "dependencies": { "dsh-plugin-compat": "^0.1.0" },
+  "bin": {
+    "dsh-plugin-doctor": "./bin/dsh-plugin-doctor.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "dependencies": {
+    "dsh-plugin-compat": "^0.1.0"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/<your-org>/dsh-devtools.git",
+    "url": "https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-doctor"
   },
-  "files": ["bin/", "src/", "README.md"]
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }
