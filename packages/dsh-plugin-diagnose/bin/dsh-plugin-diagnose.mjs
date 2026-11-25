@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dsh-plugin-doctor：诊断"插件装了但没生效"。文件级检查（跨版本稳定）+ 版本探测 + 官方 dump 补充。
+// dsh-plugin-diagnose：诊断"插件装了但没生效"。文件级检查（跨版本稳定）+ 版本探测 + 官方 dump 补充。
 import { basename } from 'node:path'
 import { runFileChecks, detectVersion, runDsh, extractWarnings } from '../src/index.mjs'
 

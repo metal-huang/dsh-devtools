@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// dsh-plugin-scaffold：生成新 DSH UI 插件仓库骨架。
+// dsh-plugin-scaffold-kit：生成新 DSH UI 插件仓库骨架。
 import { initScaffold } from '../src/index.mjs'
 
 const args = process.argv.slice(2)
 if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
-  console.log('用法: dsh-plugin-scaffold init [--dir <目标目录>] [--name <包名>] [--id <bundleId>] [--slot <slotName>] [--force]')
+  console.log('用法: dsh-plugin-scaffold-kit init [--dir <目标目录>] [--name <包名>] [--id <bundleId>] [--slot <slotName>] [--force]')
   process.exit(0)
 }
 const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'init'
 if (sub !== 'init') {
-  console.error('未知子命令: ' + sub + '\n用法: dsh-plugin-scaffold init [--dir <目标目录>] [--name <包名>] [--id <bundleId>] [--slot <slotName>] [--force]')
+  console.error('未知子命令: ' + sub + '\n用法: dsh-plugin-scaffold-kit init [--dir <目标目录>] [--name <包名>] [--id <bundleId>] [--slot <slotName>] [--force]')
   process.exit(2)
 }
 const opt = (n, d) => {
@@ -31,7 +31,7 @@ try {
   console.log('\n下一步：')
   console.log('  cd ' + r.target)
   console.log('  npm install && npm run build      # 生成 client.js')
-  console.log('  npx dsh-plugin-release check --dir .   # 发布体检')
+  console.log('  npx dsh-plugin-publish-check check --dir .   # 发布体检')
   console.log('  npx dsh-plugin-e2e run                # 跑 e2e（需先 install-browser）')
 } catch (e) {
   console.error(e.message || String(e))

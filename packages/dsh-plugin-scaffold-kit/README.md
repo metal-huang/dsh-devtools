@@ -1,9 +1,9 @@
-# dsh-plugin-scaffold
+# dsh-plugin-scaffold-kit
 
 一键生成新 **DSH UI 插件**仓库骨架（结构对齐官方 `decoration` 模板）。
 
 ```bash
-dsh-plugin-scaffold init --dir ./my-plugin --name @local/my-plugin [--id my-plugin] [--slot conversation.composer.dock] [--force]
+dsh-plugin-scaffold-kit init --dir ./my-plugin --name @local/my-plugin [--id my-plugin] [--slot conversation.composer.dock] [--force]
 ```
 
 生成内容：
@@ -15,4 +15,4 @@ dsh-plugin-scaffold init --dir ./my-plugin --name @local/my-plugin [--id my-plug
 - `gate/preflight.mjs`（跨 OS 原生包 preflight）
 - `README.md`、`.gitignore`
 
-目标已存在 `package.json` 时需 `--force` 覆盖。生成后：`npm install && npm run build` 生成 `client.js`，再 `dsh-plugin-release check` / `dsh-plugin-e2e run`。
+目标已存在 `package.json` 时需 `--force` 覆盖。生成后：`npm install && npm run build` 生成 `client.js`，再 `dsh-plugin-publish-check check` / `dsh-plugin-e2e run`。

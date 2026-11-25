@@ -1,9 +1,9 @@
-# dsh-ui-kit
+# dsh-plugin-ui-actions
 
 DSH UI 自动化动作库（Playwright）：插件无关的通用动作，供 DSH 插件 E2E/spec 复用。
 
 ```js
-import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, click, waitFor, rects, golden, ariaSnapshot, smoke } from 'dsh-ui-kit'
+import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, click, waitFor, rects, golden, ariaSnapshot, smoke } from 'dsh-plugin-ui-actions'
 const { browser, context, page } = await launchBrowser({ channel: 'msedge' })
 ```
 

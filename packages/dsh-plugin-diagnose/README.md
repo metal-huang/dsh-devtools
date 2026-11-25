@@ -1,9 +1,9 @@
-# dsh-plugin-doctor
+# dsh-plugin-diagnose
 
 诊断「DSH 插件装了但没生效」。**版本感知**：先报 DSH 版本，再做文件级检查（跨版本稳定），可选接官方 `--dump-config` 补充。
 
 ```bash
-dsh-plugin-doctor --profile-dir <profileDir> [--plugin <pkgName>] [--dsh <dsh-cli>] [--dump]
+dsh-plugin-diagnose --profile-dir <profileDir> [--plugin <pkgName>] [--dsh <dsh-cli>] [--dump]
 ```
 
 - `--profile-dir`：某个 profile 目录（如 `~/.dsh/profiles/desktop`）。

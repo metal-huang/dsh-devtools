@@ -1,13 +1,13 @@
 ---
 "dsh-isolated-env": patch
 "dsh-llm-mock": patch
-"dsh-ui-kit": patch
+"dsh-plugin-ui-actions": patch
 "dsh-plugin-e2e": patch
 "dsh-plugin-compat": patch
-"dsh-plugin-doctor": patch
-"dsh-plugin-release": patch
-"dsh-plugin-gate": patch
-"dsh-plugin-scaffold": patch
+"dsh-plugin-diagnose": patch
+"dsh-plugin-publish-check": patch
+"dsh-plugin-gate-kit": patch
+"dsh-plugin-scaffold-kit": patch
 "dsh-plugin-testkit": patch
 "dsh-plugin-bench": patch
 "dsh-plugin-repro": patch

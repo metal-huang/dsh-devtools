@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// dsh-plugin-gate：最小门禁引导（跨 OS 原生包 preflight + `init` 铺 gate/preflight.mjs）。
+// dsh-plugin-gate-kit：最小门禁引导（跨 OS 原生包 preflight + `init` 铺 gate/preflight.mjs）。
 // 完整四层门禁（lint/dup/format/husky 棘轮）不在本包；本包只做"跨 OS 安全"这件刚需。
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkNative } from '../src/preflight.mjs'
 
-const PREFLIGHT_TEMPLATE = `// 平台原生包 preflight（由 dsh-plugin-gate init 生成）。
+const PREFLIGHT_TEMPLATE = `// 平台原生包 preflight（由 dsh-plugin-gate-kit init 生成）。
 import { readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 const OSNAME = { win32: 'windows', darwin: 'darwin', linux: 'linux' }
@@ -84,7 +84,7 @@ if (sub === 'preflight') {
   console.log('  ' + (problems.length ? '✗ preflight: ' + problems.length + ' 个平台包问题' : '✓ preflight: ok'))
   const pieces = ['dup_check.mjs', 'lint_runner.mjs', 'format_check.mjs']
   const present = pieces.filter((f) => existsSync(join(dir, 'gate', f)))
-  console.log('  gate 组件已存在: ' + (present.length ? present.join(', ') : '（无，可用 dsh-plugin-gate init 起步，或按所在项目的门禁方案铺设全套）'))
+  console.log('  gate 组件已存在: ' + (present.length ? present.join(', ') : '（无，可用 dsh-plugin-gate-kit init 起步，或按所在项目的门禁方案铺设全套）'))
   const pkg = readJson(join(dir, 'package.json')) || {}
   const scripts = Object.keys(pkg.scripts || {}).filter((s) => /check|dup|lint|format/.test(s))
   console.log('  package.json 相关 scripts: ' + (scripts.length ? scripts.join(', ') : '（无）'))

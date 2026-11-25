@@ -8,7 +8,7 @@
       "dsh-llm-mock",
       "dsh-plugin-compat",
       "dsh-plugin-e2e",
-      "dsh-plugin-doctor"
+      "dsh-plugin-diagnose"
     ]
   ],
   "linked": [],

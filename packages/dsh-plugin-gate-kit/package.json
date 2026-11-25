@@ -1,12 +1,12 @@
 {
-  "name": "dsh-plugin-gate",
+  "name": "dsh-plugin-gate-kit",
   "version": "0.1.0",
   "private": false,
   "license": "MIT",
   "type": "module",
   "description": "Minimum gate bootstrap for DSH plugin repos: cross-OS native-package preflight (jscpd etc. platform mismatch) plus `init` to scaffold a gate/ preflight into a repo. Full four-layer gate (four hooks + three ratchets) is out of this package's scope.",
   "bin": {
-    "dsh-plugin-gate": "./bin/dsh-plugin-gate.mjs"
+    "dsh-plugin-gate-kit": "./bin/dsh-plugin-gate-kit.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -19,7 +19,7 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/metal-huang/dsh-devtools.git",
-    "directory": "packages/dsh-plugin-gate"
+    "directory": "packages/dsh-plugin-gate-kit"
   },
   "publishConfig": {
     "access": "public"

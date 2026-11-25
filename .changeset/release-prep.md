@@ -1,6 +1,6 @@
 ---
 "dsh-plugin-e2e": patch
-"dsh-plugin-doctor": patch
+"dsh-plugin-diagnose": patch
 "dsh-plugin-bench": patch
 "dsh-plugin-repro": patch
 ---

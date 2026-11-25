@@ -1,5 +1,5 @@
 ---
-"dsh-ui-kit": patch
+"dsh-plugin-ui-actions": patch
 "dsh-plugin-e2e": patch
 ---
 

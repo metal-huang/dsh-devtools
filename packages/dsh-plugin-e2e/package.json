@@ -38,7 +38,7 @@
   "dependencies": {
     "dsh-isolated-env": "^0.1.0",
     "dsh-llm-mock": "^0.1.0",
-    "dsh-ui-kit": "^0.1.0",
+    "dsh-plugin-ui-actions": "^0.1.0",
     "playwright-core": "^1.49.0"
   }
 }

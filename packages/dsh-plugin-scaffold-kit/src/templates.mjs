@@ -46,7 +46,7 @@ console.log('built client.js')
     '.gitignore': 'node_modules/\n.tmp/\nclient.js\n*.log\n',
     'README.md': `# ${name}
 
-DSH UI 插件（由 dsh-plugin-scaffold 生成）。
+DSH UI 插件（由 dsh-plugin-scaffold-kit 生成）。
 
 ## 开发
 \`\`\`bash
@@ -66,9 +66,9 @@ npx dsh-plugin-e2e run            # 读 e2e.config.mjs
 
 ## 门禁（可选）
 \`\`\`bash
-npm i -D dsh-plugin-gate
-npx dsh-plugin-gate preflight
-npx dsh-plugin-gate init          # 生成 gate/preflight.mjs
+npm i -D dsh-plugin-gate-kit
+npx dsh-plugin-gate-kit preflight
+npx dsh-plugin-gate-kit init          # 生成 gate/preflight.mjs
 \`\`\`
 `,
     'e2e.config.mjs': `export default {\n  plugin: '.',\n  spec: 'e2e/smoke.spec.mjs',\n  out: '.tmp/e2e',\n  channel: 'msedge',\n}\n`,
