@@ -8,6 +8,7 @@ import { checkNative } from '../src/preflight.mjs'
 const PREFLIGHT_TEMPLATE = `// 平台原生包 preflight（由 dsh-plugin-gate-kit init 生成）。
 import { readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 const OSNAME = { win32: 'windows', darwin: 'darwin', linux: 'linux' }
 const NATIVE_RE = /^(?:@[^/]+\\/)?[^/]+-(windows|linux|darwin)-(x64|arm64|ia32)(?:-|$)/
 const OS = OSNAME[process.platform] || process.platform
@@ -32,7 +33,7 @@ export function assertNativePlatform(dir = process.cwd()) {
   if (!p.length) return
   throw new Error('平台原生包不匹配：\\n  - ' + p.join('\\n  - ') + '\\n请在本系统 npm ci 重装。')
 }
-if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const p = checkNative()
   if (p.length) { console.error('[preflight] ' + p.join('; ')); process.exit(1) }
   console.log('[preflight] ok（' + process.platform + '）')

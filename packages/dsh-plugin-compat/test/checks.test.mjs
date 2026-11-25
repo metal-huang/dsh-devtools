@@ -21,3 +21,25 @@ test('profile 里的库/工具包（无 dsh.bundle、exports 指 .）不应误�
   const r = runFileChecks(prof)
   assert.deepEqual(r.issues, [])
 })
+
+test('bundle 插件仅用 exports["."] 声明 client 且缺 client.js -> 仍应报缺失', () => {
+  const prof = mkdtempSync(join(tmpdir(), 'compat-prof-'))
+  writeFileSync(
+    join(prof, 'package.json'),
+    JSON.stringify({ name: 'p', dependencies: { bp: '^1.0.0' } }),
+  )
+  const bp = join(prof, 'node_modules', 'bp')
+  mkdirSync(bp, { recursive: true })
+  writeFileSync(
+    join(bp, 'package.json'),
+    JSON.stringify({
+      name: 'bp',
+      version: '1.0.0',
+      exports: { '.': './client.js' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }),
+  )
+  writeFileSync(join(bp, 'cordis.patch.yml'), '- insert: []\n')
+  const r = runFileChecks(prof)
+  assert.ok(r.issues.some((x) => x.includes('client.js 缺失')))
+})

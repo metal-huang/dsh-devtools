@@ -81,6 +81,7 @@ export default async function ({ h, expect }) {
     'gate/preflight.mjs': `// 平台原生包 preflight：检测 node_modules 是否被另一个 OS 装过（jscpd 等原生包）。
 import { readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 const OS = { win32: 'windows', darwin: 'darwin', linux: 'linux' }[process.platform] || process.platform
 const RE = /^(?:@[^/]+\\/)?[^/]+-(windows|linux|darwin)-(x64|arm64|ia32)(?:-|$)/
 export function checkNative(dir = process.cwd()) {
@@ -99,7 +100,7 @@ export function checkNative(dir = process.cwd()) {
   }
   return p
 }
-if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const p = checkNative()
   if (p.length) { console.error('[preflight] ' + p.join('; ')); process.exit(1) }
   console.log('[preflight] ok（' + process.platform + '）')

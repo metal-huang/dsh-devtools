@@ -3,6 +3,7 @@
  * 生成器（gate-kit init / scaffold 模板）里的 preflight 是"生成物"，必须自包含，不算重复实现。
  */
 import { checkNative as kitsCheckNative } from 'dsh-plugin-gate-kit'
+import { pathToFileURL } from 'node:url'
 
 export function checkNative(dir) {
   return kitsCheckNative(dir)
@@ -25,9 +26,6 @@ export function assertNativePlatform(dir = process.cwd()) {
 }
 
 // 直接运行时自检
-if (
-  process.argv[1] !== undefined &&
-  import.meta.url === new URL('file://' + process.argv[1]).href
-) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   assertNativePlatform()
 }

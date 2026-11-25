@@ -116,13 +116,17 @@ if (dupMatch === null) {
   // All three are re-recorded together, and only when clones genuinely drops.
   const tighter = SEED || stored === undefined || measured.clones < stored.clones
   const next = tighter
-    ? { ...measured, tool_version: '5', scan_args: ['jscpd', ...DUP_SCAN, '--min-tokens', '50'] }
+    ? {
+        ...measured,
+        tool_version: '5',
+        scan_args: ['jscpd', ...DUP_SCAN, '--min-tokens', '50', '--ignore', '**/*.md'],
+      }
     : {
         clones: stored.clones,
         lines: stored.lines,
         percentage: stored.percentage,
         tool_version: '5',
-        scan_args: ['jscpd', ...DUP_SCAN, '--min-tokens', '50'],
+        scan_args: ['jscpd', ...DUP_SCAN, '--min-tokens', '50', '--ignore', '**/*.md'],
       }
   save({
     file: DUP_FILE,

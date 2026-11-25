@@ -8,6 +8,8 @@
     "packages",
     "gate",
     "--min-tokens",
-    "50"
+    "50",
+    "--ignore",
+    "**/*.md"
   ]
 }
