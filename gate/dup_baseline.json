@@ -1,0 +1,13 @@
+{
+  "clones": 18,
+  "lines": 149,
+  "percentage": 3.13,
+  "tool_version": "5",
+  "scan_args": [
+    "jscpd",
+    "packages",
+    "gate",
+    "--min-tokens",
+    "50"
+  ]
+}

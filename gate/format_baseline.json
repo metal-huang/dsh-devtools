@@ -1,0 +1,31 @@
+{
+  "files": [
+    "gate/selfcheck.mjs",
+    "packages/dsh-isolated-env/src/index.mjs",
+    "packages/dsh-llm-mock/src/index.mjs",
+    "packages/dsh-plugin-bench/bin/dsh-plugin-bench.mjs",
+    "packages/dsh-plugin-bench/src/index.mjs",
+    "packages/dsh-plugin-compat/bin/dsh-plugin-compat.mjs",
+    "packages/dsh-plugin-compat/src/check.mjs",
+    "packages/dsh-plugin-compat/src/checks.mjs",
+    "packages/dsh-plugin-diagnose/bin/dsh-plugin-diagnose.mjs",
+    "packages/dsh-plugin-e2e/src/cli.mjs",
+    "packages/dsh-plugin-e2e/src/perception.mjs",
+    "packages/dsh-plugin-e2e/src/stdio.mjs",
+    "packages/dsh-plugin-gate-kit/bin/dsh-plugin-gate-kit.mjs",
+    "packages/dsh-plugin-gate-kit/src/preflight.mjs",
+    "packages/dsh-plugin-publish-check/bin/dsh-plugin-publish-check.mjs",
+    "packages/dsh-plugin-publish-check/src/index.mjs",
+    "packages/dsh-plugin-repro/bin/dsh-plugin-repro.mjs",
+    "packages/dsh-plugin-repro/src/index.mjs",
+    "packages/dsh-plugin-repro/test/redact.test.mjs",
+    "packages/dsh-plugin-scaffold-kit/bin/dsh-plugin-scaffold-kit.mjs",
+    "packages/dsh-plugin-scaffold-kit/src/index.mjs",
+    "packages/dsh-plugin-scaffold-kit/src/templates.mjs",
+    "packages/dsh-plugin-testkit/src/index.mjs",
+    "packages/dsh-plugin-ui-actions/src/index.mjs",
+    "packages/dsh-session-assert/bin/dsh-session-assert.mjs",
+    "packages/dsh-session-assert/src/index.mjs",
+    "packages/dsh-session-assert/test/session.test.mjs"
+  ]
+}

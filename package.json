@@ -6,8 +6,28 @@
   "workspaces": [
     "packages/*"
   ],
+  "scripts": {
+    "prepare": "husky",
+    "preflight": "node gate/preflight.mjs",
+    "lint": "node gate/lint_runner.mjs",
+    "format": "prettier --write \"packages/**/*.{js,mjs}\" \"gate/**/*.mjs\"",
+    "format:check": "node gate/format_check.mjs",
+    "dup:check": "node gate/dup_check.mjs",
+    "test": "node gate/run_tests.mjs",
+    "check:fast": "npm run preflight && npm run lint && npm run dup:check && npm run format:check",
+    "check": "npm run check:fast && npm test",
+    "selfcheck": "node gate/selfcheck.mjs",
+    "ratchet:tighten": "node gate/ratchet_tighten.mjs"
+  },
   "devDependencies": {
-    "@changesets/cli": "^3.0.3"
+    "@changesets/cli": "^3.0.3",
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-prettier": "^10.0.0",
+    "globals": "^15.0.0",
+    "husky": "^9.1.0",
+    "jscpd": "^5.0.0",
+    "prettier": "^3.3.0"
   },
   "repository": {
     "type": "git",
