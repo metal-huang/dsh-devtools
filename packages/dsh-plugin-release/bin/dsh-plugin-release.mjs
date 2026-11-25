@@ -2,6 +2,11 @@
 import { checkPublish } from '../src/index.mjs'
 
 const args = process.argv.slice(2)
+const sub = args[0] && !args[0].startsWith('--') ? args[0] : null
+if (sub !== 'check') {
+  console.error('用法: dsh-plugin-release check --dir <pluginDir> [--json] [--pack]')
+  process.exit(2)
+}
 const opt = (n, d) => {
   const i = args.indexOf('--' + n)
   return i >= 0 ? args[i + 1] : d

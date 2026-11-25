@@ -1,6 +1,7 @@
 {
   "name": "dsh-plugin-e2e",
   "version": "0.1.0",
+  "private": true,
   "license": "MIT",
   "type": "module",
   "description": "Plugin-agnostic DSH plugin E2E: isolated dsh web + self-contained mock + Playwright + perception (events/screenshots/trace/asserts). Install the package, follow the bundled skill, plug your plugin into DSH E2E.",
@@ -8,7 +9,9 @@
   "types": "./types/index.d.ts",
   "exports": {
     ".": "./src/index.mjs",
-    "./browser": "./src/browser.mjs"
+    "./instance": "./src/instance.mjs",
+    "./browser": "./src/browser.mjs",
+    "./skill": "./skill/SKILL.md"
   },
   "files": [
     "bin/",

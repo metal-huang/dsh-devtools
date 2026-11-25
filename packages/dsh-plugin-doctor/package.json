@@ -7,5 +7,6 @@
   "description": "Diagnose 'DSH plugin installed but not taking effect': version-aware profile/plugin checks (deps, link, dsh.bundle, patch, client.js) plus official --dump-config warnings. Built on dsh-plugin-compat.",
   "bin": { "dsh-plugin-doctor": "./bin/dsh-plugin-doctor.mjs" },
   "exports": { ".": "./src/index.mjs" },
+  "dependencies": { "dsh-plugin-compat": "*" },
   "files": ["bin/", "src/", "README.md"]
 }
