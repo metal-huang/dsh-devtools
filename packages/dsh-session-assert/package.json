@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Thin wrapper over DSH session logs: decode multi-frame zstd (session.v4.jsonl.zstd) and expose simple assertions (turn/end, assistant, contains text) for developers and CI. Does not reimplement official session query; just decode + assert.",
   "bin": {
-    "dsh-session-assert": "./bin/dsh-session-assert.mjs"
+    "dsh-session-assert": "bin/dsh-session-assert.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -21,7 +21,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-session-assert"
   },
   "publishConfig": {

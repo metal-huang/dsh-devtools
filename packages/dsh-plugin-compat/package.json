@@ -13,7 +13,7 @@
   ],
   "description": "DSH plugin compatibility toolkit: DSH version detection, cross-version capability fingerprinting (dump-config / dump-config-schema parse), and reusable profile/plugin checks that doctor and other tools build on.",
   "bin": {
-    "dsh-plugin-compat": "./bin/dsh-plugin-compat.mjs"
+    "dsh-plugin-compat": "bin/dsh-plugin-compat.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -25,7 +25,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-compat"
   },
   "publishConfig": {

@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Collect a reproducible bundle for DSH plugin bug reports: versions (node/platform/DSH), env (no secrets), plugin package.json, doctor file-checks for a profile, and optional e2e artifacts.",
   "bin": {
-    "dsh-plugin-repro": "./bin/dsh-plugin-repro.mjs"
+    "dsh-plugin-repro": "bin/dsh-plugin-repro.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -24,7 +24,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-repro"
   },
   "publishConfig": {

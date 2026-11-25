@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Diagnose 'DSH plugin installed but not taking effect': version-aware profile/plugin checks (deps, link, dsh.bundle, patch, client.js) plus official --dump-config warnings. Built on dsh-plugin-compat.",
   "bin": {
-    "dsh-plugin-diagnose": "./bin/dsh-plugin-diagnose.mjs"
+    "dsh-plugin-diagnose": "bin/dsh-plugin-diagnose.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -16,7 +16,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-diagnose"
   },
   "files": [

@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Benchmark a DSH plugin's per-turn impact: run an e2e config N times, report wall-clock latency stats (min/mean/p50/p95/max) and pass/fail, optionally compare against a baseline config.",
   "bin": {
-    "dsh-plugin-bench": "./bin/dsh-plugin-bench.mjs"
+    "dsh-plugin-bench": "bin/dsh-plugin-bench.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -21,7 +21,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-bench"
   },
   "publishConfig": {

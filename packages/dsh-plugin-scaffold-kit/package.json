@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Scaffold a new DSH UI plugin repo (bundle manifest + cordis.patch + host/client halves + build script + minimal e2e config + gate preflight).",
   "bin": {
-    "dsh-plugin-scaffold-kit": "./bin/dsh-plugin-scaffold-kit.mjs"
+    "dsh-plugin-scaffold-kit": "bin/dsh-plugin-scaffold-kit.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
@@ -18,7 +18,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
     "directory": "packages/dsh-plugin-scaffold-kit"
   },
   "publishConfig": {
