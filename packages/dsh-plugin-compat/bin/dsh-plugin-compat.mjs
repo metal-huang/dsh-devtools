@@ -1,39 +1,29 @@
 #!/usr/bin/env node
-// dsh-plugin-compat：版本探测 / 跨版本能力指纹 / 可复用检查。
-import { fingerprint, compareFingerprints, runFileChecks } from '../src/index.mjs'
+// dsh-plugin-compat：只做「当前环境能否用」判定（轻量、随主版本）。不做历史多版本矩阵/台账。
+import { compatCheck } from '../src/check.mjs'
 
 const args = process.argv.slice(2)
-const sub = args[0] || 'fingerprint'
+const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'check'
 const opt = (n, d) => {
   const i = args.indexOf('--' + n)
   return i >= 0 ? args[i + 1] : d
 }
-const all = (n) => {
-  const out = []
-  args.forEach((a, i) => {
-    if (a === '--' + n && args[i + 1]) out.push(args[i + 1])
-  })
-  return out
-}
-
-if (sub === 'fingerprint') {
-  const f = fingerprint({ dshCli: opt('dsh', 'dsh'), profile: opt('profile', 'web'), keepHome: args.includes('--keep-home') })
-  console.log(JSON.stringify(f, null, 2))
-  process.exit(f.versionOk ? 0 : 1)
-} else if (sub === 'matrix') {
-  const list = all('dsh')
-  if (!list.length) {
-    console.error('matrix 需要至少一个 --dsh <cli>')
-    process.exit(2)
-  }
-  const fps = list.map((d) => fingerprint({ dshCli: d, profile: opt('profile', 'web') }))
-  console.log(JSON.stringify({ fingerprints: fps, compare: compareFingerprints(fps) }, null, 2))
-  process.exit(0)
-} else if (sub === 'inspect') {
-  const r = runFileChecks(opt('profile-dir', process.cwd()), { plugin: opt('plugin', null) })
-  console.log(JSON.stringify(r, null, 2))
-  process.exit(r.issues.length ? 1 : 0)
-} else {
-  console.error('未知子命令: ' + sub + '（fingerprint | matrix | inspect）')
+if (sub !== 'check') {
+  console.error('用法: dsh-plugin-compat check [--dsh <cli>] [--profile web] [--json]')
   process.exit(2)
 }
+const r = compatCheck({
+  dshCli: opt('dsh', process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')),
+  profile: opt('profile', 'web'),
+})
+if (args.includes('--json')) {
+  console.log(JSON.stringify(r, null, 2))
+} else {
+  console.log('compat check:')
+  console.log('  DSH version = ' + (r.version || '(unknown)') + '   engines.dsh=' + (r.enginesRange || '-'))
+  console.log('  testedOn    = ' + (r.testedOn.length ? r.testedOn.join(', ') : '(none)'))
+  console.log('  verdict     = ' + r.verdict)
+  console.log('  self-test   = ' + (r.selfTest.ok ? 'ok (dump-config ok)' : 'FAIL ' + (r.selfTest.error || '')))
+  console.log('\n=== ' + (r.ok ? '✓ ' + r.verdict : '✗ ' + r.verdict) + ' ===')
+}
+process.exit(r.ok ? 0 : 1)
