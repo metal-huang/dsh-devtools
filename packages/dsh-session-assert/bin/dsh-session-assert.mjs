@@ -2,7 +2,8 @@
 // dsh-session-assert <sessionFileOrDir> [--expect-turn-end] [--expect-assistant] [--contains <text>] [--json]
 import { readSessionLog, hasTurnEnd, hasAssistant, containsText } from '../src/index.mjs'
 
-const USAGE = '用法: dsh-session-assert <sessionFileOrDir> [--expect-turn-end] [--expect-assistant] [--contains <text>] [--json]'
+const USAGE =
+  '用法: dsh-session-assert <sessionFileOrDir> [--expect-turn-end] [--expect-assistant] [--contains <text>] [--json]'
 const args = process.argv.slice(2)
 if (args.includes('--help') || args.includes('-h')) {
   console.log(USAGE)
@@ -12,6 +13,7 @@ const opt = (n, d) => {
   const i = args.indexOf('--' + n)
   return i >= 0 ? args[i + 1] : d
 }
+const valueFlags = new Set(['--contains'])
 const known = new Set(['--expect-turn-end', '--expect-assistant', '--contains', '--json', '--help', '-h'])
 const bad = args.find((a) => a.startsWith('-') && !known.has(a))
 if (bad) {
@@ -22,11 +24,21 @@ if (args.includes('--contains') && (opt('contains') === undefined || String(opt(
   console.error('--contains 缺值\n' + USAGE)
   process.exit(2)
 }
-const path = args.find((a) => !a.startsWith('-') && (args.indexOf(a) === 0 || !known.has(args[args.indexOf(a) - 1])))
-if (!path) {
-  console.error('缺少 <sessionFileOrDir>\n' + USAGE)
+// 位置参数：排除 flag 及其取值
+const positionals = []
+for (let i = 0; i < args.length; i++) {
+  const a = args[i]
+  if (a.startsWith('-')) {
+    if (valueFlags.has(a)) i++
+    continue
+  }
+  positionals.push(a)
+}
+if (positionals.length !== 1) {
+  console.error((positionals.length ? '多余/非法位置参数: ' + positionals.join(' ') : '缺少 <sessionFileOrDir>') + '\n' + USAGE)
   process.exit(2)
 }
+const path = positionals[0]
 
 let log
 try {
@@ -50,7 +62,9 @@ if (args.includes('--json')) {
   console.log(JSON.stringify({ file: log.file, checks, failures }, null, 2))
 } else {
   console.log('session: ' + log.file)
-  console.log('  events=' + checks.events + ' turnEnd=' + checks.turnEnd + ' assistant=' + checks.assistant + (checks.contains === null ? '' : ' contains=' + checks.contains))
+  console.log(
+    '  events=' + checks.events + ' turnEnd=' + checks.turnEnd + ' assistant=' + checks.assistant + (checks.contains === null ? '' : ' contains=' + checks.contains),
+  )
   console.log('\n=== ' + (failures.length ? '✗ ' + failures.join('; ') : '✓ 断言通过') + ' ===')
 }
 process.exit(failures.length ? 1 : 0)

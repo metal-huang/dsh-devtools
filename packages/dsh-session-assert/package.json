@@ -7,5 +7,6 @@
   "description": "Thin wrapper over DSH session logs: decode multi-frame zstd (session.v4.jsonl.zstd) and expose simple assertions (turn/end, assistant, contains text) for developers and CI. Does not reimplement official session query; just decode + assert.",
   "bin": { "dsh-session-assert": "./bin/dsh-session-assert.mjs" },
   "exports": { ".": "./src/index.mjs" },
-  "files": ["bin/", "src/", "README.md"]
+  "files": ["bin/", "src/", "README.md"],
+  "scripts": { "test": "node --test test/session.test.mjs" }
 }

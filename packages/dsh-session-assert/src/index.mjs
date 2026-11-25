@@ -1,32 +1,75 @@
-// dsh-session-assert：解码 DSH 多帧 zstd 会话日志 + 简单断言（薄封装；不重写官方 session 查询）。
+// dsh-session-assert：解码 DSH 多帧 zstd 会话日志 + 结构化断言（薄封装；不重写官方 session 查询）。
 import { readFileSync, statSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 
 const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+const MAX_BYTES = 256 * 1024 * 1024
 
-/** 按 zstd 帧魔数切帧并逐帧解压（Node 的 zstdDecompressSync 只解第一帧）。 */
-export function decodeZstdFrames(buf) {
-  const frames = []
-  let i = 0
-  while (i < buf.length) {
-    const s = buf.indexOf(MAGIC, i)
-    if (s < 0) break
-    let e = buf.indexOf(MAGIC, s + 4)
-    if (e < 0) e = buf.length
-    try {
-      frames.push(zstdDecompressSync(buf.subarray(s, e)))
-    } catch {}
-    i = e
+function isMagic(buf, p) {
+  return p + 4 <= buf.length && buf[p] === 0x28 && buf[p + 1] === 0xb5 && buf[p + 2] === 0x2f && buf[p + 3] === 0xfd
+}
+
+/** 解析从 start（魔数处）开始的一个 zstd 帧的结束偏移；失败返回 -1。按帧结构 + 块长度推进，不按魔数切。 */
+function frameEnd(buf, start) {
+  let p = start
+  if (!isMagic(buf, p)) return -1
+  p += 4
+  if (p >= buf.length) return -1
+  const fhd = buf[p++]
+  const fcsFlag = (fhd >> 6) & 0x3
+  const singleSegment = (fhd >> 5) & 0x1
+  const checksumFlag = (fhd >> 2) & 0x1
+  const didFlag = fhd & 0x3
+  if (!singleSegment) p += 1 // Window_Descriptor
+  p += [0, 1, 2, 4][didFlag] // Dictionary_ID
+  let fcsSize
+  if (fcsFlag === 0) fcsSize = singleSegment ? 1 : 0
+  else if (fcsFlag === 1) fcsSize = 2
+  else if (fcsFlag === 2) fcsSize = 4
+  else fcsSize = 8
+  p += fcsSize
+  // blocks
+  for (;;) {
+    if (p + 3 > buf.length) return -1
+    const bh = buf[p] | (buf[p + 1] << 8) | (buf[p + 2] << 16)
+    p += 3
+    const last = bh & 0x1
+    const btype = (bh >> 1) & 0x3
+    let bsize = bh >> 3
+    if (btype === 1) bsize = 1 // RLE
+    p += bsize
+    if (p > buf.length) return -1
+    if (last) break
   }
-  return frames
+  if (checksumFlag) p += 4
+  if (p > buf.length) return -1
+  return p
+}
+
+/** 解码一个包含一个或多个 zstd 帧的 Buffer（每帧按结构定位；非 zstd / 损坏则抛错）。 */
+export function decodeZstdFrames(buf) {
+  const out = []
+  let p = 0
+  while (p < buf.length) {
+    if (!isMagic(buf, p)) {
+      const rest = buf.subarray(p).toString('utf8')
+      if (rest.trim() === '') break
+      throw new Error('不是 zstd 帧（偏移 ' + p + '）')
+    }
+    const end = frameEnd(buf, p)
+    if (end < 0) throw new Error('zstd 帧头解析失败（偏移 ' + p + '）')
+    out.push(zstdDecompressSync(buf.subarray(p, end)))
+    p = end
+  }
+  return out
 }
 
 function walkLogs(dir, acc) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name)
     if (e.isDirectory()) walkLogs(p, acc)
-    else if (/\.zstd$/i.test(e.name) || /session.*\.jsonl/i.test(e.name)) acc.push(p)
+    else if (/^session.*\.(jsonl\.)?zstd$/i.test(e.name)) acc.push(p)
   }
   return acc
 }
@@ -35,11 +78,14 @@ function resolveLogFile(p) {
   const st = statSync(p)
   if (!st.isDirectory()) return p
   const files = walkLogs(p, [])
-  if (!files.length) throw new Error('目录内（含子目录）无 .zstd / session 日志: ' + p)
-  files.sort(
-    (a, b) =>
-      (b.includes('session.v4') ? 1 : 0) - (a.includes('session.v4') ? 1 : 0) || statSync(b).size - statSync(a).size,
-  )
+  if (!files.length) throw new Error('目录内（含子目录）无 session*.zstd 会话日志: ' + p)
+  // 优先 session.v4；否则按修改时间取最新（确定性，不按体积）
+  files.sort((a, b) => {
+    const va = /session\.v4/i.test(a) ? 1 : 0
+    const vb = /session\.v4/i.test(b) ? 1 : 0
+    if (va !== vb) return vb - va
+    return statSync(b).mtimeMs - statSync(a).mtimeMs
+  })
   return files[0]
 }
 
@@ -50,9 +96,9 @@ function resolveLogFile(p) {
 export function readSessionLog(path) {
   const file = resolveLogFile(path)
   const buf = readFileSync(file)
-  let text
-  if (buf.includes(MAGIC)) text = Buffer.concat(decodeZstdFrames(buf)).toString('utf8')
-  else text = buf.toString('utf8')
+  if (buf.length > MAX_BYTES) throw new Error('会话日志过大(>256MB)，拒绝载入: ' + file)
+  if (!buf.includes(MAGIC)) throw new Error('不是 zstd 会话日志（未找到 zstd 魔数）: ' + file)
+  const text = Buffer.concat(decodeZstdFrames(buf)).toString('utf8')
   const events = []
   for (const line of text.split('\n')) {
     const t = line.trim()
@@ -66,18 +112,29 @@ export function readSessionLog(path) {
   return { file, events, text }
 }
 
+// —— 结构化断言（只看事件 type/role 字段，不看自由文本，避免用户文本/元数据造成假通过）——
 export function hasTurnEnd(events) {
-  return events.some((e) => /turn[\/_-]?end|"turn_end"/i.test(JSON.stringify(e)))
+  return events.some((e) => e && typeof e.type === 'string' && (e.type === 'turn/end' || e.type === 'turn_end'))
 }
 export function hasAssistant(events) {
-  return events.some((e) => /"role"\s*:\s*"assistant"|assistant/i.test(JSON.stringify(e)))
+  return events.some(
+    (e) => e && ((typeof e.type === 'string' && /^assistant\//.test(e.type)) || (e.data && e.data.role === 'assistant')),
+  )
+}
+function collectStrings(v, acc) {
+  if (typeof v === 'string') acc.push(v)
+  else if (Array.isArray(v)) for (const x of v) collectStrings(x, acc)
+  else if (v && typeof v === 'object') for (const k of Object.keys(v)) collectStrings(v[k], acc)
+  return acc
 }
 export function assistantText(events) {
   return events
-    .map((e) => JSON.stringify(e))
-    .filter((s) => /assistant/i.test(s))
+    .filter((e) => e && typeof e.type === 'string' && /^assistant\//.test(e.type))
+    .map((e) => collectStrings(e, []).join(' '))
     .join('\n')
 }
+/** 在解码后的字符串值里查找子串（含引号/反斜杠等原文，不做 JSON 转义比较）。 */
 export function containsText(events, needle) {
-  return JSON.stringify(events).includes(needle)
+  const s = String(needle)
+  return collectStrings(events, []).some((str) => str.includes(s))
 }
