@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // dsh-plugin-repro：收集复现包。
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { collectRepro } from '../src/index.mjs'
 
 const USAGE = '用法: dsh-plugin-repro collect [--out <目录>] [--plugin <插件目录>] [--profile-dir <profile目录>] [--dsh <cli>] [--logs <e2e产物目录>] [--note <说明>]'
@@ -42,6 +44,27 @@ const bad = Object.keys(o).filter((k) => k !== '_' && !allowed.has(k))
 if (bad.length) {
   console.error('未知参数: ' + bad.map((k) => '--' + k).join(', ') + '\n' + USAGE)
   process.exit(2)
+}
+for (const need of ['out', 'plugin', 'profile-dir', 'dsh', 'logs', 'note']) {
+  if (o[need] === true) {
+    console.error('参数 --' + need + ' 缺值\n' + USAGE)
+    process.exit(2)
+  }
+}
+// 路径存在性校验（--dsh 必须是真实文件，杜绝把任意字符串丢进 shell）
+for (const [k, label] of [
+  ['plugin', '插件目录'],
+  ['profile-dir', 'profile 目录'],
+  ['logs', '日志目录'],
+]) {
+  if (o[k] && !existsSync(resolve(o[k]))) {
+    console.error(label + '不存在: ' + resolve(o[k]))
+    process.exit(1)
+  }
+}
+if (o.dsh && !existsSync(resolve(o.dsh))) {
+  console.error('--dsh 不是存在的文件: ' + resolve(o.dsh))
+  process.exit(1)
 }
 try {
   const r = collectRepro({ out: o.out || '.', plugin: o.plugin || null, profileDir: o['profile-dir'] || null, dshCli: o.dsh || null, logs: o.logs || null, note: o.note || null })

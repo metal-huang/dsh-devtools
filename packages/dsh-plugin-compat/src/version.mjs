@@ -1,9 +1,9 @@
 // 版本探测 + 安全调用 dsh CLI（跨平台：Windows 的 .cmd 需 shell）。
 import { spawnSync } from 'node:child_process'
 
-/** 把一组参数拼成可 `shell:true` 执行的命令行（对含空格参数加引号）。 */
+/** 把一组参数拼成可 `shell:true` 执行的命令行。**始终**给 exe 与每个参数加引号，避免 `&|;>` 等被 shell 解释（命令注入）。 */
 export function buildCmdline(dshCli, args) {
-  const q = (s) => (/[\s"]/.test(s) ? `"${String(s).replace(/"/g, '\\"')}"` : s)
+  const q = (s) => '"' + String(s).replace(/"/g, '\\"') + '"'
   return [q(dshCli), ...args.map(q)].join(' ')
 }
 
