@@ -46,7 +46,7 @@ if (bad.length) {
   process.exit(2)
 }
 for (const need of ['out', 'plugin', 'profile-dir', 'dsh', 'logs', 'note']) {
-  if (o[need] === true) {
+  if (o[need] === true || o[need] === '') {
     console.error('参数 --' + need + ' 缺值\n' + USAGE)
     process.exit(2)
   }
