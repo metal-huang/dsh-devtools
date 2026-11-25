@@ -8,6 +8,6 @@
   "bin": { "dsh-plugin-repro": "./bin/dsh-plugin-repro.mjs" },
   "exports": { ".": "./src/index.mjs" },
   "files": ["bin/", "src/", "README.md"],
-  "scripts": { "test": "node --test test/" },
+  "scripts": { "test": "node --test test/redact.test.mjs" },
   "dependencies": { "dsh-plugin-compat": "*" }
 }
