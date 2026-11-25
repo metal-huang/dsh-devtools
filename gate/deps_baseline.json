@@ -1,0 +1,10 @@
+{
+  "edges": [
+    "dsh-plugin-bench -> dsh-plugin-e2e",
+    "dsh-plugin-diagnose -> dsh-plugin-compat",
+    "dsh-plugin-e2e -> dsh-isolated-env",
+    "dsh-plugin-e2e -> dsh-llm-mock",
+    "dsh-plugin-e2e -> dsh-plugin-ui-actions",
+    "dsh-plugin-repro -> dsh-plugin-compat"
+  ]
+}
