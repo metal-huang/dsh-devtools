@@ -25,6 +25,10 @@ function parseArgs(argv) {
   const out = { _: [] }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
+    if (a === '-h') {
+      out.help = true
+      continue
+    }
     if (a.startsWith('--')) {
       const key = a.slice(2)
       const next = argv[i + 1]
@@ -170,7 +174,7 @@ async function main() {
       await instance.stop()
       p.emit('instance:stop', 'ok', {})
     } else if (instance) {
-      console.log('\n[keep-on-failure] 实例保留：' + instance.url)
+      say('\n[keep-on-failure] 实例保留：' + instance.url)
     }
     const summary = { lane: 'browser', failed, error, plugin, spec: specPath, outDir, url: instance?.url, trace: traceMode, pageErrors, consoleErrors }
     await p.writeReport(summary)

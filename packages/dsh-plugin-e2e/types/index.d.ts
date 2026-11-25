@@ -119,6 +119,18 @@ export interface StdioSpecContext {
   instance: { home: string; url: string }
 }
 
+export function startInstance(opts: any): Promise<{
+  url: string
+  dshHome: string
+  port: number
+  stop: () => Promise<void>
+  log: () => string
+}>
+export function freePort(): Promise<number>
+export function seedWorkspace(home: string): Promise<void>
+export function mockPatch(baseURL: string): string
+export const DEFAULT_DSH_CLI: string
+
 export function defineSpec<T>(fn: T): T
 export function expect(cond: any, msg?: string): void
 export function expectClose(actual: number, expected: number, tol: number, msg?: string): void

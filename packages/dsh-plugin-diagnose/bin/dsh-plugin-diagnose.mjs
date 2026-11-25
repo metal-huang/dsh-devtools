@@ -32,7 +32,15 @@ const plugin = readOpt('plugin', null)
 const dsh = readOpt('dsh', null)
 const doDump = args.includes('--dump')
 
-// 前置校验：不是 profile 目录就直接报错，避免"零依赖=零检查=健康"的假阳性。
+// 拒绝多余/未知位置参数（只允许选项）。
+const valueFlags = new Set(['--profile-dir', '--plugin', '--dsh'])
+const positionals = args.filter((a, i) => !a.startsWith('-') && !valueFlags.has(args[i - 1]))
+if (positionals.length) {
+  console.error('多余/未知位置参数: ' + positionals.join(' ') + '\n' + USAGE)
+  process.exit(2)
+}
+
+// 前置校验：必须是有 `dsh.profile` 标识的 profile 目录，避免对普通 Node 项目假报"健康"。
 let profPkg = null
 try {
   profPkg = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'))
@@ -43,8 +51,8 @@ if (!profPkg) {
   console.error('这不是 profile 目录（无 package.json）: ' + profileDir)
   process.exit(1)
 }
-if (!plugin && Object.keys(profPkg.dependencies || {}).length === 0) {
-  console.error('这不是 profile 目录（package.json 无 dependencies）: ' + profileDir)
+if (!profPkg.dsh || !profPkg.dsh.profile) {
+  console.error('这不是 profile 目录（package.json 缺 dsh.profile 标识）: ' + profileDir)
   process.exit(1)
 }
 

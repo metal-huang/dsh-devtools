@@ -1,5 +1,5 @@
 // 发布体检：读包目录，检查"能不能发/发得好不好"。返回 {checks, errors, warnings}。
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
@@ -12,15 +12,45 @@ const readJson = (p) => {
 }
 const ARTICLE_EXT = /\.(js|mjs|cjs|json|d\.ts|ts)$/
 
-/** 返回 targets（[label, rel]）里未被打进 tarball 的项；用于 --pack 拦"发布缺入口"。 */
-export function entriesMissingFromTarball(targets, packedPaths) {
+/** glob -> 正则（支持 * 与 **），用于校验通配 exports 是否真的有匹配文件。 */
+function globToRegExp(g) {
+  const esc = String(g)
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\u0000')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\u0000/g, '.*')
+  return new RegExp('^' + esc + '$')
+}
+
+/** 在 dir 下递归展开 glob（相对路径，正斜杠）。 */
+export function expandGlob(dir, pattern) {
+  const rel = String(pattern).replace(/^\.\//, '').replace(/\\/g, '/')
+  const re = globToRegExp(rel)
+  let all
+  try {
+    all = readdirSync(dir, { recursive: true })
+  } catch {
+    return []
+  }
+  return all.map((p) => String(p).replace(/\\/g, '/')).filter((p) => re.test(p))
+}
+
+/** 返回 targets（[label, rel]，rel 可为 glob）里未被打进 tarball 的项；用于 --pack 拦"发布缺入口"。 */
+export function entriesMissingFromTarball(targets, packedPaths, dir) {
   const norm = (p) => String(p).replace(/^\.\//, '').replace(/\\/g, '/')
   const packed = new Set((packedPaths || []).map(norm))
   const missing = []
   for (const [label, rel] of targets) {
-    if (!rel || rel.includes('*')) continue
-    const want = norm(rel)
-    if (!packed.has(want)) missing.push([label, want])
+    if (!rel) continue
+    const matches = String(rel).includes('*') ? (dir ? expandGlob(dir, rel) : []) : [norm(rel)]
+    if (matches.length === 0) {
+      missing.push([label, rel + '（无匹配文件）'])
+      continue
+    }
+    for (const m of matches) {
+      const want = norm(m)
+      if (!packed.has(want)) missing.push([label, want])
+    }
   }
   return missing
 }
@@ -70,8 +100,7 @@ export function checkPublish(dir, { pack = false } = {}) {
   if (pkg.exports) {
     const walk = (v, path) => {
       if (typeof v === 'string') {
-        if (v.includes('*')) return // glob 导出无法静态 stat，跳过
-        if (ARTICLE_EXT.test(v)) targets.push(['exports' + path, v])
+        if (ARTICLE_EXT.test(v) || v.includes('*')) targets.push(['exports' + path, v])
       } else if (v && typeof v === 'object') {
         for (const k of Object.keys(v)) walk(v[k], path + '/' + k)
       }
@@ -79,7 +108,11 @@ export function checkPublish(dir, { pack = false } = {}) {
     walk(pkg.exports, '')
   }
   for (const [label, rel] of targets) {
-    if (existsSync(join(dir, rel))) add('ok', label, rel)
+    if (String(rel).includes('*')) {
+      const m = expandGlob(dir, rel)
+      if (m.length) add('ok', label, rel + '（' + m.length + ' 个）')
+      else add('error', label + ' 通配无匹配文件', rel, '检查 glob 路径 / 先 build')
+    } else if (existsSync(join(dir, rel))) add('ok', label, rel)
     else add('error', label + ' 目标不存在', rel, '检查路径 / 先 build')
   }
 
@@ -132,7 +165,7 @@ export function checkPublish(dir, { pack = false } = {}) {
         packed = (arr[0]?.files || []).map((f) => f.path)
       } catch {}
       add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
-      const missing = entriesMissingFromTarball(targets, packed)
+      const missing = entriesMissingFromTarball(targets, packed, dir)
       if (missing.length) {
         for (const [label, want] of missing) add('error', 'tarball 缺少 ' + label, want, '把该文件纳入 files（或修正 exports/bin/main/types）')
       } else {

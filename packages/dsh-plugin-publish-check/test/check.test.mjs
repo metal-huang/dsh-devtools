@@ -37,3 +37,10 @@ test('tarball 缺入口文件会被检出（P0 发布盲区）', () => {
   ])
   assert.deepEqual(entriesMissingFromTarball(targets, ['src/index.mjs', 'bin/x.mjs']), [])
 })
+
+test('通配 exports 无匹配文件也会被检出（P0 盲区）', () => {
+  const d = mkdtempSync(join(tmpdir(), 'pc-glob-'))
+  const missing = entriesMissingFromTarball([['exports/./x', './dist/*.js']], [], d)
+  assert.equal(missing.length, 1)
+  assert.match(String(missing[0][1]), /无匹配文件/)
+})
