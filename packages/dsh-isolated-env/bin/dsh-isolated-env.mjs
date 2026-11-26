@@ -8,9 +8,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const USAGE = `用法:
-  dsh-isolated-env clean [--older-than <分钟>] [--dry-run]   清理残留临时 home（默认全部，只清本库前缀）
+  dsh-isolated-env clean [--older-than <分钟>] [--dry-run]   清理残留临时 home（只清本库前缀；建议先 --dry-run）
   dsh-isolated-env slots                                     显示全局并发槽占用
-环境变量: DSH_E2E_MAX_PARALLEL 覆盖默认槽位（0 = 不限制）`
+  dsh-isolated-env reset-slots                               槽被残留文件卡住时重置
+环境变量: DSH_E2E_MAX_PARALLEL 覆盖默认槽位（0 = 不限制）
+说明: 调用方指定的 home（DSH_E2E_HOME / opts.home）会被登记为用户资产，clean 永不删除。`
 
 const args = process.argv.slice(2)
 if (args.length === 0 || args.includes('--help') || args.includes('-h')) {

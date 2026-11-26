@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.7
+
+### Patch Changes
+
+- **补文档（发布前 CR 的教训：能力没文档 = 没被验证）**：
+
+  - `dsh-isolated-env` README 重写：列出全部导出、`startInstance` **全部 11 个选项**、**home 所有权表**（自建会删 / 你传的永不删，且跨进程有效）、并发闸门行为、`sweep` 的 4 种跳过原因、`clean/slots/reset-slots` 用法、Node >= 22.15 前置。
+  - `dsh-plugin-e2e` README 补：**完整配置字段表**（含此前完全没提的 `home`/`maxParallel`/`keepHome`/`keepOnFailure`/`headless`/`mock`/`desktopExe`）、**「临时目录与清理」专节**（什么情况会删、什么情况永不删、如何关闭自动清理）、并发控制、Node 版本前置。
+  - 同步修 `--help` 与文档不一致：e2e 补 `--keep-on-failure`/`--no-sweep`，`dsh-isolated-env` 补 `reset-slots` 与「用户资产永不删」说明。
+
+  背景：外部消费方只走了 README 教的 happy path（不设 home、不用 bench、直接拼 bin 路径），因此 `home` 误删、bench 解析失败这类问题长期没被发现——补文档是让这些路径进入视野的第一步。
+- Updated dependencies
+  - dsh-isolated-env@0.2.7
+  - dsh-llm-mock@0.2.7
+  - dsh-plugin-ui-actions@0.2.7
+
 ## 0.2.6
 
 ### Patch Changes

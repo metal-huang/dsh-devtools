@@ -1,5 +1,9 @@
 # dsh-llm-mock
 
+## 0.2.7
+
+No changes in this release.
+
 ## 0.2.6
 
 No changes in this release.
