@@ -4,7 +4,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { startInstance } from 'dsh-isolated-env'
+import { startInstance, killActiveInstances } from 'dsh-isolated-env'
 import { runStdioLane } from './stdio.mjs'
 import { launchBrowser, dismissOnboarding, enableSetting, mockPost, typeDraft, clickAttr, click, waitFor, smoke, rects, golden, goldenAria } from './browser.mjs'
 import { createPerception } from './perception.mjs'
@@ -106,6 +106,8 @@ async function main() {
   // SIGINT/SIGTERM 也回收实例（finally 在默认信号终止时不会执行）。
   const onSignal = async (sig) => {
     try {
+      // 先杀"启动在途"的子进程（instance 还没赋值时也能回收），再 stop 已就绪实例。
+      await killActiveInstances()
       if (instance) await instance.stop()
     } catch {}
     process.exit(sig === 'SIGINT' ? 130 : 143)

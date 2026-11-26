@@ -1,5 +1,11 @@
 # dsh-plugin-diagnose
 
+## 0.1.4
+
+### Patch Changes
+
+- dsh-plugin-compat@0.1.4
+
 ## 0.1.3
 
 ### Patch Changes

@@ -97,6 +97,9 @@ async function startSdk({ dshCli, env, cwd }) {
   try {
     let stderr = ''
     child.stderr.on('data', (d) => (stderr += String(d)))
+    child.once('error', (e) => {
+      stderr += 'spawn error: ' + e.message
+    })
     const notifs = []
     const pending = new Map()
     let nextId = 1
@@ -184,10 +187,6 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
     throw e
   }
   emit('sdk:start', 'ok', { profile: 'e2e-sdk' })
-  await sleep(1200)
-  const init = await sdk.request('initialize', { provider: 'mock', model: 'mock/echo', cwd: work })
-  if (init.error) throw new Error('initialize 失败: ' + JSON.stringify(init.error))
-  emit('sdk:init', 'ok', { server: init.result?.serverInfo })
 
   let sessionSeq = 0
   const h = {
@@ -214,6 +213,10 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
   }
 
   try {
+    await sleep(1200)
+    const init = await sdk.request('initialize', { provider: 'mock', model: 'mock/echo', cwd: work })
+    if (init.error) throw new Error('initialize 失败: ' + JSON.stringify(init.error))
+    emit('sdk:init', 'ok', { server: init.result?.serverInfo })
     const spec = (await import(pathToFileURL(specPath).href)).default
     emit('spec:start', 'ok', {})
     await spec({ h, expect, expectClose, emit, instance: { home, url: '(stdio)' }, mock, successText: config.mock?.successText })

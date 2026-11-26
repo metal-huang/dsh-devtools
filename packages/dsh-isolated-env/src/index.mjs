@@ -74,6 +74,30 @@ export async function killChild(child) {
   }
 }
 
+/** 当前已 spawn、尚未 stop 的子进程（用于"启动在途"时收到 SIGINT/SIGTERM 的兜底回收）。 */
+const activeChildren = new Set()
+
+/** 杀掉所有在途实例的子进程（信号处理器调用；解决"startInstance 尚未返回"窗口泄漏）。 */
+export async function killActiveInstances() {
+  const kids = [...activeChildren]
+  activeChildren.clear()
+  for (const c of kids) await killChild(c)
+}
+
+/** 销毁流、按所有权删 home（失败路径与 stop 共用，避免重复实现）。 */
+async function cleanupAfterChild(child, dshHome, ownHome, keepHome) {
+  try {
+    child.stdout?.destroy()
+    child.stderr?.destroy()
+    child.unref?.()
+  } catch {}
+  if (shouldRemoveHome({ ownHome, keepHome })) {
+    // Windows 进程退出/句柄释放有延迟，稍等再删，避免 rm 与被占用竞态。
+    await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 500 : 0))
+    await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 /** 给隔离 home seed 一个默认工作区 —— fresh home 无工作区会导致输入框禁用("Choose a workspace to start")。 */
 export async function seedWorkspace(home) {
   const dir = join(home, 'storages')
@@ -183,6 +207,7 @@ export async function startInstance(opts) {
     cwd: dshHome,
     detached: process.platform !== 'win32',
   })
+  activeChildren.add(child)
   let log = ''
   let url
   try {
@@ -220,27 +245,16 @@ export async function startInstance(opts) {
   })
   } catch (e) {
     // 启动失败（超时/error/早退）必须回收已起来的子进程与自建 home，否则漏孤儿实例（CPU 泄漏根因）。
+    activeChildren.delete(child)
     await killChild(child)
-    try {
-      child.stdout?.destroy()
-      child.stderr?.destroy()
-    } catch {}
-    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome })) await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+    await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
     throw e
   }
 
   const stop = async () => {
+    activeChildren.delete(child)
     await killChild(child)
-    try {
-      child.stdout?.destroy()
-      child.stderr?.destroy()
-      child.unref?.()
-    } catch {}
-    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome })) {
-      // Windows 进程退出/句柄释放有延迟，稍等再删，避免 rm 与被占用竞态。
-      await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 500 : 0))
-      await rm(dshHome, { recursive: true, force: true }).catch(() => {})
-    }
+    await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
   }
 
   return { url, dshHome, port, stop, log: () => log }

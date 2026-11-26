@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4
+
+### Patch Changes
+
+- 对抗审查（GLM）后修复：新增 `killActiveInstances` 并在 e2e 的 SIGINT/SIGTERM 处理器先杀"启动在途"子进程（修复 POSIX 因 detached 导致在途 Ctrl+C 泄漏的 P1）；stdio 车道把 initialize 移入 try/finally（失败也关 sdk）、`startSdk` 增加 error 监听；失败删自建 home 前也等 500ms。新增"在途 killActiveInstances"回归测试。
+- Updated dependencies
+  - dsh-isolated-env@0.1.4
+  - dsh-llm-mock@0.1.4
+  - dsh-plugin-ui-actions@0.1.4
+
 ## 0.1.3
 
 ### Patch Changes
