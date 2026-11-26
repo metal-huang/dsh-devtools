@@ -201,11 +201,11 @@ export async function startInstance(opts) {
     if (process.platform === 'win32' && child.pid) {
       // 先 taskkill /T 杀掉 cmd.exe 及其子 node；若先 child.kill() 只杀 cmd，会留下孤儿 node 继续占端口/home。
       await run('taskkill', ['/PID', String(child.pid), '/T', '/F'], {}).catch(() => {})
-    } else {
-      try {
-        child.kill()
-      } catch {}
     }
+    // 兜底：无论 taskkill 是否成功都再 kill 一次（非 Windows 亦走这里）。
+    try {
+      child.kill()
+    } catch {}
     try {
       child.stdout?.destroy()
       child.stderr?.destroy()
