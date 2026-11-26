@@ -104,13 +104,24 @@ if (PLAN) {
 }
 
 // ---- 认证 ----
+// CI 里 npm 读的是 .npmrc 的 //registry/:_authToken（setup-node 用 NODE_AUTH_TOKEN 写进去），
+// 未必有 NPM_TOKEN 环境变量。所以：whoami 成功就放行；失败再看 token 类环境变量；
+// 都没有则用 CI 标志判断（GitHub Actions 里失败会由 npm publish 自己报错，不再提前退出）。
 if (!DRY) {
   const who = npm(['whoami', '--registry', REG])
   if (who.status !== 0) {
-    if (process.env.NPM_TOKEN) console.log('npm 未交互登录，但检测到 NPM_TOKEN，继续。')
-    else {
+    const hasTokenEnv = Boolean(
+      process.env.NODE_AUTH_TOKEN || process.env.NPM_TOKEN || process.env.npm_config__authToken,
+    )
+    if (hasTokenEnv) {
+      console.log('npm whoami 失败，但检测到 token 环境变量，继续（由 npm publish 自身校验）。')
+    } else if (process.env.CI) {
+      console.log('CI 环境且 whoami 失败，继续尝试（token 可能只写在 .npmrc 里）。')
+    } else {
       console.error(
-        '✗ 未登录 npm 且未设置 NPM_TOKEN。先 `npm login` 或设置 NPM_TOKEN（registry=' + REG + '）',
+        '✗ 未登录 npm 且未设置 NODE_AUTH_TOKEN/NPM_TOKEN。先 `npm login` 或设置 token（registry=' +
+          REG +
+          '）',
       )
       process.exit(1)
     }
