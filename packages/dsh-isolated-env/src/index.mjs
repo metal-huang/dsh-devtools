@@ -198,18 +198,24 @@ export async function startInstance(opts) {
   })
 
   const stop = async () => {
-    try {
-      child.kill()
-    } catch {}
     if (process.platform === 'win32' && child.pid) {
+      // 先 taskkill /T 杀掉 cmd.exe 及其子 node；若先 child.kill() 只杀 cmd，会留下孤儿 node 继续占端口/home。
       await run('taskkill', ['/PID', String(child.pid), '/T', '/F'], {}).catch(() => {})
+    } else {
+      try {
+        child.kill()
+      } catch {}
     }
     try {
       child.stdout?.destroy()
       child.stderr?.destroy()
       child.unref?.()
     } catch {}
-    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome })) await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome })) {
+      // Windows 进程退出/句柄释放有延迟，稍等再删，避免 rm 与被占用竞态。
+      await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 500 : 0))
+      await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+    }
   }
 
   return { url, dshHome, port, stop, log: () => log }

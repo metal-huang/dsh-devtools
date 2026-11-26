@@ -3,9 +3,9 @@
 > 仅列未完成/待评估；完成请移出并更新 `docs/test/E2E.md` / CHANGELOG。
 
 ## 待办
-- [ ] **Electron 桌面车道（windows `_electron`）**：`src` 无 electron 驱动，`docs/test/ci/e2e-desktop.yml` 仅占位。云端 Windows 唯一现实路径（参考 MOLIO：windows-2022 + `_electron.launch` 打包版 + 每 spec 独占 profile）。需新增 src 驱动 + `lane:'desktop'`。
-- [ ] **CI 落地到 GitHub**：当前 `.github/workflows/e2e.yml` 单一；消费者仓库尚无各自 workflow；ubuntu 车道仅 WSL 本地验证、未在 GitHub ubuntu 实跑。待定：devtools 引擎自测 CI 与消费者 CI 分离。
-- [ ] **发布 npm**：包 `private:true`，仅本地 `link:`；要 CI 能装需可安装来源（npm/私有 registry 或 CI checkout devtools）。发布需用户明确指令。
+- [x] **Electron 桌面车道（windows `_electron`）**：已实现 `runDesktopLane`（`cli.mjs`）+ `lane:'desktop'`；`docs/test/ci/e2e-desktop.yml` 模板就绪。需 `desktopExe`/`DSH_DESKTOP_EXE` + 装好插件的隔离 home。
+- [x] **CI 落地**：`dsh-devtools` 根已有 `.github/workflows/ci.yml`（check + selfcheck + 自举 e2e）；消费者模板在 `docs/test/ci/`。
+- [x] **发布 npm（准备就绪，未 publish）**：13 包已 `private:false`、`publishConfig.registry=npmjs`、版本 0.1.1；publish 需用户明确批准 + npm login。
 - [x] **文档更正**：`docs/test/E2E.md` §九 已更正为“已完成 stdio 通道；仅 electron 未实现”。
 - [ ] （设计/暂缓）**无密钥 replay**：评估 `installLlmReplay` 黑盒可用性；当前用自带 mock，无需真实 key。
 

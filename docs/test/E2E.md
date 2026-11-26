@@ -54,7 +54,7 @@ CLI 注入：`{ page, h, expect, expectClose, emit, instance }`
 `dsh-plugin-e2e run [--config e2e.config.mjs] [--plugin <dir>] [--spec <file>] [--out <dir>] [--channel msedge|chromium] [--keep-on-failure] [--keep-home] [--json]`
 - 退出码：`0` PASS / `1` FAIL。
 - `--keep-on-failure`：失败时**保留实例与进程**，URL 写入 `summary.json` 的 `url` 字段，供人工接手。
-- `--json`：stdout 额外打印机器可读 summary（同 `out/summary.json`，含 `lane/failed/url/pageErrors/consoleErrors`）。
+- `--json`：stdout **只输出**机器可读 summary（单行 JSON，可整段 `JSON.parse`；同 `out/summary.json`，含 `lane/failed/url/pageErrors/consoleErrors`）；人类日志一律走 stderr。
 - `dsh-plugin-e2e install-browser`：装 chromium（内部调用 playwright-core 的 cli；无需额外 playwright 包）。
 
 ## 六、已知坑（踩过）
@@ -87,13 +87,13 @@ jobs:
 
 ## 九 · 两种通道、金标准与 CI（P1 进展）
 - `lane:'browser'`（默认）：Playwright 真 GUI；金标准 `h.golden(name)`（像素**容差比对**：默认允许 0.2% 像素差，并稳定化=关动画/等字体，降跨机器误报）、`h.aria(name)`（aria 快照文本比对）。
-- `lane:'desktop'`（实验）：用 Playwright `_electron` 启动打包版 DSH 桌面跑同一 spec；需 `desktopExe`（或 `DSH_DESKTOP_EXE`）+ 指向**已装好本插件的隔离 home**。本机默认不实测（避免再起一个桌面实例干扰运行中的 App），建议在 CI/独立机器验证。
+- `lane:'desktop'`（实验）：用 Playwright `_electron` 启动打包版 DSH 桌面跑同一 spec（驱动已实现 `runDesktopLane`）；需 `desktopExe`（或 `DSH_DESKTOP_EXE`）+ 指向**已装好本插件的隔离 home**。本机默认不实测（避免再起一个桌面实例干扰运行中的 App），建议在 CI/独立机器验证。
 - `lane:'http'`：headless 行为通道——自带 mock 当模型 + 直接 POST 插件 host 路由断言（无浏览器、秒级）。
 - `lane:'stdio'`：真行为通道——启动 shipped `sdk` profile，用 **stdio JSON-RPC** 驱动真实 harness，模型走自带 mock；证据取自 JSON-RPC **事件流**（会话日志是 zstd 压缩的）。注意：依赖 `webServer` 服务的插件（如带 HTTP 路由的）在 sdk 下不激活，属预期。
 - 自带 mock server：`dsh-plugin-e2e mock-server`；序列 success/stall/tool_call（`/v1/models` + `/v1/chat/completions` SSE/JSON）。
-- CI 模板：`docs/test/ci/e2e-web.yml`（ubuntu/chromium）、`e2e-desktop.yml`（windows `_electron`，**待实现驱动**）。
+- CI 模板：`docs/test/ci/e2e-web.yml`（ubuntu/chromium）、`e2e-desktop.yml`（windows `_electron`，驱动已实现 `runDesktopLane`）。
 - Linux 从 npm 起 web **实测可行且已端到端跑通**：`npm i @deepseek-ai/dsh@0.2.2-rc.5`（**必须钉版本**）→ `dsh --profile web --no-open` 无桌面可起；再装 Playwright chromium + 系统库（`libnss3 libnspr4 …`）、给隔离 home **seed 一个默认工作区**（否则输入框禁用"Choose a workspace to start"），preview-dock **browser lane 在 WSL Linux PASS**（截图/trace 产出）。⚠️ 坑：`dsh-web-app` 的 npm `latest` 指向过期坏版本 `0.0.1-rc.1`（E404）；另 WSL 默认缺中文字体（豆腐块，纯视觉，装 `fonts-noto-cjk` 即可）。
-- 已完成：stdio 通道；仍未完成：electron 桌面驱动。
+- 已完成：stdio 通道 + electron 桌面驱动（实验，需 `desktopExe`）。
 - **Linux 依赖清单（Ubuntu/Debian）**：`libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2`（chromium 运行库）+ **`fonts-noto-cjk`（否则中文截图豆腐块/□□□）**。`npx playwright install --with-deps chromium` 会装浏览器本体及多数系统库，但**不含 CJK 字体**，需单独 `apt-get install fonts-noto-cjk`。
 
 ## 八、无密钥 replay（后续，暂缓）官方做法：禁用真实 adapter 行 + `installLlmReplay` 在空 provider 目录回放录制的会话日志（`DSH_SNAPSHOT=record` 带 key 录一次，之后无密钥确定性回放）；另提供 `dsh-llm-mock-server`（脚本化 OpenAI 兼容）、`dsh-llm-replay` 包。
