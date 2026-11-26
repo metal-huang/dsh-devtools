@@ -20,6 +20,9 @@
 - `npm run selfcheck`：用 `dsh-plugin-publish-check` 逐包体检（狗粮）。
 - 跨系统纪律：不要在 WSL 里对 `/mnt/c|d` 的本仓库跑 `npm`/`pnpm` 安装；要在 Linux 测就克隆到 `/tmp` 等本机文件系统或容器；平台包错位时在当前系统 `npm ci`。
 
+## 长跑进程注意
+- 不要用 `命令 | Select-Object -Last N` 包长跑进程（如 e2e/服务器）：管道要等 stdout 关闭，子进程句柄不关会让 pwsh 永久挂住。把输出重定向到日志文件，结束后再 tail。
+
 ## 发布
 - 发布顺序**由脚本固定**，不要手工逐个发：`npm run publish:plan`（看顺序/版本，不联网）→ `npm run publish:dry`（逐包 dry-run）→ 经用户明确批准后 `npm run publish:packages`（按 package.json 依赖拓扑序发布；失败即停，已发布的跳过；末尾 `changeset tag`）。
 - 前置：`npx changeset version` 已消费 changeset；工作区干净；`npm login`(metal-huang) 或 `NPM_TOKEN`；registry 默认 `registry.npmjs.org`。

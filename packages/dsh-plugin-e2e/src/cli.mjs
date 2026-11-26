@@ -103,6 +103,15 @@ async function main() {
   let error
   const pageErrors = []
   const consoleErrors = []
+  // SIGINT/SIGTERM 也回收实例（finally 在默认信号终止时不会执行）。
+  const onSignal = async (sig) => {
+    try {
+      if (instance) await instance.stop()
+    } catch {}
+    process.exit(sig === 'SIGINT' ? 130 : 143)
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
 
   try {
     p.emit('config', 'ok', { plugin, spec: specPath, out: outDir })
@@ -181,6 +190,8 @@ async function main() {
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     say('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     say('artifacts: ' + outDir)
+    process.removeListener('SIGINT', onSignal)
+    process.removeListener('SIGTERM', onSignal)
     // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
     process.exit(failed ? 1 : 0)
   }
@@ -384,5 +395,6 @@ async function runDesktopLane({ config, plugin, specPath, outDir }) {
 
 main().catch((e) => {
   console.error(e)
-  process.exitCode = 1
+  // 强制退出：只设 exitCode 时，残留子进程句柄会让事件循环不结束、进程（及管道）永久挂起。
+  process.exit(1)
 })

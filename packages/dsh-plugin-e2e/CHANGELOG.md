@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3
+
+### Patch Changes
+
+- 修复启动失败路径的子进程泄漏（CPU/孤儿实例根因）：`startInstance` 在超时/error/提前退出时先 `killChild`（Windows 进程树 / POSIX 进程组）并清理自建 home 再抛错；e2e `main().catch` 强制 `process.exit(1)`，browser 车道加 SIGINT/SIGTERM 回收，stdio 子进程失败也 kill；新增"启动失败回收子进程"回归测试。
+- Updated dependencies
+  - dsh-isolated-env@0.1.3
+  - dsh-llm-mock@0.1.3
+  - dsh-plugin-ui-actions@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes

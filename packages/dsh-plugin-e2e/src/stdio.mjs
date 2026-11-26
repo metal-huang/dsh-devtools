@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { startMockServer } from 'dsh-llm-mock'
 import { decodeZstdFrames } from 'dsh-session-assert'
-import { DEFAULT_DSH_CLI, mockPatch } from 'dsh-isolated-env'
+import { DEFAULT_DSH_CLI, mockPatch, killChild } from 'dsh-isolated-env'
 
 const q = (s) => (/\s/.test(s) ? `"${s}"` : s)
 const cl = (c, a) => [q(c), ...a.map(q)].join(' ')
@@ -94,41 +94,57 @@ async function linkPlugin(profDir, pluginDir) {
 /** 起一个 sdk stdio 客户端：返回 { request, notifs, close }。 */
 async function startSdk({ dshCli, env, cwd }) {
   const child = spawnCmd(dshCli, ['--profile', 'e2e-sdk'], { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] })
-  let stderr = ''
-  child.stderr.on('data', (d) => (stderr += String(d)))
-  const notifs = []
-  const pending = new Map()
-  let nextId = 1
-  const { createInterface } = await import('node:readline')
-  const rl = createInterface({ input: child.stdout })
-  rl.on('line', (line) => {
-    let f
-    try {
-      f = JSON.parse(line)
-    } catch {
-      return
-    }
-    if (f.id !== undefined && f.method === undefined) {
-      const s = pending.get(f.id)
-      if (s) {
-        pending.delete(f.id)
-        s(f)
+  try {
+    let stderr = ''
+    child.stderr.on('data', (d) => (stderr += String(d)))
+    const notifs = []
+    const pending = new Map()
+    let nextId = 1
+    const { createInterface } = await import('node:readline')
+    const rl = createInterface({ input: child.stdout })
+    rl.on('line', (line) => {
+      let f
+      try {
+        f = JSON.parse(line)
+      } catch {
+        return
       }
-      return
-    }
-    if (f.method === 'session.event' || f.method === 'session.status') notifs.push(f)
-  })
-  const request = (method, params) => {
-    const id = nextId++
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
-    return new Promise((res) => {
-      pending.set(id, res)
-      setTimeout(() => {
-        if (pending.delete(id)) res({ error: { message: 'timeout ' + method } })
-      }, 30000)
+      if (f.id !== undefined && f.method === undefined) {
+        const s = pending.get(f.id)
+        if (s) {
+          pending.delete(f.id)
+          s(f)
+        }
+        return
+      }
+      if (f.method === 'session.event' || f.method === 'session.status') notifs.push(f)
     })
+    const request = (method, params) => {
+      const id = nextId++
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+      return new Promise((res) => {
+        pending.set(id, res)
+        setTimeout(() => {
+          if (pending.delete(id)) res({ error: { message: 'timeout ' + method } })
+        }, 30000)
+      })
+    }
+    return {
+      request,
+      notifs,
+      stderr: () => stderr,
+      close: async () => {
+        await killChild(child)
+        try {
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+        } catch {}
+      },
+    }
+  } catch (e) {
+    await killChild(child)
+    throw e
   }
-  return { request, notifs, stderr: () => stderr, close: () => { try { child.kill() } catch {} } }
 }
 
 /**
@@ -160,7 +176,13 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
 
   const work = join(home, 'work')
   await mkdir(work, { recursive: true })
-  const sdk = await startSdk({ dshCli, env, cwd: work })
+  let sdk
+  try {
+    sdk = await startSdk({ dshCli, env, cwd: work })
+  } catch (e) {
+    await mock.close().catch(() => {})
+    throw e
+  }
   emit('sdk:start', 'ok', { profile: 'e2e-sdk' })
   await sleep(1200)
   const init = await sdk.request('initialize', { provider: 'mock', model: 'mock/echo', cwd: work })
@@ -197,7 +219,7 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
     await spec({ h, expect, expectClose, emit, instance: { home, url: '(stdio)' }, mock, successText: config.mock?.successText })
     emit('spec:done', 'ok', {})
   } finally {
-    sdk.close()
+    await sdk.close()
     await mock.close().catch(() => {})
   }
 }

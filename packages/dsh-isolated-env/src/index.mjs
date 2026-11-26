@@ -58,6 +58,22 @@ function run(cmd, args, opts) {
   })
 }
 
+/** 杀掉子进程（Windows 杀进程树；POSIX 杀进程组）。正常 stop 与启动失败兜底共用。 */
+export async function killChild(child) {
+  if (!child || child.pid === undefined) return
+  if (process.platform === 'win32') {
+    await run('taskkill', ['/PID', String(child.pid), '/T', '/F'], {}).catch(() => {})
+  } else {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch {
+      try {
+        child.kill('SIGKILL')
+      } catch {}
+    }
+  }
+}
+
 /** 给隔离 home seed 一个默认工作区 —— fresh home 无工作区会导致输入框禁用("Choose a workspace to start")。 */
 export async function seedWorkspace(home) {
   const dir = join(home, 'storages')
@@ -162,9 +178,15 @@ export async function startInstance(opts) {
 
   // 4) 启动 dsh web（--no-open，随机端口），抓 stdout 的鉴权 URL。
   const port = opts.port || (await freePort())
-  const child = spawnCmd(dshCli, ['--profile', profileName, '--no-open', '--port', String(port)], { env, cwd: dshHome })
+  const child = spawnCmd(dshCli, ['--profile', profileName, '--no-open', '--port', String(port)], {
+    env,
+    cwd: dshHome,
+    detached: process.platform !== 'win32',
+  })
   let log = ''
-  const url = await new Promise((resolve, reject) => {
+  let url
+  try {
+    url = await new Promise((resolve, reject) => {
     let done = false
     const timer = setTimeout(() => {
       done = true
@@ -196,16 +218,19 @@ export async function startInstance(opts) {
       }
     })
   })
+  } catch (e) {
+    // 启动失败（超时/error/早退）必须回收已起来的子进程与自建 home，否则漏孤儿实例（CPU 泄漏根因）。
+    await killChild(child)
+    try {
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+    } catch {}
+    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome })) await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+    throw e
+  }
 
   const stop = async () => {
-    if (process.platform === 'win32' && child.pid) {
-      // 先 taskkill /T 杀掉 cmd.exe 及其子 node；若先 child.kill() 只杀 cmd，会留下孤儿 node 继续占端口/home。
-      await run('taskkill', ['/PID', String(child.pid), '/T', '/F'], {}).catch(() => {})
-    }
-    // 兜底：无论 taskkill 是否成功都再 kill 一次（非 Windows 亦走这里）。
-    try {
-      child.kill()
-    } catch {}
+    await killChild(child)
     try {
       child.stdout?.destroy()
       child.stderr?.destroy()
