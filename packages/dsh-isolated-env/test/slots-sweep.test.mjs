@@ -1,0 +1,58 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { acquireSlot, sweep, defaultSlots, OWN_PREFIXES } from '../src/index.mjs'
+
+test('并发槽：容量受限、释放后可复用、超时报错', { timeout: 20000 }, async () => {
+  const r1 = await acquireSlot({ slots: 1 })
+  let got2 = false
+  const p2 = acquireSlot({ slots: 1, timeoutMs: 600, pollMs: 50 }).then(() => {
+    got2 = true
+  })
+  await p2.catch(() => {})
+  assert.equal(got2, false, '槽满时应等待而非拿到')
+  await r1()
+  const r2 = await acquireSlot({ slots: 1, timeoutMs: 2000, pollMs: 50 })
+  assert.equal(typeof r2, 'function', '释放后应能再次抢到')
+  await r2()
+})
+
+test('并发槽：持有者已死则回收死槽', { timeout: 20000 }, async () => {
+  const { writeFile } = await import('node:fs/promises')
+  const dir = join(tmpdir(), 'dsh-e2e-slots', 'slot-0')
+  mkdirSync(dir, { recursive: true })
+  // 写一个不可能存活的 pid，模拟被强杀的持有者
+  await writeFile(join(dir, 'owner.json'), JSON.stringify({ pid: 999999, at: Date.now() }))
+  const release = await acquireSlot({ slots: 1, timeoutMs: 3000, pollMs: 50 })
+  assert.equal(typeof release, 'function', '死槽应被回收后抢到')
+  await release()
+})
+
+test('sweep：只清本库前缀，不动其它 dsh-* 目录；dryRun 不删', { timeout: 20000 }, async () => {
+  const mine = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  const other = mkdtempSync(join(tmpdir(), 'dsh-acl-'))
+  try {
+    const dry = await sweep({ dryRun: true })
+    assert.ok(dry.removed.includes(mine.split(/[\\/]/).pop()), 'dryRun 应报告将删除')
+    assert.equal(existsSync(mine), true, 'dryRun 不能真删')
+    const real = await sweep()
+    assert.equal(existsSync(mine), false, '实跑应删除本库前缀目录')
+    assert.equal(existsSync(other), true, '不得删除非本库前缀目录')
+    assert.ok(!real.removed.some((n) => n.startsWith('dsh-acl-')), '不得报告删除他人目录')
+  } finally {
+    rmSync(mine, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
+  }
+})
+
+test('defaultSlots 可被环境变量覆盖', () => {
+  const prev = process.env.DSH_E2E_MAX_PARALLEL
+  process.env.DSH_E2E_MAX_PARALLEL = '0'
+  assert.equal(defaultSlots(), 0)
+  process.env.DSH_E2E_MAX_PARALLEL = '3'
+  assert.equal(defaultSlots(), 3)
+  if (prev === undefined) delete process.env.DSH_E2E_MAX_PARALLEL
+  else process.env.DSH_E2E_MAX_PARALLEL = prev
+})

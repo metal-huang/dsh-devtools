@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0
+
+### Minor Changes
+
+- 库层补齐并发与清理能力（CPU 峰值与磁盘残留的根因）：
+  - **全局 N 槽并发闸门**：`acquireSlot()`（`%TEMP%/dsh-e2e-slots/`，跨 worktree/跨项目有效），`startInstance` 默认走闸门，容量按 CPU 折算（上限 8），`DSH_E2E_MAX_PARALLEL` 覆盖（0=不限），死槽按 pid/年龄自动回收；`dsh-plugin-e2e run --max-parallel N` 透传。
+  - **全局 sweep**：`sweep()` 按前缀+年龄清理残留临时 home，跳过使用中的；只清本库前缀（`dsh-isolated-env-`/`dsh-e2e-stdio-`），**绝不碰 DSH 自身的 dsh-acl/dsh-spill 等**。
+  - **CLI**：新增 `dsh-isolated-env clean [--older-than 分钟] [--dry-run]` / `slots` / `reset-slots`。
+  - 修 P2：`killActiveInstances` 连带清理自建 home（信号强杀后不再残留）；stdio spawn 失败快速失败（不再等 30s 超时）。
+  - 重构：抽出 `makeHelpers`（browser/desktop 共用）与 `reclaimStaleSlot`，并修正 helper 契约（`enableSetting/mockPost/typeDraft/clickAttr/rects` 仍接收 page 首参）。
+
+### Patch Changes
+
+- Updated dependencies
+  - dsh-isolated-env@0.2.0
+  - dsh-llm-mock@0.2.0
+  - dsh-plugin-ui-actions@0.2.0
+
 ## 0.1.4
 
 ### Patch Changes

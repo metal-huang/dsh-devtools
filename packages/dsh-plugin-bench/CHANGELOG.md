@@ -1,5 +1,12 @@
 # dsh-plugin-bench
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies
+  - dsh-plugin-e2e@0.2.0
+
 ## 0.1.2
 
 ### Patch Changes

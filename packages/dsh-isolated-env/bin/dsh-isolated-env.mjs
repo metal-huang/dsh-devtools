@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// dsh-isolated-env CLI：清理残留临时 home / 查看并发槽状态。
+//   dsh-isolated-env clean [--older-than <分钟>] [--dry-run]
+//   dsh-isolated-env slots
+import { sweep, defaultSlots, OWN_PREFIXES } from '../src/index.mjs'
+import { readdir, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+const USAGE = `用法:
+  dsh-isolated-env clean [--older-than <分钟>] [--dry-run]   清理残留临时 home（默认全部，只清本库前缀）
+  dsh-isolated-env slots                                     显示全局并发槽占用
+环境变量: DSH_E2E_MAX_PARALLEL 覆盖默认槽位（0 = 不限制）`
+
+const args = process.argv.slice(2)
+if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
+  console.log(USAGE)
+  process.exit(args.length === 0 ? 2 : 0)
+}
+const opt = (n, d) => {
+  const i = args.indexOf('--' + n)
+  return i >= 0 ? args[i + 1] : d
+}
+const sub = args[0]
+
+if (sub === 'clean') {
+  const min = Number(opt('older-than', '0'))
+  if (!Number.isFinite(min) || min < 0) {
+    console.error('--older-than 需为非负分钟数\n' + USAGE)
+    process.exit(2)
+  }
+  const dryRun = args.includes('--dry-run')
+  const r = await sweep({ olderThanMs: min * 60000, dryRun })
+  console.log(`前缀: ${OWN_PREFIXES.join(', ')}`)
+  console.log(
+    `已${dryRun ? '将' : ''}清理: ${r.removed.length} 个，跳过(使用中/未到期): ${r.skipped.length} 个，释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`,
+  )
+  for (const n of r.removed) console.log('  - ' + n)
+  process.exit(0)
+}
+
+if (sub === 'slots') {
+  const slots = defaultSlots()
+  const dir = join(tmpdir(), 'dsh-e2e-slots')
+  let used = 0
+  try {
+    const names = await readdir(dir)
+    used = names.filter((n) => n.startsWith('slot-')).length
+  } catch {}
+  console.log(`并发槽: 已用 ${used} / 容量 ${slots || '不限'}（DSH_E2E_MAX_PARALLEL 可覆盖）`)
+  process.exit(0)
+}
+
+if (sub === 'reset-slots') {
+  // 槽文件残留（持有者被强杀且 pid 复用）时的显式重置；仅清槽目录，不碰 home。
+  const dir = join(tmpdir(), 'dsh-e2e-slots')
+  try {
+    await stat(dir)
+    await rm(dir, { recursive: true, force: true })
+    console.log('已重置并发槽目录: ' + dir)
+  } catch {
+    console.log('无槽目录（无需重置）')
+  }
+  process.exit(0)
+}
+
+console.error('未知子命令: ' + sub + '\n' + USAGE)
+process.exit(2)

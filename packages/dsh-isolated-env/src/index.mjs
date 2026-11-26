@@ -5,15 +5,16 @@
 // 硬约束：不 vendor harness、不依赖 DSH 源码树（只用安装版 CLI）；每次独立 DSH_HOME + 随机端口，
 // 多项目/并行互不污染。
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
 
 /** 默认安装版 dsh CLI；可用 DSH_CLI 覆盖。不内置任何机器绝对路径。 */
-export const DEFAULT_DSH_CLI = process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
+export const DEFAULT_DSH_CLI =
+  process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
 
 /** 预留一个 loopback 端口再释放。 */
 export async function freePort() {
@@ -74,14 +75,20 @@ export async function killChild(child) {
   }
 }
 
-/** 当前已 spawn、尚未 stop 的子进程（用于"启动在途"时收到 SIGINT/SIGTERM 的兜底回收）。 */
-const activeChildren = new Set()
+/** 当前已 spawn、尚未 stop 的子进程 → 其 home 与所有权（用于信号/在途兜底回收）。 */
+const activeChildren = new Map()
 
-/** 杀掉所有在途实例的子进程（信号处理器调用；解决"startInstance 尚未返回"窗口泄漏）。 */
-export async function killActiveInstances() {
-  const kids = [...activeChildren]
+/**
+ * 杀掉所有在途实例的子进程，并（仅对自建 home）连带清理目录。
+ * 解决两件事：① startInstance 尚未返回时收到 SIGINT 的窗口泄漏；② 强杀后临时 home 残留。
+ */
+export async function killActiveInstances({ keepHomes = false } = {}) {
+  const entries = [...activeChildren.entries()]
   activeChildren.clear()
-  for (const c of kids) await killChild(c)
+  for (const [child, meta] of entries) {
+    await killChild(child)
+    if (!keepHomes) await cleanupAfterChild(child, meta.home, meta.own, meta.keepHome)
+  }
 }
 
 /** 销毁流、按所有权删 home（失败路径与 stop 共用，避免重复实现）。 */
@@ -98,6 +105,135 @@ async function cleanupAfterChild(child, dshHome, ownHome, keepHome) {
   }
 }
 
+// ---- 全局并发闸门（N 槽信号量）与 sweep ----
+// 背景：并行/反复跑 e2e 时实例数没有上限，机器会被打满（CPU 峰值根因）；进程被强杀后临时 home 也会残留。
+
+const SLOT_DIR = join(tmpdir(), 'dsh-e2e-slots')
+
+/** 默认槽位数：按 CPU 折算，最多 8；可用 DSH_E2E_MAX_PARALLEL 覆盖（0 = 不限制）。 */
+export function defaultSlots() {
+  const env = Number(process.env.DSH_E2E_MAX_PARALLEL)
+  if (Number.isFinite(env) && env >= 0) return Math.floor(env)
+  const n = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+  return n
+}
+
+function pidAlive(pid) {
+  if (!Number.isFinite(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 回收一个"看起来被占但持有者已死/过期"的槽；安全失败。 */
+async function reclaimStaleSlot(dir) {
+  try {
+    const owner = JSON.parse(await readFile(join(dir, 'owner.json'), 'utf8'))
+    if (!pidAlive(owner.pid)) await rm(dir, { recursive: true, force: true })
+    return
+  } catch {}
+  // owner.json 还没写完或已损坏：按年龄回收，避免死槽
+  try {
+    const st = await stat(dir)
+    if (Date.now() - st.mtimeMs > 60000) await rm(dir, { recursive: true, force: true })
+  } catch {}
+}
+
+/** 抢一个槽（跨 worktree/跨项目全局有效）。返回 release()。超时报错。 */
+export async function acquireSlot({
+  slots = defaultSlots(),
+  timeoutMs = 600000,
+  pollMs = 200,
+} = {}) {
+  if (!slots || slots <= 0) return async () => {}
+  await mkdir(SLOT_DIR, { recursive: true })
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    for (let i = 0; i < slots; i += 1) {
+      const dir = join(SLOT_DIR, 'slot-' + i)
+      try {
+        await mkdir(dir) // 原子：抢到即独占
+        await writeFile(
+          join(dir, 'owner.json'),
+          JSON.stringify({ pid: process.pid, at: Date.now() }),
+        )
+        return async () => {
+          await rm(dir, { recursive: true, force: true }).catch(() => {})
+        }
+      } catch {
+        await reclaimStaleSlot(dir) // 已被占：持有者已死/过期则回收
+      }
+    }
+    if (Date.now() > deadline)
+      throw new Error(
+        `等待并发槽超时(${timeoutMs}ms, slots=${slots})；可用 DSH_E2E_MAX_PARALLEL 调整`,
+      )
+    await new Promise((r) => setTimeout(r, pollMs))
+  }
+}
+
+/** 我们自己的临时目录前缀（sweep 只清这些，绝不碰 DSH 自身的 dsh-acl/dsh-spill 等）。 */
+export const OWN_PREFIXES = ['dsh-isolated-env-', 'dsh-e2e-stdio-']
+
+/**
+ * 清理残留临时 home：按前缀 + 年龄，跳过正在使用的（activeChildren 里的）。
+ * @returns {{removed:string[], skipped:string[], freedBytes:number}}
+ */
+export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun = false } = {}) {
+  const activeHomes = new Set([...activeChildren.values()].map((m) => m.home))
+  const base = tmpdir()
+  const removed = []
+  const skipped = []
+  let freedBytes = 0
+  let names = []
+  try {
+    names = await readdir(base)
+  } catch {
+    return { removed, skipped, freedBytes }
+  }
+  for (const name of names) {
+    if (!prefixes.some((p) => name.startsWith(p))) continue
+    const dir = join(base, name)
+    if (activeHomes.has(dir)) {
+      skipped.push(name)
+      continue
+    }
+    try {
+      const st = await stat(dir)
+      if (Date.now() - st.mtimeMs < olderThanMs) {
+        skipped.push(name)
+        continue
+      }
+      const size = await dirSize(dir)
+      if (!dryRun) await rm(dir, { recursive: true, force: true })
+      removed.push(name)
+      freedBytes += size
+    } catch {
+      skipped.push(name)
+    }
+  }
+  return { removed, skipped, freedBytes }
+}
+
+async function dirSize(dir) {
+  let total = 0
+  try {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) total += await dirSize(p)
+      else {
+        try {
+          total += (await stat(p)).size
+        } catch {}
+      }
+    }
+  } catch {}
+  return total
+}
+
 /** 给隔离 home seed 一个默认工作区 —— fresh home 无工作区会导致输入框禁用("Choose a workspace to start")。 */
 export async function seedWorkspace(home) {
   const dir = join(home, 'storages')
@@ -110,8 +246,24 @@ export async function seedWorkspace(home) {
   const now = new Date().toISOString()
   const data = {
     unit: { name: 'workspace', version: 2 },
-    global: { initialized: true, workspaceIds: [id], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: id },
-    tables: { workspaces: { [id]: { path: wsPath, title: 'e2e-workspace', sessionIds: [], createdAt: now, updatedAt: now } } },
+    global: {
+      initialized: true,
+      workspaceIds: [id],
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+      defaultWorkspaceId: id,
+    },
+    tables: {
+      workspaces: {
+        [id]: {
+          path: wsPath,
+          title: 'e2e-workspace',
+          sessionIds: [],
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    },
   }
   await writeFile(file, JSON.stringify(data, null, 2))
 }
@@ -178,10 +330,23 @@ export async function startInstance(opts) {
   const pluginDir = opts.plugin
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
+  // 全局并发闸门：所有实例都经过槽位，避免并行/反复跑把机器打满（CPU 峰值根因）。
+  const releaseSlot = await acquireSlot({ slots: opts.maxParallel, timeoutMs: opts.slotTimeoutMs })
+  let slotReleased = false
+  const release = async () => {
+    if (slotReleased) return
+    slotReleased = true
+    await releaseSlot()
+  }
   const ownHome = !opts.home
   const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
-  await mkdir(dshHome, { recursive: true })
-  await seedWorkspace(dshHome)
+  try {
+    await mkdir(dshHome, { recursive: true })
+    await seedWorkspace(dshHome)
+  } catch (e) {
+    await release()
+    throw e
+  }
   const env = baseEnv(dshHome)
   const profDir = join(dshHome, 'profiles', profileName)
 
@@ -189,17 +354,27 @@ export async function startInstance(opts) {
   //    若 home 已被预热（profile 已存在），跳过创建——全新 home 的首次引导可能触发依赖安装而很慢。
   const profPkg = await readFile(join(profDir, 'package.json'), 'utf8').catch(() => null)
   if (profPkg === null) {
-    const made = await run(dshCli, ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'], { env, cwd: dshHome })
-    if (made.code !== 0) throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
+    const made = await run(
+      dshCli,
+      ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'],
+      { env, cwd: dshHome },
+    )
+    if (made.code !== 0) {
+      if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome }))
+        await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+      await release()
+      throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
+    }
   }
 
   // 2) 接线目标插件（读取其 package.json 名称）。
   await linkPlugin(profDir, pluginDir)
 
   // 3) 注入 mock provider patch（baseURL 可指向自带 mock server；+ 可选额外 patch）。
-  const patch = mockPatch(opts.mockBaseURL ?? 'http://127.0.0.1:9/v1') + (opts.extraPatch ? '\n' + opts.extraPatch + '\n' : '')
+  const patch =
+    mockPatch(opts.mockBaseURL ?? 'http://127.0.0.1:9/v1') +
+    (opts.extraPatch ? '\n' + opts.extraPatch + '\n' : '')
   await writeFile(join(profDir, 'cordis.patch.yml'), patch)
-
   // 4) 启动 dsh web（--no-open，随机端口），抓 stdout 的鉴权 URL。
   const port = opts.port || (await freePort())
   const child = spawnCmd(dshCli, ['--profile', profileName, '--no-open', '--port', String(port)], {
@@ -207,47 +382,48 @@ export async function startInstance(opts) {
     cwd: dshHome,
     detached: process.platform !== 'win32',
   })
-  activeChildren.add(child)
+  activeChildren.set(child, { home: dshHome, own: ownHome, keepHome: Boolean(opts.keepHome) })
   let log = ''
   let url
   try {
     url = await new Promise((resolve, reject) => {
-    let done = false
-    const timer = setTimeout(() => {
-      done = true
-      reject(new Error(`dsh web 未就绪(${opts.timeoutMs || 90000}ms):\n${log.slice(-3000)}`))
-    }, opts.timeoutMs || 90000)
-    const on = (d) => {
-      log += String(d)
-      const m = /dsh web:\s*(http:\/\/\S+)/.exec(log)
-      if (!done && m) {
+      let done = false
+      const timer = setTimeout(() => {
         done = true
-        clearTimeout(timer)
-        resolve(m[1])
+        reject(new Error(`dsh web 未就绪(${opts.timeoutMs || 90000}ms):\n${log.slice(-3000)}`))
+      }, opts.timeoutMs || 90000)
+      const on = (d) => {
+        log += String(d)
+        const m = /dsh web:\s*(http:\/\/\S+)/.exec(log)
+        if (!done && m) {
+          done = true
+          clearTimeout(timer)
+          resolve(m[1])
+        }
       }
-    }
-    child.stdout?.on('data', on)
-    child.stderr?.on('data', on)
-    child.once('error', (e) => {
-      if (!done) {
-        done = true
-        clearTimeout(timer)
-        reject(e)
-      }
+      child.stdout?.on('data', on)
+      child.stderr?.on('data', on)
+      child.once('error', (e) => {
+        if (!done) {
+          done = true
+          clearTimeout(timer)
+          reject(e)
+        }
+      })
+      child.once('exit', (code) => {
+        if (!done) {
+          done = true
+          clearTimeout(timer)
+          reject(new Error(`dsh web 提前退出(${code}):\n${log.slice(-3000)}`))
+        }
+      })
     })
-    child.once('exit', (code) => {
-      if (!done) {
-        done = true
-        clearTimeout(timer)
-        reject(new Error(`dsh web 提前退出(${code}):\n${log.slice(-3000)}`))
-      }
-    })
-  })
   } catch (e) {
     // 启动失败（超时/error/早退）必须回收已起来的子进程与自建 home，否则漏孤儿实例（CPU 泄漏根因）。
     activeChildren.delete(child)
     await killChild(child)
     await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
+    await release()
     throw e
   }
 
@@ -255,6 +431,7 @@ export async function startInstance(opts) {
     activeChildren.delete(child)
     await killChild(child)
     await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
+    await release()
   }
 
   return { url, dshHome, port, stop, log: () => log }

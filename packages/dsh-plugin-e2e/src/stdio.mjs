@@ -11,7 +11,8 @@ import { DEFAULT_DSH_CLI, mockPatch, killChild } from 'dsh-isolated-env'
 
 const q = (s) => (/\s/.test(s) ? `"${s}"` : s)
 const cl = (c, a) => [q(c), ...a.map(q)].join(' ')
-const spawnCmd = (c, a, o) => (process.platform === 'win32' ? spawn(cl(c, a), { ...o, shell: true }) : spawn(c, a, o))
+const spawnCmd = (c, a, o) =>
+  process.platform === 'win32' ? spawn(cl(c, a), { ...o, shell: true }) : spawn(c, a, o)
 const run = (c, a, o) =>
   new Promise((res, rej) => {
     const ch = spawnCmd(c, a, o)
@@ -27,7 +28,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SAFE = /^[A-Za-z0-9._-]$/
 function encodeSegment(raw) {
   let o = ''
-  for (const ch of String(raw)) o += ch !== '~' && SAFE.test(ch) ? ch : '~' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')
+  for (const ch of String(raw))
+    o +=
+      ch !== '~' && SAFE.test(ch)
+        ? ch
+        : '~' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')
   return o
 }
 function projectKey(cwd) {
@@ -93,15 +98,24 @@ async function linkPlugin(profDir, pluginDir) {
 
 /** 起一个 sdk stdio 客户端：返回 { request, notifs, close }。 */
 async function startSdk({ dshCli, env, cwd }) {
-  const child = spawnCmd(dshCli, ['--profile', 'e2e-sdk'], { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawnCmd(dshCli, ['--profile', 'e2e-sdk'], {
+    env,
+    cwd,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
   try {
     let stderr = ''
+    const pending = new Map()
     child.stderr.on('data', (d) => (stderr += String(d)))
     child.once('error', (e) => {
       stderr += 'spawn error: ' + e.message
+      // 快速失败：spawn 失败时立刻 reject 所有在途请求，不等 30s 超时。
+      for (const [id, res] of pending) {
+        pending.delete(id)
+        res({ error: { message: 'spawn error: ' + e.message } })
+      }
     })
     const notifs = []
-    const pending = new Map()
     let nextId = 1
     const { createInterface } = await import('node:readline')
     const rl = createInterface({ input: child.stdout })
@@ -153,12 +167,28 @@ async function startSdk({ dshCli, env, cwd }) {
 /**
  * 跑 stdio 行为通道。spec 通过 ctx.h.prompt(text) 发一轮，返回 {turnEnd, events, mockRequests}。
  */
-export async function runStdioLane({ config, plugin, specPath, outDir, emit, expect, expectClose }) {
+export async function runStdioLane({
+  config,
+  plugin,
+  specPath,
+  outDir,
+  emit,
+  expect,
+  expectClose,
+}) {
   const dshCli = config.dshCli || DEFAULT_DSH_CLI
-  const home = config.home || process.env.DSH_E2E_HOME || (await mkdtemp(join(tmpdir(), 'dsh-e2e-stdio-')))
+  const home =
+    config.home || process.env.DSH_E2E_HOME || (await mkdtemp(join(tmpdir(), 'dsh-e2e-stdio-')))
   await mkdir(home, { recursive: true })
   const prof = join(home, 'profiles', 'e2e-sdk')
-  const env = { ...process.env, DSH_HOME: home, DSH_AGENTS_HOME: join(home, '.agents'), DSH_TELEMETRY_DISABLED: '1', MOCK_KEY: 'dummy', DEEPSEEK_API_KEY: 'mock-key' }
+  const env = {
+    ...process.env,
+    DSH_HOME: home,
+    DSH_AGENTS_HOME: join(home, '.agents'),
+    DSH_TELEMETRY_DISABLED: '1',
+    MOCK_KEY: 'dummy',
+    DEEPSEEK_API_KEY: 'mock-key',
+  }
 
   const mock = await startMockServer({
     port: 0,
@@ -171,7 +201,11 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
   emit('mock', 'ok', { url: mock.url })
 
   if (!(await readFile(join(prof, 'package.json'), 'utf8').catch(() => null))) {
-    const made = await run(dshCli, ['--profile', 'e2e-sdk', '--from-default-profile', 'sdk', '--dump-config'], { env, cwd: home })
+    const made = await run(
+      dshCli,
+      ['--profile', 'e2e-sdk', '--from-default-profile', 'sdk', '--dump-config'],
+      { env, cwd: home },
+    )
     if (made.code !== 0) throw new Error('创建 sdk profile 失败: ' + made.out.slice(-1000))
   }
   await linkPlugin(prof, plugin)
@@ -193,7 +227,11 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
     async prompt(text, opts = {}) {
       const sessionId = opts.sessionId || 'sess-e2e-' + process.pid + '-' + ++sessionSeq
       const before = sdk.notifs.length
-      const pr = await sdk.request('session/prompt', { sessionId, cwd: work, contentBlocks: [{ type: 'text', text }] })
+      const pr = await sdk.request('session/prompt', {
+        sessionId,
+        cwd: work,
+        contentBlocks: [{ type: 'text', text }],
+      })
       if (pr.error) throw new Error('prompt 失败: ' + JSON.stringify(pr.error))
       // 等到出现 turn/end
       const deadline = Date.now() + (opts.timeoutMs || 60000)
@@ -206,7 +244,13 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
         }
         await sleep(200)
       }
-      return { sessionId, turnEnd, events: sdk.notifs.slice(before), mockRequests: mock.requests.length, messageId: pr.result?.messageId }
+      return {
+        sessionId,
+        turnEnd,
+        events: sdk.notifs.slice(before),
+        mockRequests: mock.requests.length,
+        messageId: pr.result?.messageId,
+      }
     },
     // 读盘会话日志（解压 zstd）当证据
     readLog: (sessionId) => readSessionLog(home, work, sessionId),
@@ -214,12 +258,24 @@ export async function runStdioLane({ config, plugin, specPath, outDir, emit, exp
 
   try {
     await sleep(1200)
-    const init = await sdk.request('initialize', { provider: 'mock', model: 'mock/echo', cwd: work })
+    const init = await sdk.request('initialize', {
+      provider: 'mock',
+      model: 'mock/echo',
+      cwd: work,
+    })
     if (init.error) throw new Error('initialize 失败: ' + JSON.stringify(init.error))
     emit('sdk:init', 'ok', { server: init.result?.serverInfo })
     const spec = (await import(pathToFileURL(specPath).href)).default
     emit('spec:start', 'ok', {})
-    await spec({ h, expect, expectClose, emit, instance: { home, url: '(stdio)' }, mock, successText: config.mock?.successText })
+    await spec({
+      h,
+      expect,
+      expectClose,
+      emit,
+      instance: { home, url: '(stdio)' },
+      mock,
+      successText: config.mock?.successText,
+    })
     emit('spec:done', 'ok', {})
   } finally {
     await sdk.close()
