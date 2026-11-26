@@ -5,10 +5,10 @@
 // 硬约束：不 vendor harness、不依赖 DSH 源码树（只用安装版 CLI）；每次独立 DSH_HOME + 随机端口，
 // 多项目/并行互不污染。
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat, rename } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
 
@@ -224,8 +224,10 @@ export const OWN_PREFIXES = ['dsh-isolated-env-', 'dsh-e2e-stdio-']
  * @returns {'user-home'|'in-use'|'too-new'|null}
  */
 async function skipReason(dir, { userHomes, activeHomes, olderThanMs }) {
-  if (userHomes.has(dir)) return 'user-home'
-  if (activeHomes.has(dir)) return 'in-use'
+  // 两边都归一化再比：Windows 路径大小写不敏感，登记时已归一化，这里必须同样处理。
+  const key = normHome(dir)
+  if (userHomes.has(key)) return 'user-home'
+  if (activeHomes.has(dir) || activeHomes.has(key)) return 'in-use'
   try {
     const st = await stat(dir)
     if (Date.now() - st.mtimeMs < olderThanMs) return 'too-new'
@@ -235,20 +237,62 @@ async function skipReason(dir, { userHomes, activeHomes, olderThanMs }) {
   return null
 }
 
+/** 用户 home 的全局登记文件：跨进程共享，保证"调用方指定的 home 永不删除"在任何进程都成立。 */
+const USER_HOMES_FILE = join(SLOT_DIR, 'user-homes.json')
+
+/** 路径归一（Windows 大小写不敏感；统一分隔符），用于比较。 */
+function normHome(p) {
+  const abs = resolve(String(p))
+  return process.platform === 'win32' ? abs.toLowerCase() : abs
+}
+
+/** 读取全局登记的用户 home 集合（跨进程）。 */
+async function readUserHomes() {
+  const out = new Set()
+  try {
+    const arr = JSON.parse(await readFile(USER_HOMES_FILE, 'utf8'))
+    if (Array.isArray(arr)) for (const h of arr) out.add(normHome(h))
+  } catch {}
+  return out
+}
+
+/**
+ * 把一个 home 永久登记为"用户资产"（跨进程生效）。
+ * 写临时文件再 rename，避免并发写坏；失败不影响主流程。
+ */
+export async function registerUserHome(home) {
+  if (!home) return
+  const key = normHome(home)
+  userProvidedHomes.add(key)
+  try {
+    await mkdir(SLOT_DIR, { recursive: true })
+    const existing = await readUserHomes()
+    if (existing.has(key)) return
+    existing.add(key)
+    const tmp = USER_HOMES_FILE + '.' + process.pid + '.tmp'
+    await writeFile(tmp, JSON.stringify([...existing], null, 2))
+    await rename(tmp, USER_HOMES_FILE)
+  } catch {}
+}
+
 /**
  * 清理残留临时 home：按前缀 + 年龄，跳过正在使用的。
  * 注意：调用方显式指定的 home（如 DSH_E2E_HOME）也可能落在这些前缀下——它不是"残留"，
- * 属用户资产，一律跳过（原因记为 'user-home'），绝不删。
+ * 属用户资产，一律跳过（原因记为 'user-home'），绝不删。该判定**跨进程**有效：
+ * 登记在 %TEMP%/dsh-e2e-slots/user-homes.json，任何进程的 sweep 都会读到。
  * @returns {{removed:string[], skipped:string[], skippedReasons:Object, freedBytes:number}}
  */
 export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun = false } = {}) {
   const activeHomes = new Set([...activeChildren.values()].map((m) => m.home))
   for (const h of await liveSlotHomes()) activeHomes.add(h)
-  // 调用方指定过的 home（用户资产）：永不删除，避免把 DSH_E2E_HOME 当残留清掉。
-  // 除了本进程登记过的 opts.home，还要认环境变量（另一个进程可能正在用 DSH_E2E_HOME）。
+  // 用户资产：本进程登记过的 + 全局登记文件里的 + 当前环境变量指向的（并顺手持久化）。
   const userHomes = new Set(userProvidedHomes)
+  for (const h of await readUserHomes()) userHomes.add(h)
   for (const v of [process.env.DSH_E2E_HOME, process.env.DSH_HOME]) {
-    if (v) userHomes.add(join(v))
+    if (v) {
+      userHomes.add(normHome(v))
+      await registerUserHome(v) // 让其它进程也知道这是用户资产
+    }
   }
   const base = tmpdir()
   const removed = []
@@ -391,8 +435,8 @@ export async function startInstance(opts) {
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
   const ownHome = !opts.home
-  // 调用方指定的 home 属用户资产：登记下来，sweep 永不删除它。
-  if (opts.home) userProvidedHomes.add(opts.home)
+  // 调用方指定的 home 属用户资产：登记到全局文件，任何进程的 sweep 都不会删它。
+  if (opts.home) await registerUserHome(opts.home)
   // 先抢槽再建 home：抢槽超时（可能等 600s）时不会留下一个没人管的空 home。
   // 自建 home 的路径在抢到槽后才生成，因此 owner.json 里的 home 一定是真实在用的目录。
   const releaseSlot = await acquireSlot({

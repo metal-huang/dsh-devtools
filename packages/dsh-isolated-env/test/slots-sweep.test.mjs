@@ -86,6 +86,43 @@ test(
   },
 )
 
+test('用户 home 保护跨进程生效（另一个进程 sweep 也不删）', { timeout: 30000 }, async () => {
+  const { spawnSync } = await import('node:child_process')
+  const userHome = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  writeFileSync(join(userHome, 'marker.txt'), 'keep')
+  try {
+    const script =
+      `import { sweep } from ${JSON.stringify(new URL('../src/index.mjs', import.meta.url).href)}\n` +
+      `const r = await sweep()\n` +
+      `console.log(JSON.stringify({ removed: r.removed, reasons: r.skippedReasons }))\n`
+    // 进程 A：带 DSH_E2E_HOME（登记用户资产）
+    const a = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_E2E_HOME: userHome },
+    })
+    assert.equal(a.status, 0, a.stderr)
+    assert.equal(existsSync(join(userHome, 'marker.txt')), true, '进程 A 不应删用户 home')
+    // 进程 B：干净环境（不带 DSH_E2E_HOME）——仍必须保护
+    const env2 = { ...process.env }
+    delete env2.DSH_E2E_HOME
+    delete env2.DSH_HOME
+    const b = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+      env: env2,
+    })
+    assert.equal(b.status, 0, b.stderr)
+    assert.equal(
+      existsSync(join(userHome, 'marker.txt')),
+      true,
+      '另一进程也不得删用户 home（跨进程登记）',
+    )
+    const out = JSON.parse((b.stdout || '{}').trim().split('\n').pop())
+    assert.ok(!out.removed.includes(userHome.split(/[\\/]/).pop()), '不得报告删除用户 home')
+  } finally {
+    rmSync(userHome, { recursive: true, force: true })
+  }
+})
+
 test('准备阶段失败（linkPlugin 抛错）也必须释放槽并清自建 home', { timeout: 30000 }, async () => {
   const { startInstance } = await import('../src/index.mjs')
   const base = mkdtempSync(join(tmpdir(), 'iso-prep-'))

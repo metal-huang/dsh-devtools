@@ -1,5 +1,15 @@
 # dsh-isolated-env
 
+## 0.2.5
+
+### Patch Changes
+
+- **修复 P0（发布前对抗 CR 发现）**：用户 home 保护此前只在**同进程**有效。`DSH_E2E_HOME`/`opts.home` 若落在 `dsh-isolated-env-*` 前缀下，本进程 sweep 会跳过，但**另一个进程（干净环境）的 sweep 会把它删掉**，与"永不删除"的承诺冲突。
+
+  - 新增全局登记文件 `%TEMP%/dsh-e2e-slots/user-homes.json`（`registerUserHome()`，临时文件 + rename 防并发写坏），任何进程的 `sweep()` 都会读取。
+  - `skipReason()` 两边路径都归一化再比较（Windows 大小写不敏感），修复归一化不一致导致的漏判。
+  - 新增跨进程回归测试（进程 A 带 `DSH_E2E_HOME`、进程 B 干净环境，均不得删除用户 home）。
+
 ## 0.2.4
 
 ### Patch Changes
