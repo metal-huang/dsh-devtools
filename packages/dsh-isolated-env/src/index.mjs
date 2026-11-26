@@ -143,10 +143,15 @@ async function reclaimStaleSlot(dir) {
 }
 
 /** 抢一个槽（跨 worktree/跨项目全局有效）。返回 release()。超时报错。 */
+/**
+ * 抢一个槽（跨 worktree/跨项目全局有效）。返回 release()。超时报错。
+ * `home` 会记进 owner.json，供跨进程 sweep 识别"这个槽正在用哪个 home"，避免误删在跑的实例。
+ */
 export async function acquireSlot({
   slots = defaultSlots(),
   timeoutMs = 600000,
   pollMs = 200,
+  home = null,
 } = {}) {
   if (!slots || slots <= 0) return async () => {}
   await mkdir(SLOT_DIR, { recursive: true })
@@ -158,7 +163,7 @@ export async function acquireSlot({
         await mkdir(dir) // 原子：抢到即独占
         await writeFile(
           join(dir, 'owner.json'),
-          JSON.stringify({ pid: process.pid, at: Date.now() }),
+          JSON.stringify({ pid: process.pid, at: Date.now(), home }),
         )
         return async () => {
           await rm(dir, { recursive: true, force: true }).catch(() => {})
@@ -175,6 +180,21 @@ export async function acquireSlot({
   }
 }
 
+/** 读所有活槽登记的 home（跨进程）：用于 sweep 跳过正在被其它进程使用的 home。 */
+async function liveSlotHomes() {
+  const out = new Set()
+  try {
+    for (const name of await readdir(SLOT_DIR)) {
+      if (!name.startsWith('slot-')) continue
+      try {
+        const o = JSON.parse(await readFile(join(SLOT_DIR, name, 'owner.json'), 'utf8'))
+        if (o.home && pidAlive(o.pid)) out.add(o.home)
+      } catch {}
+    }
+  } catch {}
+  return out
+}
+
 /** 我们自己的临时目录前缀（sweep 只清这些，绝不碰 DSH 自身的 dsh-acl/dsh-spill 等）。 */
 export const OWN_PREFIXES = ['dsh-isolated-env-', 'dsh-e2e-stdio-']
 
@@ -184,6 +204,7 @@ export const OWN_PREFIXES = ['dsh-isolated-env-', 'dsh-e2e-stdio-']
  */
 export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun = false } = {}) {
   const activeHomes = new Set([...activeChildren.values()].map((m) => m.home))
+  for (const h of await liveSlotHomes()) activeHomes.add(h)
   const base = tmpdir()
   const removed = []
   const skipped = []
@@ -330,53 +351,66 @@ export async function startInstance(opts) {
   const pluginDir = opts.plugin
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
+  const ownHome = !opts.home
+  const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
   // 全局并发闸门：所有实例都经过槽位，避免并行/反复跑把机器打满（CPU 峰值根因）。
-  const releaseSlot = await acquireSlot({ slots: opts.maxParallel, timeoutMs: opts.slotTimeoutMs })
+  // 先把 home 记进 owner.json，跨进程 sweep 才知道这个 home 正在被使用。
+  const releaseSlot = await acquireSlot({
+    slots: opts.maxParallel,
+    timeoutMs: opts.slotTimeoutMs,
+    home: dshHome,
+  })
   let slotReleased = false
   const release = async () => {
     if (slotReleased) return
     slotReleased = true
     await releaseSlot()
   }
-  const ownHome = !opts.home
-  const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
+  const cleanupHome = async () => {
+    if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome }))
+      await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+  }
+
+  // 准备阶段（建目录/seed/profile/link/patch/端口）：任何一步失败都必须释放槽并清理自建 home，
+  // 否则活 pid 占着槽不会自愈，同进程后续 startInstance 会一路卡到超时。
+  let port
   try {
     await mkdir(dshHome, { recursive: true })
     await seedWorkspace(dshHome)
+    const env = baseEnv(dshHome)
+    const profDir = join(dshHome, 'profiles', profileName)
+
+    // 1) 从 shipped `web` 模板生成干净自定义 profile（离线，不启动服务器）。
+    //    若 home 已被预热（profile 已存在），跳过创建——全新 home 的首次引导可能触发依赖安装而很慢。
+    const profPkg = await readFile(join(profDir, 'package.json'), 'utf8').catch(() => null)
+    if (profPkg === null) {
+      const made = await run(
+        dshCli,
+        ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'],
+        { env, cwd: dshHome },
+      )
+      if (made.code !== 0)
+        throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
+    }
+
+    // 2) 接线目标插件（读取其 package.json 名称）。
+    await linkPlugin(profDir, pluginDir)
+
+    // 3) 注入 mock provider patch（baseURL 可指向自带 mock server；+ 可选额外 patch）。
+    const patch =
+      mockPatch(opts.mockBaseURL ?? 'http://127.0.0.1:9/v1') +
+      (opts.extraPatch ? '\n' + opts.extraPatch + '\n' : '')
+    await writeFile(join(profDir, 'cordis.patch.yml'), patch)
+
+    // 4) 预留端口（失败也要释放槽）。
+    port = opts.port || (await freePort())
   } catch (e) {
+    await cleanupHome()
     await release()
     throw e
   }
+
   const env = baseEnv(dshHome)
-  const profDir = join(dshHome, 'profiles', profileName)
-
-  // 1) 从 shipped `web` 模板生成干净自定义 profile（离线，不启动服务器）。
-  //    若 home 已被预热（profile 已存在），跳过创建——全新 home 的首次引导可能触发依赖安装而很慢。
-  const profPkg = await readFile(join(profDir, 'package.json'), 'utf8').catch(() => null)
-  if (profPkg === null) {
-    const made = await run(
-      dshCli,
-      ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'],
-      { env, cwd: dshHome },
-    )
-    if (made.code !== 0) {
-      if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome }))
-        await rm(dshHome, { recursive: true, force: true }).catch(() => {})
-      await release()
-      throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
-    }
-  }
-
-  // 2) 接线目标插件（读取其 package.json 名称）。
-  await linkPlugin(profDir, pluginDir)
-
-  // 3) 注入 mock provider patch（baseURL 可指向自带 mock server；+ 可选额外 patch）。
-  const patch =
-    mockPatch(opts.mockBaseURL ?? 'http://127.0.0.1:9/v1') +
-    (opts.extraPatch ? '\n' + opts.extraPatch + '\n' : '')
-  await writeFile(join(profDir, 'cordis.patch.yml'), patch)
-  // 4) 启动 dsh web（--no-open，随机端口），抓 stdout 的鉴权 URL。
-  const port = opts.port || (await freePort())
   const child = spawnCmd(dshCli, ['--profile', profileName, '--no-open', '--port', String(port)], {
     env,
     cwd: dshHome,

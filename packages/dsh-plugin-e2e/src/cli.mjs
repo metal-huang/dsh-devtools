@@ -55,6 +55,17 @@ function parseArgs(argv) {
   return out
 }
 
+/** 解析并发上限：未给 -> undefined(用默认)；给了数字(含 0=不限) -> 原样；非法 -> 报错。 */
+function parseMaxParallel(args, config) {
+  const raw = args['max-parallel'] ?? config.maxParallel
+  if (raw === undefined || raw === true || raw === '') return undefined
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(`--max-parallel 需为非负整数（0 = 不限制），收到: ${raw}`)
+  }
+  return n
+}
+
 /** browser 与 desktop 两条 lane 共用的 spec helpers（避免重复实现）。
  *  注意：enableSetting/mockPost/typeDraft/clickAttr/rects 接收 spec 传入的 page 作为首参（既有契约，勿改）。 */
 function makeHelpers(page, p, outDir) {
@@ -127,6 +138,14 @@ async function main() {
   await mkdir(outDir, { recursive: true })
 
   const lane = config.lane || 'browser'
+  // 参数校验放在进 lane 之前：非法值应作为用法错误（exit 2），而不是被当成一次 e2e 失败。
+  let maxParallel
+  try {
+    maxParallel = parseMaxParallel(args, config)
+  } catch (e) {
+    console.error(String(e.message || e) + '\n' + USAGE)
+    process.exit(2)
+  }
   if (lane === 'http') return runHttpLane({ config, plugin, specPath, outDir })
   if (lane === 'stdio') return runStdioLaneCli({ config, plugin, specPath, outDir })
   if (lane === 'desktop') return runDesktopLane({ config, plugin, specPath, outDir })
@@ -158,7 +177,7 @@ async function main() {
       keepHome: Boolean(args['keep-home'] || config.keepHome),
       extraPatch: config.extraPatch,
       dshCli: config.dshCli,
-      maxParallel: Number(args['max-parallel'] || config.maxParallel) || undefined,
+      maxParallel,
     })
     p.emit('instance', 'ok', { url: instance.url, port: instance.port })
 

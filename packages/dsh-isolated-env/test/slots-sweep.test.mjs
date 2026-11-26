@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs'
+import {
+  mkdtempSync,
+  rmSync,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+  readdirSync,
+  chmodSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { acquireSlot, sweep, defaultSlots, OWN_PREFIXES } from '../src/index.mjs'
@@ -55,4 +63,59 @@ test('defaultSlots 可被环境变量覆盖', () => {
   assert.equal(defaultSlots(), 3)
   if (prev === undefined) delete process.env.DSH_E2E_MAX_PARALLEL
   else process.env.DSH_E2E_MAX_PARALLEL = prev
+})
+
+test('准备阶段失败（linkPlugin 抛错）也必须释放槽并清自建 home', { timeout: 30000 }, async () => {
+  const { startInstance } = await import('../src/index.mjs')
+  const base = mkdtempSync(join(tmpdir(), 'iso-prep-'))
+  try {
+    // 假 dsh：dump-config 成功建 profile
+    const fakeJs = join(base, 'fake.mjs')
+    writeFileSync(
+      fakeJs,
+      `import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const a = process.argv.slice(2)
+if (a.includes('--dump-config')) {
+  const p = join(process.env.DSH_HOME, 'profiles', 'e2e')
+  mkdirSync(p, { recursive: true })
+  writeFileSync(join(p, 'package.json'), '{"name":"e2e","dsh":{"profile":{"bundles":[]}}}')
+  process.exit(0)
+}
+setInterval(() => {}, 1000)
+`,
+    )
+    let dshCli
+    if (process.platform === 'win32') {
+      dshCli = join(base, 'fake.cmd')
+      writeFileSync(dshCli, '@echo off\r\nnode "%~dp0fake.mjs" %*\r\n')
+    } else {
+      dshCli = join(base, 'fake.sh')
+      writeFileSync(dshCli, '#!/bin/sh\nexec node "$(dirname "$0")/fake.mjs" "$@"\n')
+      chmodSync(dshCli, 0o755)
+    }
+    // 插件目录缺 package.json -> linkPlugin 读文件抛错（准备阶段失败）
+    const badPlugin = join(base, 'bad-plugin')
+    mkdirSync(badPlugin, { recursive: true })
+
+    const slotsDir = join(tmpdir(), 'dsh-e2e-slots')
+    const countSlots = () => {
+      try {
+        return readdirSync(slotsDir).filter((n) => n.startsWith('slot-')).length
+      } catch {
+        return 0
+      }
+    }
+    const before = countSlots()
+    let threw = false
+    try {
+      await startInstance({ plugin: badPlugin, dshCli, timeoutMs: 3000, maxParallel: 1 })
+    } catch {
+      threw = true
+    }
+    assert.equal(threw, true, 'linkPlugin 失败应抛错')
+    assert.equal(countSlots(), before, '准备阶段失败必须释放槽（否则活 pid 占槽不会自愈）')
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
 })

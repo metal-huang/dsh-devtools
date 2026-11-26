@@ -1,5 +1,14 @@
 # dsh-isolated-env
 
+## 0.2.1
+
+### Patch Changes
+
+- 对抗审查（GLM）后修复：
+  - **P1**：`startInstance` 准备阶段（建目录/seed/profile/link/patch/预留端口）整段包进 try/catch —— 任一步失败都释放并发槽并清自建 home（此前 `linkPlugin` 抛错会漏槽，且活 pid 占槽不会自愈，导致同进程后续启动全部卡到超时）；新增回归测试。
+  - **P2**：`acquireSlot` 把 home 记进 `owner.json`，`sweep()` 跨进程跳过"活槽正在用的 home"（此前另一个进程 `clean` 会删掉正在跑的实例目录）。
+  - **P2**：`--max-parallel` 严格校验（`0`=不限、非法值 exit 2 并给用法，不再静默走默认/被当成 e2e 失败）。
+
 ## 0.2.0
 
 ### Minor Changes
