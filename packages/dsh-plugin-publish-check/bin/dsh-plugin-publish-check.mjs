@@ -13,6 +13,9 @@ if (sub !== 'check') {
   process.exit(2)
 }
 const opt = (n, d) => {
+  // 同时支持 `--dir X` 和 `--dir=X`：此前只认空格写法，等号写法会静默退回默认值。
+  const eq = args.find((a) => a.startsWith('--' + n + '='))
+  if (eq !== undefined) return eq.slice(n.length + 3)
   const i = args.indexOf('--' + n)
   return i >= 0 ? args[i + 1] : d
 }

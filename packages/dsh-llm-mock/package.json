@@ -10,7 +10,8 @@
   },
   "files": [
     "src/",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "repository": {
     "type": "git",
@@ -28,5 +29,8 @@
   "dshTestedOn": [
     "0.2.2-rc.5",
     "0.2.3-alpha.2"
-  ]
+  ],
+  "bin": {
+    "dsh-llm-mock": "src/index.mjs"
+  }
 }

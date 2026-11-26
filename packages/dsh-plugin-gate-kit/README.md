@@ -1,12 +1,123 @@
 # dsh-plugin-gate-kit
 
-DSH 插件仓库的**最小门禁引导**：跨 OS 原生包 preflight + `init` 铺 `gate/preflight.mjs`。
+English | [简体中文](./README.zh-CN.md)
+
+Minimum gate bootstrap for a DSH plugin repo: a **cross-OS native-package preflight** (the classic "`node_modules` was installed by another OS" trap) plus `init` to drop a `gate/preflight.mjs` into your repo.
+
+## Install
 
 ```bash
-dsh-plugin-gate-kit preflight --dir <pluginDir>   # 检查 node_modules 是否被另一个 OS 装过（jscpd 等原生包）
-dsh-plugin-gate-kit init --dir <pluginDir>        # 写入 gate/preflight.mjs（幂等）
-dsh-plugin-gate-kit check --dir <pluginDir>       # preflight + 报告 gate 组件/脚本现状
+npm i -D dsh-plugin-gate-kit
 ```
 
-- **preflight**：检测 `*-windows-*`/`*-linux-*`/`*-darwin-*` 平台原生包与当前 OS 不匹配（跨系统共用 node_modules 的经典坑），以及 jscpd 缺当前平台原包。有问题退出码 1，并提示"在当前系统 npm ci"。
-- 完整**四层门禁（四钩子 + 三棘轮：lint/dup/format/husky）**不在本包，按所在项目的门禁方案铺设；本包只解决"跨 OS 安全"这件刚需，并给 `init` 起步。
+## Quick start
+
+```bash
+# is this node_modules safe for the current OS?
+npx dsh-plugin-gate-kit preflight
+
+# scaffold gate/preflight.mjs into a repo (idempotent)
+npx dsh-plugin-gate-kit init --dir .
+
+# preflight + what gate pieces already exist
+npx dsh-plugin-gate-kit check --dir .
+```
+
+## Usage / API
+
+### CLI
+
+| Command | What it does |
+|---|---|
+| `preflight` | Detect native packages belonging to a different OS. **Default** — running with no subcommand does this |
+| `init` | Write `gate/preflight.mjs` (skipped if it already exists) and print wiring suggestions |
+| `check` | Run the preflight **and** report which gate components and `package.json` scripts already exist |
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--dir <dir>` | `.` | Directory whose `node_modules` is inspected (for `init`, where `gate/` is written). Must be a **separate token**: `--dir path`, not `--dir=path` |
+| `--help`, `-h`, `help` | — | Print usage and exit `0` |
+
+The subcommand must come **first**. `dsh-plugin-gate-kit --dir .` is rejected as `未知子命令: --dir` (exit `2`).
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | `preflight` clean / `init` succeeded / `check` found no platform problems |
+| `1` | Platform native-package problems found (both `preflight` and `check`) |
+| `2` | Usage error: unknown subcommand |
+
+### Programmatic API
+
+```js
+import { checkNative, assertNativePlatform } from 'dsh-plugin-gate-kit'
+
+const problems = checkNative(process.cwd())  // [] = clean
+assertNativePlatform(process.cwd())          // throws when problems exist
+```
+
+| Export | Signature | Returns / does |
+|---|---|---|
+| `checkNative` | `checkNative(dir)` | Array of `{ type, pkg, detail }`; empty array means clean |
+| `assertNativePlatform` | `assertNativePlatform(dir = process.cwd())` | Throws an `Error` listing every problem, with the fix hint |
+
+`type` is either `'wrong-os'` (a native package for another platform) or `'missing-current'` (jscpd installed but its current-platform binary is absent).
+
+## What the preflight detects
+
+It reads `<dir>/node_modules` (scoped packages included) and matches directory names against:
+
+```text
+(?:@scope/)?<name>-(windows|linux|darwin)-(x64|arm64|ia32)(-|$)
+```
+
+| Rule | Example | Reported as |
+|---|---|---|
+| Native package for a different OS | `jscpd-linux-x64-gnu` on Windows | `wrong-os` |
+| jscpd present but no `jscpd-<currentOS>-*` | `jscpd` installed, no `jscpd-windows-*` | `missing-current` |
+
+The failure message tells you the fix: **reinstall with `npm ci` on the current system** — do not edit `package.json` / `package-lock.json`. Sharing one `node_modules` between Windows and WSL is what causes the mismatch, because npm rewrites `optionalDependencies` native packages for whatever platform is installing.
+
+A missing `node_modules` is not an error — it returns an empty array.
+
+### `init` output
+
+`init` writes `gate/preflight.mjs` and then prints two wiring options:
+
+1. at the top of your dup-gate script: `import { assertNativePlatform } from './preflight.mjs'; assertNativePlatform()`
+2. or in `package.json`: `scripts: { "preflight": "node gate/preflight.mjs" }`
+
+Re-running `init` prints `已存在：… （跳过）` and changes nothing.
+
+### `check` output
+
+```text
+gate check: .
+  ✓ preflight: ok
+  gate 组件已存在: dup_check.mjs, lint_runner.mjs, format_check.mjs
+  package.json 相关 scripts: check, check:fast, lint, format, dup:check
+```
+
+It looks for `gate/dup_check.mjs`, `gate/lint_runner.mjs`, `gate/format_check.mjs`, and any `package.json` script whose name matches `check|dup|lint|format`. This is a **report**, not a gate: missing components are listed, not failed.
+
+## Scope — what this package does *not* do
+
+This is deliberately a **minimum** bootstrap. The full four-layer gate (four Git hooks + three ratchets for lint / duplication / formatting) is **out of scope**. `check` only reports which pieces are missing; it does not install or enforce them. Bring your own gate scheme, or use the scaffold as the preflight step inside it.
+
+## Notes
+
+- The scaffolded `gate/preflight.mjs` is a **simplified copy**, not the package's implementation. Two real differences:
+  - it only implements the `wrong-os` rule (no `missing-current` / jscpd check);
+  - `checkNative` there returns an array of **strings**, whereas the package's export returns `{ type, pkg, detail }` objects.
+  If you depend on the return shape or on the jscpd rule, call the package's `checkNative` / `assertNativePlatform` instead of the generated file.
+- The generated script's CLI path calls `checkNative()` with **no argument**, so running `node gate/preflight.mjs` inspects the **current working directory**, not the `--dir` you passed to `init`. Run it from the repo root, or pass a directory explicitly when importing it.
+- `--dir` is read positionally; `--dir=value` silently falls back to `.`.
+- `init` never overwrites an existing `gate/preflight.mjs` — delete it first if you want a fresh copy.
+- Requires **Node >= 22.15.0** (repo-wide baseline).
+
+## License
+
+MIT

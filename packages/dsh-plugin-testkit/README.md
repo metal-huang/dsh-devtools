@@ -1,23 +1,91 @@
 # dsh-plugin-testkit
 
-轻量单测工具：在沙箱里跑 **DSH 插件客户端半侧**（`client.js`），抓 `slots.register` 并断言——不用起完整 DSH。
+English | [简体中文](./README.zh-CN.md)
+
+Unit-test the **client half** of a DSH plugin without booting DSH: evaluate the plugin's `client.js` in a `node:vm` sandbox with a fake `window.__ModuleLoader__` and a React stub, then assert on the slots it registered.
+
+This is a **pure library** — no `bin`, no CLI. It covers client-side *logic* (does `apply` run, which slots get registered, what does it log). It does **not** replace end-to-end tests.
+
+## Install
+
+```bash
+npm i -D dsh-plugin-testkit
+```
+
+- Node >= 22.15.0.
+- No runtime dependencies.
+
+## Quick start
 
 ```js
 import { loadClientModule, applyAndListSlots, hasSlot } from 'dsh-plugin-testkit'
 import { readFileSync } from 'node:fs'
 
 const mod = loadClientModule(readFileSync('client.js', 'utf8'), { id: 'my-plugin' })
-const slots = applyAndListSlots(mod) // [{ name: 'conversation.composer.dock', id: 'my-plugin', order: 5 }]
+
+const slots = applyAndListSlots(mod)
+// [{ name: 'conversation.composer.dock', id: 'my-plugin', order: 5 }]
+
+if (!hasSlot(mod, 'conversation.composer.dock')) throw new Error('dock slot missing')
 ```
 
-- 假 `window.__ModuleLoader__.load` + `require('react')` 桩（内置 `createElement` 与常见 hook 桩；hook 是**简化实现**，不驱动真实渲染/副作用），在 `node:vm` 沙箱执行；插件调 `ctx.slots.register(def, comp)` 会被记录。
-- `slots.register` / `slots.inject` **返回 disposer 函数**（与真实 DSH 契约一致）。
-- `applyAndListSlots(mod)` **幂等**：每次 apply 先清空再执行，重复调用不会累加重复注册。
-- `hasSlot(mod, name, id?)`：断言最近一次 apply 是否注册了某 slot。
-- 需要插件用到别的模块时用 `extraRequire: { 'x': stub }` 注入；未提供的模块会明确报错。
+## API
 
-## 边界（重要）
-- 这是**逻辑级沙箱**，**不是安全隔离**：只用于**可信测试源码**，不要用它执行不可信插件代码（`node:vm` 可被逃逸）。
-- `window === globalThis`（同浏览器语义）；`console` 与定时器是**隔离桩**（日志进 `mod.logs`，定时器不真正计时），避免污染或挂住宿主进程。
-- React hook 为简化桩：`useState/useReducer` 支持函数式更新但不触发重渲染，`useEffect` 为空操作；依赖真实副作用渲染的断言请用 E2E。
-- `opts.id` 只用于对象 id 与 vm 文件名，不会改写源码里的 slot/bundle id（以源码为准）。
+All 3 exports.
+
+| Export | Signature | Returns | Behavior |
+|---|---|---|---|
+| `loadClientModule` | `loadClientModule(source, { id = 'plugin', extraRequire = {} } = {})` | sandbox handle | Runs `source` in a fresh `node:vm` context and returns the captured module plus helpers. |
+| `applyAndListSlots` | `applyAndListSlots(clientModule)` | `Array<{ name, id, order }>` | Runs one idempotent `apply()` and maps the registrations to plain descriptors. |
+| `hasSlot` | `hasSlot(clientModule, name, slotId?)` | `boolean` | Whether the **latest** `apply()` registered `name`; when `slotId` is given, its `id` must match too. |
+
+### The handle returned by `loadClientModule`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The `id` you passed in. Used for the object and the vm filename only — it does **not** rewrite any slot or bundle id inside the source. |
+| `module` | `object` | What the plugin's factory returned (must be an object with `apply(ctx)`). |
+| `registrations` | `Array<{ def, comp }>` | Live list of `slots.register(def, comp)` calls. |
+| `ctx` | `object` | The fake plugin context: `{ slots, logger, config: {}, on() {}, emit() {} }`. |
+| `logs` | `Array` | Captured console calls as `['log' \| 'info' \| 'warn' \| 'error' \| 'debug', ...args]`. |
+| `apply()` | `() => Array<{def, comp}>` | **Idempotent**: clears `registrations` first, then calls `module.apply(ctx)`. Repeated calls never accumulate duplicates. |
+
+### `extraRequire`
+
+`require(name)` resolves in this order: `extraRequire[name]` → the built-in `react` stub → throw.
+
+```js
+const mod = loadClientModule(src, {
+  id: 'my-plugin',
+  extraRequire: { '@dsh/ui': { Button: () => null } },
+})
+```
+
+An unresolved module throws `dsh-plugin-testkit: 未提供 require("<name>")；用 extraRequire 传入`.
+
+### `loadClientModule` failures
+
+It throws, rather than returning a half-built handle, when the source is not shaped like a DSH client module. All four are verified:
+
+| Condition | Error |
+|---|---|
+| Never called `window.__ModuleLoader__.load(...)` | `dsh-plugin-testkit: 客户端未调用 window.__ModuleLoader__.load(...)` |
+| The factory returned a non-object (e.g. `42`, `null`) | `dsh-plugin-testkit: factory 未返回模块对象` |
+| The returned object has no `apply` function | `dsh-plugin-testkit: 模块对象缺少 apply(ctx) 方法` |
+| `slots.register` called without a definition object | `dsh-plugin-testkit: slots.register 需要定义对象，收到 undefined` |
+
+The object check is `typeof captured === 'object'`, so an array passes it and then fails on the missing `apply`.
+
+## Notes
+
+- **Not a security boundary.** `node:vm` is a logic sandbox that can be escaped — run only **trusted test sources** in it, never third-party or user-supplied plugin code.
+- **`window === globalThis`** (matching browser semantics), so code that writes `window.foo` or bare `foo` hits the same object.
+- **`console` and timers are isolated stubs.** Logs land in `mod.logs` instead of the terminal; `setTimeout` / `setInterval` return `0` and never fire, so nothing can keep the host process alive.
+- **`register` and `inject` both return disposers**, matching the real DSH contract. `register`'s disposer removes the record from `registrations`; `inject`'s is a no-op `() => {}` because `inject(name, fn)` simply invokes `fn()` when it is a function.
+- **React hooks are simplified stubs.** `useState` / `useReducer` accept functional updates but never trigger a re-render; `useEffect` and `useLayoutEffect` are no-ops; `useMemo` runs the factory on every call; `useCallback` returns the function as-is; `memo` is identity. Components are never rendered — `createElement` just builds `{ type, props, children }`.
+- **This tests the client half only.** Anything that depends on real rendering, effects, layout or DSH host wiring still needs an end-to-end test (`dsh-plugin-e2e`).
+- The `document` stub is minimal (`createElement`, `addEventListener`, `querySelector` returning `null`); DOM-heavy code will need real browser coverage.
+
+## License
+
+MIT

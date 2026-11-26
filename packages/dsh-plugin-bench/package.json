@@ -14,7 +14,8 @@
   "files": [
     "bin/",
     "src/",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "dependencies": {
     "dsh-plugin-e2e": "^0.2.8"

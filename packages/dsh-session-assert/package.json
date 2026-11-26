@@ -14,7 +14,8 @@
   "files": [
     "bin/",
     "src/",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "scripts": {
     "test": "node --test test/session.test.mjs"

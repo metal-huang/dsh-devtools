@@ -10,7 +10,8 @@
   },
   "files": [
     "src/",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "repository": {
     "type": "git",

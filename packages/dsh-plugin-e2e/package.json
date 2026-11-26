@@ -25,6 +25,7 @@
     "examples/",
     "types/",
     "README.md",
+    "README.zh-CN.md",
     "LICENSE",
     "CHANGELOG.md"
   ],

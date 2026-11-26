@@ -1,18 +1,128 @@
 # dsh-plugin-scaffold-kit
 
-一键生成新 **DSH UI 插件**仓库骨架（结构对齐官方 `decoration` 模板）。
+English | [简体中文](./README.zh-CN.md)
+
+Scaffold a new **DSH UI plugin** repository in one command: bundle manifest, `cordis.patch.yml`, host/client halves, build script, minimal e2e config and a gate preflight — structure aligned with the official `decoration` template.
+
+## Install
 
 ```bash
-dsh-plugin-scaffold-kit init --dir ./my-plugin --name @local/my-plugin [--id my-plugin] [--slot conversation.composer.dock] [--force]
+npm i -D dsh-plugin-scaffold-kit
+# or run it without installing
+npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin
 ```
 
-生成内容：
-- `package.json`（`exports . / ./client`、`dsh.bundle.patch` + `dsh.client.inject`、`scripts.build`）
-- `index.js`（Host 半侧）、`src/client.js`（客户端半侧，`window.__ModuleLoader__.load` + slot 注册）
-- `build.mjs`（把 `src/client.js` 复制成 `client.js` 并加 GENERATED 头）
-- `cordis.patch.yml`（insert bundle 行）
-- `e2e.config.mjs` + `e2e/smoke.spec.mjs`（最小冒烟，接 dsh-plugin-e2e）
-- `gate/preflight.mjs`（跨 OS 原生包 preflight）
-- `README.md`、`.gitignore`
+- Node `>= 22.15.0`, DSH `>= 0.2.2-rc.5` (see `engines` in `package.json`).
+- No runtime dependencies.
 
-目标已存在 `package.json` 时需 `--force` 覆盖。生成后：`npm install && npm run build` 生成 `client.js`，再 `dsh-plugin-publish-check check` / `dsh-plugin-e2e run`。
+## Quick start
+
+```bash
+npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin
+cd my-plugin
+npm install && npm run build
+```
+
+Real output:
+
+```text
+scaffold 完成 -> /home/me/my-plugin  (bundleId=my-plugin)
+写入: package.json, index.js, cordis.patch.yml, src/client.js, build.mjs, .gitignore, README.md, e2e.config.mjs, e2e/smoke.spec.mjs, gate/preflight.mjs
+
+下一步：
+  cd /home/me/my-plugin
+  npm install && npm run build      # 生成 client.js
+  npx dsh-plugin-publish-check check --dir .   # 发布体检
+  npx dsh-plugin-e2e run                # 跑 e2e（需先 install-browser）
+```
+
+`npm run build` turns `src/client.js` into `client.js` at the package root, which is what the DSH client loader actually loads.
+
+## Usage
+
+```bash
+dsh-plugin-scaffold-kit init [--dir <targetDir>] [--name <pkgName>] [--id <bundleId>] [--slot <slotName>] [--force]
+dsh-plugin-scaffold-kit --help
+```
+
+`init` is the default subcommand, so `dsh-plugin-scaffold-kit --name dsh-x` also scaffolds (into the current directory).
+
+## Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--dir <dir>` | `.` | Target directory. Created (with parents) if missing. |
+| `--name <pkgName>` | `@local/my-plugin` | Package name written into `package.json`, the `cordis.patch.yml` entry and the generated README title. |
+| `--id <bundleId>` | derived from `--name` | Bundle id used for the patch row id and the client module id. Derived by taking the segment after the last `/` and replacing every character outside `[A-Za-z0-9_-]` with `-` (`@local/my-plugin` → `my-plugin`). |
+| `--slot <slotName>` | `conversation.composer.dock` | Slot the client half registers into. |
+| `--force` | off | Overwrite files that already exist. See [What `--force` actually does](#what---force-actually-does). |
+| `--help`, `-h`, `help` | — | Print usage, exit `0`. |
+
+## What gets generated
+
+Ten files, all created with `mkdirSync(..., { recursive: true })` for their parent directories:
+
+| File | Contents |
+|---|---|
+| `package.json` | `name`, `version: "0.1.0"`, `private: true`, `license: "MIT"`, `type: "module"`, `exports: { ".": "./index.js", "./client": "./client.js" }`, `files: ["index.js", "client.js", "cordis.patch.yml"]`, `scripts.build: "node build.mjs"`, and `dsh: { bundle: { patch: "./cordis.patch.yml" }, client: { platform: "web", immediately: true, inject: ["@deepseek-ai/dsh-client-ui-conversation"] } }`. |
+| `index.js` | Host half: a one-line `export function apply() {}` with a comment that the client module owns rendering. |
+| `cordis.patch.yml` | `- insert:` with one row: `id: <bundleId>`, `name: '<pkgName>'`. |
+| `src/client.js` | Client half: `window.__ModuleLoader__.load({ id, factory(require) { … } })`, `require('react')`, a `Decoration` component rendering a 48×48 SVG circle, and an `apply(ctx)` that does `ctx.slots.inject('<slot>', () => ctx.slots.register({ name: '<slot>', id, order: 5 }, Decoration))`. |
+| `build.mjs` | No bundler: reads `src/client.js`, writes `client.js` at the package root prefixed with `// GENERATED from src/client.js by build.mjs — do not edit.` |
+| `.gitignore` | `node_modules/`, `.tmp/`, `client.js`, `*.log`. |
+| `README.md` | A Chinese README for the new plugin: dev flow (`npm install` / `npm run build`), where each half lives, optional e2e and gate sections. |
+| `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'msedge' }`. |
+| `e2e/smoke.spec.mjs` | Minimal smoke spec: `export default async function ({ h, expect }) { await h.shot('boot'); expect(true, 'boot ok') }` — replace with real assertions. |
+| `gate/preflight.mjs` | Exports `checkNative(dir)`: scans `node_modules` (including `@scope/` children) for `*-<os>-<arch>` native packages built for a different OS and returns their names. Run directly, it prints `[preflight] ok (<platform>)` or the offending names and exits `1`. |
+
+The generated `package.json` deliberately has **no** `repository`, `bin` or `publishConfig` — it is `private: true`, so add publishing metadata yourself when you decide to ship.
+
+## API
+
+| Export | Signature | Returns |
+|---|---|---|
+| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, written, skipped }` — absolute target path, the resolved bundle id, and the two file lists. Throws when `package.json` exists and `force` is false. |
+| `scaffoldFiles` | `({ name, id, slot })` | `Record<relativePath, fileContents>` — the ten generated files as strings, without touching disk. Useful for previewing or testing. |
+
+```js
+import { initScaffold, scaffoldFiles } from 'dsh-plugin-scaffold-kit'
+
+const r = initScaffold({ dir: './my-plugin', name: 'dsh-my-plugin' })
+console.log(r.target, r.bundleId, r.written)
+
+// or just look at what would be written
+const files = scaffoldFiles({ name: 'dsh-x', id: 'x', slot: 'conversation.composer.dock' })
+console.log(Object.keys(files))
+```
+
+## What `--force` actually does
+
+`--force` is **all-or-nothing per run, and there are two separate checks**:
+
+1. **`package.json` gate.** If `<dir>/package.json` exists and `--force` is not passed, the whole run aborts before writing anything: `目标已存在 package.json：…（用 --force 覆盖）`, exit `1`. This is the only case where a scaffold refuses to proceed.
+2. **Per-file skip.** For every other generated file, an existing file is **skipped** (listed in `skipped`) rather than overwritten, and the run still exits `0`.
+
+So without `--force`, scaffolding into a directory that already has, say, an `index.js` produces a **partial** scaffold: `package.json` and the rest are written, `index.js` is left untouched and reported as `跳过(已存在): index.js`. With `--force`, every generated file is overwritten — including hand-edited ones — and `skipped` is empty.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| `0` | Scaffold written (files may have been skipped — check the `跳过(已存在)` line). |
+| `1` | `package.json` already exists and `--force` was not passed, or an unexpected error was thrown. |
+| `2` | Unknown subcommand, or an unknown option — any `-…` argument outside `--dir` / `--name` / `--id` / `--slot` / `--force` (`--help` / `-h` are handled earlier and exit `0`). |
+
+## Notes
+
+- **Missing option values are not validated.** `--dir` with nothing after it falls back to `--dir`'s default (the current directory) and exits `0`; the same applies to `--name` and `--slot`. Worse, if the next argument is another flag it is **consumed as the value**: `init --dir --force --name x` creates a directory literally named `--force`. Always pass values explicitly.
+- **`--help` wins over anything.** If `--help` or `-h` appears anywhere, or `help` is the first word, usage is printed and the exit code is `0` — even alongside unknown flags. `init help` is *not* a help request: `help` becomes an ignored positional and the scaffold runs normally.
+- **No `--opt=value` form.** `--dir=./x` is rejected as an unknown option (exit `2`); write `--dir ./x`.
+- **Positional arguments after `init` are ignored.** `init whatever --name dsh-x` scaffolds into `.` and never mentions `whatever` — the extra word is not validated.
+- **The generated `client.js` is a placeholder.** It renders a blue circle purely so you can confirm the plugin loads and the slot renders; replace the `Decoration` component and the slot name with your real UI.
+- **`client.js` is gitignored on purpose.** `build.mjs` regenerates it from `src/client.js`; edit the source, not the artifact.
+- **The generated README is in Chinese.** Only that file's language is fixed by the template; rename or rewrite it freely.
+- **It does not install anything.** No `npm install`, no git init, no profile wiring — the "next steps" block it prints is guidance only.
+
+## License
+
+MIT

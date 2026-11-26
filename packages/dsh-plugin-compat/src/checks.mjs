@@ -11,6 +11,34 @@ export function readJson(p) {
   }
 }
 
+/**
+ * 从 package.json 推断客户端产物路径。
+ * 支持 exports["./client"] 的多种写法：字符串、{default|import|require} 条件对象、数组回退。
+ * @returns 相对路径，或 null（无法判断）
+ */
+export function clientEntryPath(pkg) {
+  const c = pkg && pkg.exports && pkg.exports['./client']
+  const pick = (v) => {
+    if (typeof v === 'string') return v
+    if (Array.isArray(v)) {
+      for (const x of v) {
+        const p = pick(x)
+        if (p) return p
+      }
+      return null
+    }
+    if (v && typeof v === 'object') {
+      for (const k of ['default', 'import', 'require', 'node']) {
+        const p = pick(v[k])
+        if (p) return p
+      }
+    }
+    return null
+  }
+  const rel = pick(c)
+  return typeof rel === 'string' ? rel.replace(/^\.\//, '') : null
+}
+
 export function runFileChecks(profileDir, { plugin = null } = {}) {
   const checks = []
   const issues = []
@@ -30,7 +58,12 @@ export function runFileChecks(profileDir, { plugin = null } = {}) {
   for (const name of targets) {
     const dep = deps[name]
     if (!dep) {
-      add('bad', `${name} 未在 profile dependencies 声明`, '', `dsh plugin --profile <p> add ${name}`)
+      add(
+        'bad',
+        `${name} 未在 profile dependencies 声明`,
+        '',
+        `dsh plugin --profile <p> add ${name}`,
+      )
       continue
     }
     add('ok', `${name} 声明依赖`, dep)
@@ -60,12 +93,28 @@ export function runFileChecks(profileDir, { plugin = null } = {}) {
     const patchRel = bundle && typeof bundle.patch === 'string' ? bundle.patch : null
     if (patchRel) {
       if (existsSync(join(real, patchRel))) add('ok', `${name} cordis patch`, patchRel)
-      else add('bad', `${name} cordis patch 文件缺失`, patchRel, '检查 package.json files/patch 路径')
+      else
+        add('bad', `${name} cordis patch 文件缺失`, patchRel, '检查 package.json files/patch 路径')
     }
-    const clientCfg = bundle ? dsh.client || (pkg.exports && (pkg.exports['./client'] || pkg.exports['.'])) : null
+    // 只有**显式声明**客户端入口才算 UI 插件：dsh.client，或 exports["./client"]。
+    // 不能把 exports["."] 当 client 标志——bundle 插件的 "." 常指向 host 入口（./index.js），
+    // 那样会误报 "client.js 缺失（UI 不显示）"。
+    const clientCfg = bundle ? dsh.client || (pkg.exports && pkg.exports['./client']) : null
     if (clientCfg) {
-      if (existsSync(join(real, 'client.js'))) add('ok', `${name} client 产物 client.js`, 'exists')
-      else add('bad', `${name} client.js 缺失（UI 不显示）`, '', '在插件目录执行 build')
+      // 不能硬编码查根目录 client.js：真实插件的产物可能在 ./lib/client.js，
+      // 或 exports["./client"] 直接指向某个文件。优先按声明的路径检查。
+      const declared = clientEntryPath(pkg)
+      const target = declared && existsSync(join(real, declared)) ? declared : null
+      if (target) add('ok', `${name} client 产物`, target)
+      else if (existsSync(join(real, 'client.js')))
+        add('ok', `${name} client 产物 client.js`, 'exists')
+      else
+        add(
+          'bad',
+          `${name} client 产物缺失（UI 不显示）`,
+          declared || 'client.js',
+          '在插件目录执行 build',
+        )
     }
   }
   return { profileDir, plugin, checks, issues, notes }

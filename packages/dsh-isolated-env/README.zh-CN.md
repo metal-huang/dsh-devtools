@@ -1,0 +1,181 @@
+# dsh-isolated-env
+
+[English](./README.md) | 简体中文
+
+一次函数调用起一个**用完即弃、完全隔离的 DSH 环境**：临时 `DSH_HOME` + 从 shipped `web` 模板生成的 profile + 接线你的插件 + 让输入框可用的 mock 模型 + seed 好的默认工作区 + 一个正在跑的 `dsh web` 的 token URL。
+
+```js
+import { startInstance } from 'dsh-isolated-env'
+
+const inst = await startInstance({ plugin: '/abs/path/to/your/plugin' })
+console.log(inst.url)      // http://127.0.0.1:<port>/?token=...
+await inst.stop()          // 杀掉子进程，删掉它自建的临时 home
+```
+
+## 安装
+
+```bash
+npm i -D dsh-isolated-env
+```
+
+需要**已安装的 DSH 运行时**（不需要 DSH 源码树）和 **Node >= 22.15.0**：
+
+```bash
+export DSH_CLI=/path/to/dsh        # 或者 PATH 上本来就有 dsh / dsh.cmd
+```
+
+## 快速开始
+
+```js
+import { startInstance } from 'dsh-isolated-env'
+
+const inst = await startInstance({
+  plugin: '/abs/path/to/my-plugin',   // 必填：含 package.json + dsh.bundle 的目录
+  timeoutMs: 120000,                  // 默认 90000
+})
+
+try {
+  // inst.url      -> 直接用浏览器打开（已带鉴权 token）
+  // inst.dshHome  -> 本次使用的 DSH_HOME
+  // inst.port     -> loopback 端口
+  // inst.log()    -> 子进程到目前为止的全部输出
+  console.log(inst.url)
+} finally {
+  await inst.stop()
+}
+```
+
+## `startInstance` 到底做了什么
+
+按顺序执行，任何一步失败都会回滚：
+
+1. 先抢一个**全局并发槽**（见下文）——在创建任何东西之前抢，这样排队超时不会留下没人管的 home。
+2. 建 home：`mkdtemp(%TEMP%/dsh-isolated-env-*)`，或直接使用你传的 `home`。
+3. seed 默认工作区（`<home>/storages/workspace.json`）——全新 home 没有工作区，没有它输入框是禁用的。
+4. 从 shipped 模板生成 profile：`dsh --profile <name> --from-default-profile web --dump-config`。**若 `<home>/profiles/<name>/package.json` 已存在则跳过**，所以预热过的 home 会被复用。
+5. 接线插件：在 `<profile>/node_modules/<pkg.name>` 建 `junction`（Windows）/ `dir` 符号链接（POSIX），并往 profile 的 `package.json` 里写 `dependencies` 和 `dsh.profile.bundles`。
+6. 写 `cordis.patch.yml`：一个 mock provider（`llm-pi-ai`，模型 `mock/echo`）加指向它的 `agent-default-model`；有 `extraPatch` 就追加在后面。
+7. 选端口（`opts.port` 或"先预留再释放"的 loopback 端口），spawn `dsh --profile <name> --no-open --port <port>`，从 stdout/stderr 里抓 `dsh web: http://...`。
+
+## API
+
+以下全部是包根（`./src/index.mjs`）真实导出的具名符号。
+
+| 导出 | 用途 |
+|---|---|
+| `startInstance(opts)` | 起一个实例，返回 `{ url, dshHome, port, stop, log }` |
+| `freePort()` | 预留一个 loopback 端口再释放，返回端口号 |
+| `seedWorkspace(home)` | 写入默认 `workspace.json`（已存在则什么都不做） |
+| `mockPatch(baseURL)` | mock provider 的 `cordis.patch.yml` 文本 |
+| `DEFAULT_DSH_CLI` | 取 `DSH_CLI` 环境变量，否则 Windows 的 `dsh.cmd` / 其他平台的 `dsh` |
+| `acquireSlot(opts)` | 抢一个全局并发槽，返回可 await 的 `release()` |
+| `defaultSlots()` | 默认槽容量（按 CPU 折算 2–8；`DSH_E2E_MAX_PARALLEL` 可覆盖） |
+| `sweep(opts)` | 清理本库前缀的残留临时 home |
+| `registerUserHome(home)` | 把 home 标记为用户资产，**任何进程**都不会 sweep 它 |
+| `killChild(child)` | 杀子进程（Windows 杀进程树，POSIX 杀进程组） |
+| `killActiveInstances(opts)` | 杀掉本进程起过的所有子进程（`{ keepHomes }`，默认 `false`） |
+| `shouldRemoveHome({ ownHome, keepHome })` | `ownHome && !keepHome`，即删除判定 |
+| `OWN_PREFIXES` | `['dsh-isolated-env-', 'dsh-e2e-stdio-']` |
+
+## `startInstance` 的全部选项
+
+十一个，默认值均取自源码：
+
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `plugin` | **必填** | 目标插件目录；被 link 的是它 `package.json` 里的 `name` |
+| `home` | 自建临时目录 | 显式 `DSH_HOME`。⚠️ **永不删除**——见下面所有权表 |
+| `profileName` | `'e2e'` | profile 名（也是 `profiles/` 下的目录名） |
+| `port` | 随机 | 固定端口；一般不用设 |
+| `timeoutMs` | `90000` | 等 `dsh web: http://...` 的时长 |
+| `dshCli` | `DEFAULT_DSH_CLI` | 要 spawn 的 dsh 可执行文件 |
+| `mockBaseURL` | `http://127.0.0.1:9/v1` | 注入的 mock provider 的 `baseURL`（指向 `dsh-llm-mock` 即可用） |
+| `extraPatch` | — | 追加到 `cordis.patch.yml` 末尾的额外内容 |
+| `keepHome` | `false` | 保留**自建**的临时 home（并登记为用户资产） |
+| `maxParallel` | `defaultSlots()` | 槽容量；`0` = 不限 |
+| `slotTimeoutMs` | `600000` | 等槽的超时 |
+
+## ⚠️ home 的所有权（最容易踩的坑）
+
+本库会删目录。传 `home` 之前先看这张表：
+
+| 情形 | `stop()` / 失败时的行为 |
+|---|---|
+| 你**没有**传 `home`（库自建临时目录） | **删除** |
+| 没传 `home`，但 `keepHome: true` | **保留**，并登记为用户资产 |
+| **你传了 `home`** | **永不删除**——视为用户资产 |
+
+这条"永不删除"**跨进程有效**：路径会登记到 `%TEMP%/dsh-e2e-slots/user-homes.json`（临时文件 + `rename`，避免并发写坏），任何进程的 `sweep()` 都读这个文件。比较前两边都会归一化（Windows 文件系统大小写不敏感，统一转小写）。
+
+两个容易误解的细节：
+
+- `startInstance` **只读 `opts.home`**，它**不读** `DSH_E2E_HOME` 环境变量。那个变量由调用方（如 `dsh-plugin-e2e`）读取后以 `home` 传入。
+- `sweep()` 会把当前环境里的 `DSH_E2E_HOME` **和** `DSH_HOME` 也当成用户资产并顺手持久化，所以环境变量指向的 home 即使落在本库前缀下也受保护。
+
+## 全局并发闸门
+
+并行或反复跑会把机器打满（CPU 峰值根因），所以 `startInstance` 一律经过全机 N 槽信号量。
+
+- 槽目录：`%TEMP%/dsh-e2e-slots/`，每槽一个 `slot-<n>/`。靠 `mkdir` 的原子性抢占——这正是它**跨进程、跨 worktree、跨项目**生效的原因。
+- 每槽有 `owner.json` = `{ pid, at, home }`。`home` 让**别的进程**里的 sweep 知道"这个槽正在用哪个 home，别删"。
+- 容量：`DSH_E2E_MAX_PARALLEL` 若是有限的非负数就用它（所以 `0` = 不限），否则 `max(2, min(8, floor(cpus / 2)))`。
+- 满了就排队（每 200ms 轮询）直到 `slotTimeoutMs`，然后抛错，错误里带上超时值和那个环境变量名。
+- 死槽自愈：`owner.json` 的 pid 已不存在则回收；`owner.json` 缺失/损坏则在其 mtime 超过 60s 后回收。不会死锁。
+- 所有失败路径——建目录、seed、profile、link、patch、端口、spawn、就绪超时、提前退出——都会释放槽。`killActiveInstances()` 专门用来兜住"`startInstance` 还没返回就收到 SIGINT"这个窗口。
+
+`acquireSlot` 选项：`{ slots = defaultSlots(), timeoutMs = 600000, pollMs = 200, home = null }`。`slots <= 0` 时返回一个空操作的 release。返回的函数上还挂着 `release.slotDir` 和 `release.setHome(home)`。
+
+## 清理残留
+
+进程被强杀（`kill -9`、IDE 停进程、重启）时 `stop()` 不会执行，临时 home 就留下了。
+
+```bash
+npx dsh-isolated-env clean --dry-run          # 先看会删什么（推荐从这一步开始）
+npx dsh-isolated-env clean                    # 真删
+npx dsh-isolated-env clean --older-than 60    # 只删至少 60 分钟前的
+npx dsh-isolated-env slots                    # 看槽占用 / 容量
+npx dsh-isolated-env reset-slots              # 直接删掉槽目录本身
+```
+
+| 子命令 | 作用 |
+|---|---|
+| `clean [--older-than <分钟>] [--dry-run]` | 用该年龄阈值调 `sweep()`（省略即 `0`） |
+| `slots` | 打印 `已用 / 容量`（不限时容量显示 `不限`） |
+| `reset-slots` | 删掉 `%TEMP%/dsh-e2e-slots/`——用于 pid 复用把槽卡死时。不碰任何 home |
+
+不带参数打印用法并退出 `2`；`--help` / `-h` 打印用法并退出 `0`。
+
+`sweep()` 返回 `{ removed, skipped, skippedReasons, freedBytes }`，跳过原因只有四种：
+
+| 原因 | 含义 |
+|---|---|
+| `user-home` | 调用方指定的 home——**永不**删除 |
+| `in-use` | 本进程有活实例，或任一进程的活槽登记了该 home |
+| `too-new` | 还没到 `olderThanMs` |
+| `error` | `stat` 失败 |
+
+它只看以 `OWN_PREFIXES`（`dsh-isolated-env-`、`dsh-e2e-stdio-`）开头的目录名。DSH 自身的 `dsh-acl-*`、`dsh-spill-*`、`dsh-workspace-*`、`dsh-subprocess-*` 一律不碰。
+
+## 前置要求
+
+| 要求 | 值 |
+|---|---|
+| Node | **>= 22.15.0** |
+| `engines.dsh` | `>= 0.2.2-rc.5` |
+| `dshTestedOn` | `0.2.2-rc.5`、`0.2.3-alpha.2` |
+| DSH 运行时 | 必需。设 `DSH_CLI`，或 PATH 上有 `dsh`。不需要 DSH 源码树 |
+
+## 注意事项与坑
+
+- **profile 那一步通常就是第一个报错点。** 没装 `dsh` 或 `DSH_CLI` 指错时会得到 `创建 profile 失败(code=...)`，并附上解析出的 CLI 路径和提示。Windows 桌面版一般在 `...\resources\runtime\cli\bin\dsh.cmd`。
+- **`DSH_CLI` 必须是可执行的命令**，不是目录。Windows 上子进程经 `shell: true` 启动，所以 `.cmd` shim 可用。
+- **mock provider 只负责让输入框可用**，它不是真模型；`mockBaseURL` 默认故意指向死端口 `http://127.0.0.1:9/v1`。需要脚本化回复就指向 `dsh-llm-mock`。
+- **`freePort()` 是"先预留再释放"**，天生有竞态。要确定就显式传 `port`。
+- **就绪信号是一个 stdout/stderr 正则**（`dsh web: <url>`）。如果 DSH 改了这行输出，实例会超时而不是快速失败——去看 `inst.log()`。
+- **`keepHome: true` 也会把 home 登记为用户资产。** 否则下一次 `sweep()`——你的或别的进程的——就会把你特意留下的 home 当垃圾清掉。
+- **`sweep()` 收毫秒（`olderThanMs`），CLI 收分钟**（`--older-than`）。这个名字是历史遗留，不改是因为改名属于破坏性变更。
+- **每个实例独立 `DSH_HOME` + 独立端口**，多项目、并行跑互不污染。
+
+## License
+
+MIT
