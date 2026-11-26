@@ -7,7 +7,13 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { startMockServer } from 'dsh-llm-mock'
 import { decodeZstdFrames } from 'dsh-session-assert'
-import { DEFAULT_DSH_CLI, mockPatch, killChild } from 'dsh-isolated-env'
+import {
+  DEFAULT_DSH_CLI,
+  mockPatch,
+  killChild,
+  acquireSlot,
+  registerUserHome,
+} from 'dsh-isolated-env'
 
 const q = (s) => (/\s/.test(s) ? `"${s}"` : s)
 const cl = (c, a) => [q(c), ...a.map(q)].join(' ')
@@ -177,9 +183,52 @@ export async function runStdioLane({
   expectClose,
 }) {
   const dshCli = config.dshCli || DEFAULT_DSH_CLI
-  const home =
-    config.home || process.env.DSH_E2E_HOME || (await mkdtemp(join(tmpdir(), 'dsh-e2e-stdio-')))
+  const userHome = config.home || process.env.DSH_E2E_HOME
+  // stdio 车道也要过全局并发闸门（否则不受 CPU 峰值修复约束），
+  // 且自建 home 落在 OWN_PREFIXES 内——必须登记为用户资产，否则另一个进程的 sweep 会删掉正在用的它。
+  const releaseSlot = await acquireSlot({
+    slots: Number(config.maxParallel) || undefined,
+    home: userHome || null,
+  })
+  let slotReleased = false
+  const release = async () => {
+    if (slotReleased) return
+    slotReleased = true
+    await releaseSlot()
+  }
+  // 无论成功失败都释放槽（含 mock 启动失败、profile 创建失败等早退路径）。
+  try {
+    return await runStdioLaneBody({
+      config,
+      plugin,
+      specPath,
+      outDir,
+      emit,
+      expect,
+      expectClose,
+      userHome,
+      dshCli,
+    })
+  } finally {
+    await release()
+  }
+}
+
+/** stdio 车道主体（已由 runStdioLane 抢槽并负责释放）。 */
+async function runStdioLaneBody({
+  config,
+  plugin,
+  specPath,
+  outDir,
+  emit,
+  expect,
+  expectClose,
+  userHome,
+  dshCli,
+}) {
+  const home = userHome || (await mkdtemp(join(tmpdir(), 'dsh-e2e-stdio-')))
   await mkdir(home, { recursive: true })
+  await registerUserHome(home) // 无论自建还是指定，都登记：stdio 的 home 在跑期间不得被清
   const prof = join(home, 'profiles', 'e2e-sdk')
   const env = {
     ...process.env,

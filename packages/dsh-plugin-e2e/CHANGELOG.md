@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.9
+
+### Patch Changes
+
+- **修 A 路 CR 的 P1：stdio 车道绕过并发闸门，且自建 home 无保护**
+
+  - `stdio` 车道此前自己 `mkdtemp('dsh-e2e-stdio-')`，**不走 `startInstance`/`acquireSlot`**：① 不受 CPU 峰值修复的并发上限约束；② 该前缀正好在 `OWN_PREFIXES` 内，却没有任何保护登记——**另一个进程的 `sweep` 会删掉正在使用的它**（已实测复现：`removed=["dsh-e2e-stdio-PROBE"]`）。
+  - 现在：`runStdioLane` 先 `acquireSlot()`（`config.maxParallel` 可调），主体抽为 `runStdioLaneBody`，`finally` 无条件 `release()`；home 一律 `registerUserHome()` 跨进程保护。
+  - WSL 实测：stdio PASS、槽归零、输出 `[sweep] 跳过: user-home` 证明 home 已被保护。
+
+  已知 P2（记档，未改）：`sweep()` 的年龄参数名 `olderThanMs` 是历史遗留的乱码式命名，功能正常；因改名属 breaking change、且本次改动风险大于收益，**保留原名**，留待后续大版本一并整理。
+- Updated dependencies
+  - dsh-isolated-env@0.2.9
+  - dsh-llm-mock@0.2.9
+  - dsh-plugin-ui-actions@0.2.9
+
 ## 0.2.8
 
 ### Patch Changes
