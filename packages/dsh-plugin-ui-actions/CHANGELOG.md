@@ -1,5 +1,11 @@
 # dsh-plugin-ui-actions
 
+## 0.1.2
+
+### Patch Changes
+
+- 203ea77: 发布/CI 修复：13 包 publishConfig 增 `registry: https://registry.npmjs.org/`（避免本机 npmmirror 镜像发布）、补 `engines.dsh`+`dshTestedOn`；`dsh-plugin-publish-check` 识别库/工具包（无 dsh.bundle 不再误报，client 仅按 `./client` 判定）；CI 增自举 e2e job（scaffold→build→e2e）。
+
 ## 0.1.1
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # dsh-isolated-env
 
+## 0.1.2
+
+### Patch Changes
+
+- 203ea77: 发布/CI 修复：13 包 publishConfig 增 `registry: https://registry.npmjs.org/`（避免本机 npmmirror 镜像发布）、补 `engines.dsh`+`dshTestedOn`；`dsh-plugin-publish-check` 识别库/工具包（无 dsh.bundle 不再误报，client 仅按 `./client` 判定）；CI 增自举 e2e job（scaffold→build→e2e）。
+- cb032b8: 审查后修复（P0+P1+P2）：isolated-env `stop()` 只删自建临时 home（不再误删调用方传入的 home，数据保护）；publish-check `--pack` 校验 exports/bin/main/types 是否真进 tarball；e2e 补 `--help` 与 config 缺失友好报错、`--json` 人类日志改走 stderr、stdio 车道改用 dsh-session-assert 的帧结构解码、根入口补齐 seedWorkspace/mockPatch、types 接入 exports；compat `runFileChecks` 对库/工具包不再误报 client；diagnose 增加参数校验与非 profile 目录报错；repro toolVersion 读自身版本；publish-check/gate-kit `--help` 退出码统一；changesets fixed 组纳入 ui-actions。
+- 4efef5e: stop() 在 Windows 上改为先 `taskkill /T` 再兜底 kill，并在删除自建 home 前等待进程句柄释放——修复真实 DSH 子进程/端口/home 残留（既有问题，最终验收发现）。文档与 backlog 同步对齐（desktop 驱动已实现、--json 纯 stdout、发布状态）。
+
 ## 0.1.1
 
 ### Patch Changes
