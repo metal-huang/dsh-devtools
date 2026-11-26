@@ -172,8 +172,14 @@ export async function acquireSlot({
           activeReleases.delete(release)
           await rm(dir, { recursive: true, force: true }).catch(() => {})
         }
-        // 暴露槽目录，便于稍后把真实 home 补登记进 owner.json。
+        // 槽目录 + 只改本槽的 setHome（同进程多实例时不能串写别人的槽）。
         release.slotDir = dir
+        release.setHome = async (h) => {
+          try {
+            const o = JSON.parse(await readFile(join(dir, 'owner.json'), 'utf8'))
+            await writeFile(join(dir, 'owner.json'), JSON.stringify({ ...o, home: h }))
+          } catch {}
+        }
         activeReleases.add(release)
         return release
       } catch {
@@ -188,18 +194,9 @@ export async function acquireSlot({
   }
 }
 
-/** 把真实 home 补登记进本进程持有的槽（抢槽时 home 可能还不存在）。 */
-async function updateSlotHome(home) {
-  for (const release of activeReleases) {
-    const dir = release.slotDir
-    if (!dir) continue
-    try {
-      const o = JSON.parse(await readFile(join(dir, 'owner.json'), 'utf8'))
-      if (o.pid === process.pid) {
-        await writeFile(join(dir, 'owner.json'), JSON.stringify({ ...o, home }))
-      }
-    } catch {}
-  }
+/** 把真实 home 登记进**这一个**槽（只改自己，避免同进程多实例串写）。 */
+async function updateSlotHome(release, home) {
+  if (release && typeof release.setHome === 'function') await release.setHome(home)
 }
 
 /** 读所有活槽登记的 home（跨进程）：用于 sweep 跳过正在被其它进程使用的 home。 */ async function liveSlotHomes() {
@@ -389,8 +386,8 @@ export async function startInstance(opts) {
   let dshHome
   try {
     dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
-    // 把真实 home 补登记进槽，供跨进程 sweep 识别"正在使用"。
-    await updateSlotHome(dshHome)
+    // 把真实 home 补登记进本槽，供跨进程 sweep 识别"正在使用"。
+    await updateSlotHome(releaseSlot, dshHome)
   } catch (e) {
     await release()
     throw e

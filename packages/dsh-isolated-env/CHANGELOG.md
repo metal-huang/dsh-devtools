@@ -1,5 +1,14 @@
 # dsh-isolated-env
 
+## 0.2.3
+
+### Patch Changes
+
+- 自查发现并修复三处缺口（此前只做了一半）：
+  - **`updateSlotHome` 会串写**：原来遍历本进程所有槽、把同一个 home 写进每个槽。改为 `acquireSlot` 返回的 release 带 `setHome()`，只改自己那个槽（同进程并发多实例不再互相覆盖）。
+  - **`sweep` 从未自动调用**：现在 `dsh-plugin-e2e run` 结束（browser/http/stdio/desktop 四条 lane）会自动 sweep 残留临时 home，`olderThanMs` 取本次运行时长，只清"比本次更早"的；可用 `--no-sweep` 或 `DSH_E2E_NO_SWEEP=1` 关闭；输出 `[sweep] 清理残留…`。
+  - 抽出 `finishLane`/`autoSweep`，避免三条 lane 各写一遍导致复杂度超基线。
+
 ## 0.2.2
 
 ### Patch Changes

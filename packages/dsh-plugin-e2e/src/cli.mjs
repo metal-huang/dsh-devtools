@@ -4,7 +4,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { startInstance, killActiveInstances } from 'dsh-isolated-env'
+import { startInstance, killActiveInstances, sweep } from 'dsh-isolated-env'
 import { runStdioLane } from './stdio.mjs'
 import {
   launchBrowser,
@@ -85,7 +85,35 @@ function makeHelpers(page, p, outDir) {
   }
 }
 
+/**
+ * 跑完自动清理残留临时 home（默认开启，可用 DSH_E2E_NO_SWEEP=1 或 --no-sweep 关掉）。
+ * olderThanMs 用本次运行开始时间，只清"比本次更早"的残留：不碰自己、也不碰别的在跑实例
+ * （跨进程保护另有 owner.json 的 home 登记兜底）。
+ */
+async function autoSweep(args, startedAt) {
+  if (args['no-sweep'] || process.env.DSH_E2E_NO_SWEEP === '1') return null
+  try {
+    return await sweep({ olderThanMs: Math.max(0, Date.now() - startedAt) })
+  } catch {
+    return null
+  }
+}
+
+async function finishLane(onDone) {
+  if (onDone) reportSweep(await onDone())
+}
+
+function reportSweep(r) {
+  if (!r) return
+  if (r.removed.length) {
+    const mb = (r.freedBytes / 1024 / 1024).toFixed(1)
+    say(`[sweep] 清理残留临时 home: ${r.removed.length} 个，释放 ${mb}MB`)
+  }
+  if (r.skipped.length) say(`[sweep] 跳过(使用中/未到期): ${r.skipped.length} 个`)
+}
+
 async function main() {
+  const startedAt = Date.now()
   const args = parseArgs(process.argv.slice(2))
   const cwd = process.cwd()
   const sub = args._[0] || 'run'
@@ -146,9 +174,30 @@ async function main() {
     console.error(String(e.message || e) + '\n' + USAGE)
     process.exit(2)
   }
-  if (lane === 'http') return runHttpLane({ config, plugin, specPath, outDir })
-  if (lane === 'stdio') return runStdioLaneCli({ config, plugin, specPath, outDir })
-  if (lane === 'desktop') return runDesktopLane({ config, plugin, specPath, outDir })
+  if (lane === 'http')
+    return runHttpLane({
+      config,
+      plugin,
+      specPath,
+      outDir,
+      onDone: () => autoSweep(args, startedAt),
+    })
+  if (lane === 'stdio')
+    return runStdioLaneCli({
+      config,
+      plugin,
+      specPath,
+      outDir,
+      onDone: () => autoSweep(args, startedAt),
+    })
+  if (lane === 'desktop')
+    return runDesktopLane({
+      config,
+      plugin,
+      specPath,
+      outDir,
+      onDone: () => autoSweep(args, startedAt),
+    })
 
   const p = createPerception(outDir)
   let instance
@@ -251,6 +300,7 @@ async function main() {
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     say('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     say('artifacts: ' + outDir)
+    reportSweep(await autoSweep(args, startedAt))
     process.removeListener('SIGINT', onSignal)
     process.removeListener('SIGTERM', onSignal)
     // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
@@ -311,7 +361,7 @@ export default async function ({ page, h, expect }) {
 }
 
 /** headless HTTP/行为通道：起自带 mock + 隔离实例（模型指向 mock），直接 POST 插件 host 路由断言。 */
-async function runHttpLane({ config, plugin, specPath, outDir }) {
+async function runHttpLane({ config, plugin, specPath, outDir, onDone }) {
   const p = createPerception(outDir)
   let inst
   let mock
@@ -372,12 +422,13 @@ async function runHttpLane({ config, plugin, specPath, outDir }) {
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     say('\n=== dsh-e2e(http) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     say('artifacts: ' + outDir)
+    await finishLane(onDone)
     process.exit(failed ? 1 : 0)
   }
 }
 
 /** stdio 行为通道 CLI 包装：感知 + 报告 + 退出码。 */
-async function runStdioLaneCli({ config, plugin, specPath, outDir }) {
+async function runStdioLaneCli({ config, plugin, specPath, outDir, onDone }) {
   const p = createPerception(outDir)
   let failed = false
   let error
@@ -402,13 +453,14 @@ async function runStdioLaneCli({ config, plugin, specPath, outDir }) {
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     say('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     say('artifacts: ' + outDir)
+    await finishLane(onDone)
     process.exit(failed ? 1 : 0)
   }
 }
 
 /** 桌面通道（Electron `_electron`，实验性）：启动打包版 DSH 桌面，跑同一 spec。
  *  前置：config.desktopExe（或 DSH_DESKTOP_EXE）+ config.home/DSH_E2E_HOME 指向已装好本插件的隔离 home。 */
-async function runDesktopLane({ config, plugin, specPath, outDir }) {
+async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
   const p = createPerception(outDir)
   let app
   let failed = false
@@ -468,6 +520,7 @@ async function runDesktopLane({ config, plugin, specPath, outDir }) {
     if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
     say('\n=== dsh-plugin-e2e(desktop) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
     say('artifacts: ' + outDir)
+    await finishLane(onDone)
     process.exit(failed ? 1 : 0)
   }
 }
