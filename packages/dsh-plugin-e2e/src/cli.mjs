@@ -109,7 +109,16 @@ function reportSweep(r) {
     const mb = (r.freedBytes / 1024 / 1024).toFixed(1)
     say(`[sweep] 清理残留临时 home: ${r.removed.length} 个，释放 ${mb}MB`)
   }
-  if (r.skipped.length) say(`[sweep] 跳过(使用中/未到期): ${r.skipped.length} 个`)
+  if (r.skipped.length) {
+    const by = Object.values(r.skippedReasons || {}).reduce(
+      (a, k) => ((a[k] = (a[k] || 0) + 1), a),
+      {},
+    )
+    const detail = Object.entries(by)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(' ')
+    say(`[sweep] 跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}`)
+  }
 }
 
 async function main() {

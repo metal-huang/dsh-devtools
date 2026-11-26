@@ -65,6 +65,27 @@ test('defaultSlots 可被环境变量覆盖', () => {
   else process.env.DSH_E2E_MAX_PARALLEL = prev
 })
 
+test(
+  'sweep 绝不删调用方指定的 home（DSH_E2E_HOME 落在本库前缀下也不删）',
+  { timeout: 20000 },
+  async () => {
+    const userHome = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+    const prev = process.env.DSH_E2E_HOME
+    process.env.DSH_E2E_HOME = userHome
+    try {
+      const r = await sweep()
+      assert.equal(existsSync(userHome), true, 'DSH_E2E_HOME 属用户资产，不能被当残留删掉')
+      assert.ok(!r.removed.includes(userHome.split(/[\\/]/).pop()), '不应报告删除用户 home')
+      const name = userHome.split(/[\\/]/).pop()
+      assert.equal(r.skippedReasons[name], 'user-home', '跳过原因应标为 user-home')
+    } finally {
+      if (prev === undefined) delete process.env.DSH_E2E_HOME
+      else process.env.DSH_E2E_HOME = prev
+      rmSync(userHome, { recursive: true, force: true })
+    }
+  },
+)
+
 test('准备阶段失败（linkPlugin 抛错）也必须释放槽并清自建 home', { timeout: 30000 }, async () => {
   const { startInstance } = await import('../src/index.mjs')
   const base = mkdtempSync(join(tmpdir(), 'iso-prep-'))

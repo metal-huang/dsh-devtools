@@ -131,6 +131,9 @@ function pidAlive(pid) {
 /** 本进程持有的槽 release 函数（用于稍后补登记 home）。 */
 const activeReleases = new Set()
 
+/** 调用方显式指定的 home（DSH_E2E_HOME / opts.home）：属用户资产，sweep 永不删除。 */
+const userProvidedHomes = new Set()
+
 /** 回收一个"看起来被占但持有者已死/过期"的槽；安全失败。 */
 async function reclaimStaleSlot(dir) {
   try {
@@ -217,44 +220,62 @@ async function updateSlotHome(release, home) {
 export const OWN_PREFIXES = ['dsh-isolated-env-', 'dsh-e2e-stdio-']
 
 /**
- * 清理残留临时 home：按前缀 + 年龄，跳过正在使用的（activeChildren 里的）。
- * @returns {{removed:string[], skipped:string[], freedBytes:number}}
+ * 判定一个临时目录该不该跳过；返回原因字符串，或 null 表示可删。
+ * @returns {'user-home'|'in-use'|'too-new'|null}
+ */
+async function skipReason(dir, { userHomes, activeHomes, olderThanMs }) {
+  if (userHomes.has(dir)) return 'user-home'
+  if (activeHomes.has(dir)) return 'in-use'
+  try {
+    const st = await stat(dir)
+    if (Date.now() - st.mtimeMs < olderThanMs) return 'too-new'
+  } catch {
+    return 'error'
+  }
+  return null
+}
+
+/**
+ * 清理残留临时 home：按前缀 + 年龄，跳过正在使用的。
+ * 注意：调用方显式指定的 home（如 DSH_E2E_HOME）也可能落在这些前缀下——它不是"残留"，
+ * 属用户资产，一律跳过（原因记为 'user-home'），绝不删。
+ * @returns {{removed:string[], skipped:string[], skippedReasons:Object, freedBytes:number}}
  */
 export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun = false } = {}) {
   const activeHomes = new Set([...activeChildren.values()].map((m) => m.home))
   for (const h of await liveSlotHomes()) activeHomes.add(h)
+  // 调用方指定过的 home（用户资产）：永不删除，避免把 DSH_E2E_HOME 当残留清掉。
+  // 除了本进程登记过的 opts.home，还要认环境变量（另一个进程可能正在用 DSH_E2E_HOME）。
+  const userHomes = new Set(userProvidedHomes)
+  for (const v of [process.env.DSH_E2E_HOME, process.env.DSH_HOME]) {
+    if (v) userHomes.add(join(v))
+  }
   const base = tmpdir()
   const removed = []
   const skipped = []
+  const skippedReasons = {}
   let freedBytes = 0
   let names = []
   try {
     names = await readdir(base)
   } catch {
-    return { removed, skipped, freedBytes }
+    return { removed, skipped, skippedReasons, freedBytes }
   }
   for (const name of names) {
     if (!prefixes.some((p) => name.startsWith(p))) continue
     const dir = join(base, name)
-    if (activeHomes.has(dir)) {
+    const reason = await skipReason(dir, { userHomes, activeHomes, olderThanMs })
+    if (reason) {
       skipped.push(name)
+      skippedReasons[name] = reason
       continue
     }
-    try {
-      const st = await stat(dir)
-      if (Date.now() - st.mtimeMs < olderThanMs) {
-        skipped.push(name)
-        continue
-      }
-      const size = await dirSize(dir)
-      if (!dryRun) await rm(dir, { recursive: true, force: true })
-      removed.push(name)
-      freedBytes += size
-    } catch {
-      skipped.push(name)
-    }
+    const size = await dirSize(dir)
+    if (!dryRun) await rm(dir, { recursive: true, force: true }).catch(() => {})
+    removed.push(name)
+    freedBytes += size
   }
-  return { removed, skipped, freedBytes }
+  return { removed, skipped, skippedReasons, freedBytes }
 }
 
 async function dirSize(dir) {
@@ -370,6 +391,8 @@ export async function startInstance(opts) {
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
   const ownHome = !opts.home
+  // 调用方指定的 home 属用户资产：登记下来，sweep 永不删除它。
+  if (opts.home) userProvidedHomes.add(opts.home)
   // 先抢槽再建 home：抢槽超时（可能等 600s）时不会留下一个没人管的空 home。
   // 自建 home 的路径在抢到槽后才生成，因此 owner.json 里的 home 一定是真实在用的目录。
   const releaseSlot = await acquireSlot({

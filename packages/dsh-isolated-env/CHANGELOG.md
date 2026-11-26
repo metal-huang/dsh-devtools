@@ -1,5 +1,11 @@
 # dsh-isolated-env
 
+## 0.2.4
+
+### Patch Changes
+
+- WSL/Linux 实测发现并修复：`sweep` 会把**调用方指定的 home**（`DSH_E2E_HOME`/`opts.home`，若恰好落在本库前缀下）当成残留删掉。现在登记并识别 `user-home`，一律跳过、永不删除；跳过原因细分为 `user-home`/`in-use`/`too-new`/`error` 并在 CLI 与 e2e 输出中显示（此前统一显示"使用中/未到期"，容易误判）。新增单测锁定该行为。
+
 ## 0.2.3
 
 ### Patch Changes

@@ -32,8 +32,16 @@ if (sub === 'clean') {
   const dryRun = args.includes('--dry-run')
   const r = await sweep({ olderThanMs: min * 60000, dryRun })
   console.log(`前缀: ${OWN_PREFIXES.join(', ')}`)
+  const reasons = r.skippedReasons || {}
+  const byReason = Object.values(reasons).reduce((a, k) => ((a[k] = (a[k] || 0) + 1), a), {})
+  const detail = Object.entries(byReason)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(' ')
   console.log(
-    `已${dryRun ? '将' : ''}清理: ${r.removed.length} 个，跳过(使用中/未到期): ${r.skipped.length} 个，释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`,
+    `已${dryRun ? '将' : ''}清理: ${r.removed.length} 个，跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}，释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`,
+  )
+  console.log(
+    '  跳过原因: user-home=调用方指定(DSH_E2E_HOME 等，永不删) / in-use=正在运行 / too-new=未到 --older-than / error=读取失败',
   )
   for (const n of r.removed) console.log('  - ' + n)
   process.exit(0)
