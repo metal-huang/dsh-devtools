@@ -1,13 +1,35 @@
 // dsh-session-assert：解码 DSH 多帧 zstd 会话日志 + 结构化断言（薄封装；不重写官方 session 查询）。
 import { readFileSync, statSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { zstdDecompressSync } from 'node:zlib'
+import * as zlib from 'node:zlib'
+
+// Node 的 zstd API 自 v23.8.0 / v22.15.0 才有（官方文档标注）。缺失时给出可行动报错，
+// 而不是在 import 期直接抛 "SyntaxError: The requested module 'node:zlib' does not provide an export"。
+const zstdDecompressSync = zlib.zstdDecompressSync
+if (typeof zstdDecompressSync !== 'function') {
+  const msg =
+    `dsh-session-assert 需要 Node 的 zstd 支持（node:zlib.zstdDecompressSync），` +
+    `当前 Node ${process.versions.node} 没有该 API。请升级到 Node >= 22.15.0（或 >= 23.8.0）。`
+  // 只在真正用到解码时抛，避免仅 import 断言函数也被阻断。
+  globalThis.__DSH_SESSION_ASSERT_NO_ZSTD__ = msg
+}
+
+function needZstd() {
+  if (typeof zstdDecompressSync === 'function') return zstdDecompressSync
+  throw new Error(globalThis.__DSH_SESSION_ASSERT_NO_ZSTD__ || '当前 Node 不支持 zstd')
+}
 
 const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
 const MAX_BYTES = 256 * 1024 * 1024
 
 function isMagic(buf, p) {
-  return p + 4 <= buf.length && buf[p] === 0x28 && buf[p + 1] === 0xb5 && buf[p + 2] === 0x2f && buf[p + 3] === 0xfd
+  return (
+    p + 4 <= buf.length &&
+    buf[p] === 0x28 &&
+    buf[p + 1] === 0xb5 &&
+    buf[p + 2] === 0x2f &&
+    buf[p + 3] === 0xfd
+  )
 }
 
 /** 解析从 start（魔数处）开始的一个 zstd 帧的结束偏移；失败返回 -1。按帧结构 + 块长度推进，不按魔数切。 */
@@ -59,7 +81,7 @@ export function decodeZstdFrames(buf) {
     }
     const end = frameEnd(buf, p)
     if (end < 0) throw new Error('zstd 帧头解析失败（偏移 ' + p + '）')
-    out.push(zstdDecompressSync(buf.subarray(p, end)))
+    out.push(needZstd()(buf.subarray(p, end)))
     p = end
   }
   return out
@@ -115,7 +137,9 @@ export function readSessionLog(path) {
 
 // —— 结构化断言（只看事件 type/role 字段，不看自由文本，避免用户文本/元数据造成假通过）——
 export function hasTurnEnd(events) {
-  return events.some((e) => e && typeof e.type === 'string' && (e.type === 'turn/end' || e.type === 'turn_end'))
+  return events.some(
+    (e) => e && typeof e.type === 'string' && (e.type === 'turn/end' || e.type === 'turn_end'),
+  )
 }
 export function hasAssistant(events) {
   return events.some(

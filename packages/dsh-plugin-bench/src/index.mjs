@@ -6,17 +6,25 @@ import { join, dirname, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 
 function e2eBin() {
+  // e2e 的 exports["."] 已带 default 条件，CJS 的 require.resolve 可以解析（此前只有 import 条件会
+  // 报 ERR_PACKAGE_PATH_NOT_EXPORTED）。从解析到的主入口反推包根，再拼 bin。
   const req = createRequire(import.meta.url)
-  // 不能 resolve 'pkg/package.json'（可能被 exports 限制）；从主入口反推包根。
-  const main = req.resolve('dsh-plugin-e2e')
-  const root = dirname(dirname(main))
+  let root
+  try {
+    root = dirname(dirname(req.resolve('dsh-plugin-e2e')))
+  } catch (e) {
+    throw new Error('无法解析 dsh-plugin-e2e（是否已安装？）：' + (e.code || e.message))
+  }
   const bin = join(root, 'bin', 'dsh-plugin-e2e.mjs')
   if (!existsSync(bin)) throw new Error('找不到 dsh-plugin-e2e 的 bin：' + bin)
   return bin
 }
 
 function parseSummary(stdout) {
-  const lines = String(stdout || '').trim().split('\n').filter(Boolean)
+  const lines = String(stdout || '')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i].trim()
     if (l.startsWith('{') && l.endsWith('}')) {
@@ -53,13 +61,17 @@ function stats(times) {
  */
 export function runBench({ config, runs = 1, baseline = null, timeoutMs = 300000 } = {}) {
   if (!config) throw new Error('runBench: 需要 config')
-  if (!Number.isInteger(runs) || runs < 1) throw new Error('runBench: runs 必须是正整数，收到 ' + String(runs))
+  if (!Number.isInteger(runs) || runs < 1)
+    throw new Error('runBench: runs 必须是正整数，收到 ' + String(runs))
   const bin = e2eBin()
   const absConfig = resolve(config)
   if (!existsSync(absConfig)) throw new Error('config 不存在: ' + absConfig)
   const runOnce = (cfg) => {
     const t0 = Date.now()
-    const r = spawnSync(process.execPath, [bin, 'run', '--config', cfg, '--json'], { encoding: 'utf8', timeout: timeoutMs })
+    const r = spawnSync(process.execPath, [bin, 'run', '--config', cfg, '--json'], {
+      encoding: 'utf8',
+      timeout: timeoutMs,
+    })
     const ms = Date.now() - t0
     const summary = parseSummary(r.stdout)
     // 保守：无有效 summary（或非布尔 failed）一律不算 pass，避免"没拿到结果=通过"
@@ -72,7 +84,12 @@ export function runBench({ config, runs = 1, baseline = null, timeoutMs = 300000
     for (let i = 0; i < runs; i++) {
       const res = runOnce(cfg)
       times.push(res.ms)
-      results.push({ ms: res.ms, exitCode: res.exitCode, failed: res.failed, lane: res.summary && res.summary.lane })
+      results.push({
+        ms: res.ms,
+        exitCode: res.exitCode,
+        failed: res.failed,
+        lane: res.summary && res.summary.lane,
+      })
     }
     const pass = results.filter((r) => !r.failed && r.exitCode === 0).length
     return { config: cfg, runs, pass, fail: runs - pass, stats: stats(times), results }
@@ -88,8 +105,14 @@ export function runBench({ config, runs = 1, baseline = null, timeoutMs = 300000
     const b = doRuns(absB)
     base = {
       ...b,
-      deltaMeanMs: main.stats.meanMs != null && b.stats.meanMs != null ? +(main.stats.meanMs - b.stats.meanMs).toFixed(1) : null,
-      deltaP95Ms: main.stats.p95Ms != null && b.stats.p95Ms != null ? +(main.stats.p95Ms - b.stats.p95Ms).toFixed(1) : null,
+      deltaMeanMs:
+        main.stats.meanMs != null && b.stats.meanMs != null
+          ? +(main.stats.meanMs - b.stats.meanMs).toFixed(1)
+          : null,
+      deltaP95Ms:
+        main.stats.p95Ms != null && b.stats.p95Ms != null
+          ? +(main.stats.p95Ms - b.stats.p95Ms).toFixed(1)
+          : null,
     }
   }
   return { config: absConfig, runs, main, baseline: base, e2eBin: bin }

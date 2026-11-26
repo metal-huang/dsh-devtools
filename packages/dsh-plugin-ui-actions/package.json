@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-actions",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": false,
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
   },
   "dshTestedOn": [
     "0.2.2-rc.5",

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.6
+
+### Patch Changes
+
+- **修复发布前对抗 CR 发现的两个 P0/P1**：
+
+  - **P0 `dsh-plugin-bench` 无法定位 e2e**：`dsh-plugin-e2e` 的 `exports["."]` 上一轮加了 `types`/`import` 条件却没加 `default`，导致 CJS 的 `require.resolve('dsh-plugin-e2e')` 报 `ERR_PACKAGE_PATH_NOT_EXPORTED`——bench 正常 `run` 直接退出 1（`--dry-run` 绕过所以门禁没抓到）。现在 `exports["."]` 补 `default` 条件，bench 恢复用 `require.resolve` 反推包根。
+  - **P1 Node 版本未声明**：`dsh-session-assert`（及 e2e stdio 解码）依赖 `node:zlib` 的 zstd API，官方文档标注 `Added in: v23.8.0, v22.15.0`。此前未声明 `engines.node`，在 Node 22.14 上 import 即 SyntaxError。现在 13 包统一 `engines.node >=22.15.0`，且 session-assert 改为**用到解码时**才抛可行动报错（提示升级 Node），不再在 import 期崩。
+- Updated dependencies
+  - dsh-session-assert@0.1.3
+  - dsh-isolated-env@0.2.6
+  - dsh-llm-mock@0.2.6
+  - dsh-plugin-ui-actions@0.2.6
+
 ## 0.2.5
 
 ### Patch Changes
