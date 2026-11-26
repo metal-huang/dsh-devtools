@@ -1,5 +1,11 @@
 # dsh-isolated-env
 
+## 0.2.2
+
+### Patch Changes
+
+- 收口复核的 P2：`startInstance` 改为**先抢槽、再建 home**（抢槽超时不再残留空 home 目录），并把真实 home 通过 `updateSlotHome()` 补登记进 owner.json，跨进程 sweep 的保护继续有效。
+
 ## 0.2.1
 
 ### Patch Changes

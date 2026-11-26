@@ -128,6 +128,9 @@ function pidAlive(pid) {
   }
 }
 
+/** 本进程持有的槽 release 函数（用于稍后补登记 home）。 */
+const activeReleases = new Set()
+
 /** 回收一个"看起来被占但持有者已死/过期"的槽；安全失败。 */
 async function reclaimStaleSlot(dir) {
   try {
@@ -165,9 +168,14 @@ export async function acquireSlot({
           join(dir, 'owner.json'),
           JSON.stringify({ pid: process.pid, at: Date.now(), home }),
         )
-        return async () => {
+        const release = async () => {
+          activeReleases.delete(release)
           await rm(dir, { recursive: true, force: true }).catch(() => {})
         }
+        // 暴露槽目录，便于稍后把真实 home 补登记进 owner.json。
+        release.slotDir = dir
+        activeReleases.add(release)
+        return release
       } catch {
         await reclaimStaleSlot(dir) // 已被占：持有者已死/过期则回收
       }
@@ -180,8 +188,21 @@ export async function acquireSlot({
   }
 }
 
-/** 读所有活槽登记的 home（跨进程）：用于 sweep 跳过正在被其它进程使用的 home。 */
-async function liveSlotHomes() {
+/** 把真实 home 补登记进本进程持有的槽（抢槽时 home 可能还不存在）。 */
+async function updateSlotHome(home) {
+  for (const release of activeReleases) {
+    const dir = release.slotDir
+    if (!dir) continue
+    try {
+      const o = JSON.parse(await readFile(join(dir, 'owner.json'), 'utf8'))
+      if (o.pid === process.pid) {
+        await writeFile(join(dir, 'owner.json'), JSON.stringify({ ...o, home }))
+      }
+    } catch {}
+  }
+}
+
+/** 读所有活槽登记的 home（跨进程）：用于 sweep 跳过正在被其它进程使用的 home。 */ async function liveSlotHomes() {
   const out = new Set()
   try {
     for (const name of await readdir(SLOT_DIR)) {
@@ -352,19 +373,27 @@ export async function startInstance(opts) {
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
   const ownHome = !opts.home
-  const dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
-  // 全局并发闸门：所有实例都经过槽位，避免并行/反复跑把机器打满（CPU 峰值根因）。
-  // 先把 home 记进 owner.json，跨进程 sweep 才知道这个 home 正在被使用。
+  // 先抢槽再建 home：抢槽超时（可能等 600s）时不会留下一个没人管的空 home。
+  // 自建 home 的路径在抢到槽后才生成，因此 owner.json 里的 home 一定是真实在用的目录。
   const releaseSlot = await acquireSlot({
     slots: opts.maxParallel,
     timeoutMs: opts.slotTimeoutMs,
-    home: dshHome,
+    home: opts.home || null,
   })
   let slotReleased = false
   const release = async () => {
     if (slotReleased) return
     slotReleased = true
     await releaseSlot()
+  }
+  let dshHome
+  try {
+    dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
+    // 把真实 home 补登记进槽，供跨进程 sweep 识别"正在使用"。
+    await updateSlotHome(dshHome)
+  } catch (e) {
+    await release()
+    throw e
   }
   const cleanupHome = async () => {
     if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome }))
