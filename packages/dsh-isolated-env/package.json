@@ -9,7 +9,7 @@
     ".": "./src/index.mjs"
   },
   "bin": {
-    "dsh-isolated-env": "./bin/dsh-isolated-env.mjs"
+    "dsh-isolated-env": "bin/dsh-isolated-env.mjs"
   },
   "files": [
     "bin/",
