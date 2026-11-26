@@ -21,7 +21,7 @@ export default [
     ],
   },
   {
-    files: ['packages/**/*.mjs', 'gate/**/*.mjs'],
+    files: ['packages/**/*.mjs', 'gate/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'module',
@@ -48,7 +48,7 @@ export default [
     },
   },
   {
-    files: ['packages/**/*.mjs', 'gate/**/*.mjs', 'packages/*/test/**/*.mjs'],
+    files: ['packages/**/*.mjs', 'gate/**/*.mjs', 'scripts/**/*.mjs', 'packages/*/test/**/*.mjs'],
     rules: {
       complexity: ['warn', 15],
       'max-depth': ['warn', 5],

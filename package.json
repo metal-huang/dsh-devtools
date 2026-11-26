@@ -19,6 +19,9 @@
     "check": "npm run check:fast && npm test",
     "selfcheck": "node gate/selfcheck.mjs",
     "selfcheck:e2e": "node gate/e2e-selfcheck.mjs",
+    "publish:plan": "node scripts/publish-packages.mjs --plan",
+    "publish:dry": "node scripts/publish-packages.mjs --dry-run",
+    "publish:packages": "node scripts/publish-packages.mjs",
     "ratchet:tighten": "node gate/ratchet_tighten.mjs"
   },
   "devDependencies": {

@@ -20,5 +20,9 @@
 - `npm run selfcheck`：用 `dsh-plugin-publish-check` 逐包体检（狗粮）。
 - 跨系统纪律：不要在 WSL 里对 `/mnt/c|d` 的本仓库跑 `npm`/`pnpm` 安装；要在 Linux 测就克隆到 `/tmp` 等本机文件系统或容器；平台包错位时在当前系统 `npm ci`。
 
+## 发布
+- 发布顺序**由脚本固定**，不要手工逐个发：`npm run publish:plan`（看顺序/版本，不联网）→ `npm run publish:dry`（逐包 dry-run）→ 经用户明确批准后 `npm run publish:packages`（按 package.json 依赖拓扑序发布；失败即停，已发布的跳过；末尾 `changeset tag`）。
+- 前置：`npx changeset version` 已消费 changeset；工作区干净；`npm login`(metal-huang) 或 `NPM_TOKEN`；registry 默认 `registry.npmjs.org`。
+
 ## 提交信息
 Conventional Commits：`type(scope): desc`（feat/fix/docs/chore/refactor/test/ci/build/style/revert/perf）。一次提交表达一件事；body 写"为什么"。

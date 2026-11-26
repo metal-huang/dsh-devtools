@@ -159,7 +159,7 @@ function walk(relativeDir) {
   return out
 }
 
-const candidates = [...walk('packages'), ...walk('gate')]
+const candidates = [...walk('packages'), ...walk('gate'), ...walk('scripts')]
 
 const dirty = []
 for (const file of candidates) {

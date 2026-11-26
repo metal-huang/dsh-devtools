@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// 固定发布脚本：按 package.json 内部依赖做拓扑排序，依赖先发；带护栏与 dry-run/plan。
+// 用法：
+//   node scripts/publish-packages.mjs --plan       仅打印发布顺序与版本（不联网发布、不需登录）
+//   node scripts/publish-packages.mjs --dry-run    逐包 npm publish --dry-run（不真发）
+//   node scripts/publish-packages.mjs              真发布（需 npm login 或 NPM_TOKEN，且工作区干净、changeset 已消费）
+// 选项：--registry=<url> --tag=<tag> --force --allow-dirty --no-tag
+import { readdirSync, readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const ROOT = join(import.meta.dirname, '..')
+const PKG_ROOT = join(ROOT, 'packages')
+const argv = process.argv.slice(2)
+const has = (f) => argv.includes(f)
+const val = (n, d) => {
+  const p = argv.find((a) => a.startsWith('--' + n + '='))
+  return p ? p.slice(n.length + 3) : d
+}
+const PLAN = has('--plan')
+const DRY = has('--dry-run')
+const FORCE = has('--force')
+const ALLOW_DIRTY = has('--allow-dirty')
+const NO_TAG = has('--no-tag')
+const REG = val('registry', process.env.DSH_PUBLISH_REGISTRY || 'https://registry.npmjs.org/')
+const TAG = val('tag', 'latest')
+
+function readPkgs() {
+  const out = {}
+  for (const d of readdirSync(PKG_ROOT, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue
+    const dir = join(PKG_ROOT, d.name)
+    const p = join(dir, 'package.json')
+    if (!existsSync(p)) continue
+    const j = JSON.parse(readFileSync(p, 'utf8'))
+    const deps = Object.keys(j.dependencies || {}).filter((n) => n.startsWith('dsh-'))
+    out[j.name] = { name: j.name, version: j.version, deps, dir }
+  }
+  return out
+}
+
+/** 拓扑排序：依赖先发；有环直接报错（发布顺序不确定就不发）。 */
+export function topoOrder(pkgs) {
+  const names = Object.keys(pkgs)
+  const done = new Set()
+  const order = []
+  while (order.length < names.length) {
+    let progressed = false
+    for (const n of names) {
+      if (done.has(n)) continue
+      if (pkgs[n].deps.every((d) => !pkgs[d] || done.has(d))) {
+        order.push(n)
+        done.add(n)
+        progressed = true
+      }
+    }
+    if (!progressed)
+      throw new Error(
+        '内部依赖有环，无法确定发布顺序: ' + names.filter((n) => !done.has(n)).join(', '),
+      )
+  }
+  return order
+}
+
+function npm(args, opts = {}) {
+  return spawnSync('npm', args, { cwd: ROOT, encoding: 'utf8', shell: true, ...opts })
+}
+
+// ---- 护栏 ----
+if (!ALLOW_DIRTY) {
+  const st = spawnSync('git', ['status', '--porcelain'], { cwd: ROOT, encoding: 'utf8' })
+  if ((st.stdout || '').trim()) {
+    console.error('✗ 工作区不干净，先提交再发布（或 --allow-dirty 跳过）：\n' + st.stdout.trim())
+    process.exit(1)
+  }
+}
+const pending = readdirSync(join(ROOT, '.changeset')).filter(
+  (f) => f.endsWith('.md') && f !== 'README.md',
+)
+if (pending.length && !PLAN && !DRY) {
+  console.error(
+    '✗ 还有未消费 changeset：' + pending.join(', ') + '\n  先 `npx changeset version` 再发布',
+  )
+  process.exit(1)
+}
+
+const pkgs = readPkgs()
+let order
+try {
+  order = topoOrder(pkgs)
+} catch (e) {
+  console.error('✗ ' + e.message)
+  process.exit(1)
+}
+
+console.log(
+  `发布顺序（依赖先发，共 ${order.length} 个）；registry=${REG} tag=${TAG}${PLAN ? ' [plan]' : DRY ? ' [dry-run]' : ''}`,
+)
+order.forEach((n, i) => console.log(`  ${String(i + 1).padStart(2)}. ${n}@${pkgs[n].version}`))
+
+if (PLAN) {
+  console.log('\n[plan] 未联网、未发布。')
+  process.exit(0)
+}
+
+// ---- 认证 ----
+if (!DRY) {
+  const who = npm(['whoami', '--registry', REG])
+  if (who.status !== 0) {
+    if (process.env.NPM_TOKEN) console.log('npm 未交互登录，但检测到 NPM_TOKEN，继续。')
+    else {
+      console.error(
+        '✗ 未登录 npm 且未设置 NPM_TOKEN。先 `npm login` 或设置 NPM_TOKEN（registry=' + REG + '）',
+      )
+      process.exit(1)
+    }
+  }
+}
+
+// ---- 逐包按序发布 ----
+let failed = 0
+for (const n of order) {
+  const p = pkgs[n]
+  if (!FORCE) {
+    const seen = npm(['view', `${n}@${p.version}`, 'version', '--registry', REG, '--silent'])
+    if (seen.status === 0 && (seen.stdout || '').trim()) {
+      console.log(`  ↷ ${n}@${p.version} 已存在，跳过`)
+      continue
+    }
+  }
+  const args = ['publish', '--registry', REG, '--access', 'public', '--tag', TAG]
+  if (DRY) args.push('--dry-run')
+  console.log(`\n▶ ${n}@${p.version}`)
+  const r = spawnSync('npm', args, { cwd: p.dir, stdio: 'inherit', shell: true })
+  if (r.status !== 0) {
+    console.error(`✗ ${n}@${p.version} 发布失败，已停止（后续依赖它的包不再发布）`)
+    failed = 1
+    break
+  }
+}
+if (failed) process.exit(1)
+if (!DRY && !NO_TAG) {
+  console.log('\n▶ 打 git tag（changeset tag）')
+  const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
+  if (t.status !== 0) console.error('⚠ changeset tag 失败（发布已完成，tag 可手动补）')
+}
+console.log(DRY ? '\n[dry-run] 全部通过（未真发）。' : '\n✓ 发布流程完成。')

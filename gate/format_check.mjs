@@ -17,7 +17,7 @@ const BASELINE_FILE = join(ROOT, 'gate', 'format_baseline.json')
 const baseline = readBaseline(BASELINE_FILE)
 const frozen = new Set(baseline?.files ?? [])
 
-const SCAN_ROOTS = ['packages', 'gate']
+const SCAN_ROOTS = ['packages', 'gate', 'scripts']
 const SCAN_FILES = []
 
 /**
