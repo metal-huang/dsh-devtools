@@ -19,4 +19,5 @@ await mock.close()
 - 端点：`GET /v1/models`、`POST /v1/chat/completions`（SSE 流式 & JSON 非流式）。
 - 序列行为：`success`（逐块流式回复）、`stall`（挂住，制造"在飞 step"）、`tool_call`（发工具调用）。
 - 环境变量兜底：`MOCK_PORT` / `MOCK_SEQUENCE` / `MOCK_SUCCESS_TEXT` / `MOCK_CHUNK_SIZE` / `MOCK_CHUNK_DELAY_MS` / `MOCK_TOOL_NAME` / `MOCK_TOOL_ARGS` / `MOCK_STALL_MS`。
-- 也可直接跑：`node packages/dsh-llm-mock/src/index.mjs`（打印 `{"t":"ready","url":...}`）。
+- 也可用已安装包的 CLI 直接跑（**发布后的消费者用这个**）：`npx dsh-llm-mock`（打印 `{"t":"ready","url":...}`）。
+  - 在本 monorepo 内开发时可直接跑源码：`node packages/dsh-llm-mock/src/index.mjs`（仅仓库内路径，装了包之后不适用）。

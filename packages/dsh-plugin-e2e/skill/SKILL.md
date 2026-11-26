@@ -60,5 +60,8 @@ export default async function ({ page, h, expect, expectClose, emit, instance })
 - 隔离 profile 无模型 → 输入框 inert；引擎注入 mock provider 解锁（业务请求由 `mockPost` 拦）。
 - 扩展/browse 只能 observe、不能 mock 请求 → 用 Playwright（msedge 或 chromium）。
 - 首次全新 home 可能较慢：用 `home`/`DSH_E2E_HOME` 复用预热 home。
+- **临时目录与清理（会删文件）**：不设 `home` 时跑完自动删除自建临时 home；设了 `home`/`DSH_E2E_HOME` 的**永不删除**（跨进程登记为用户资产）；`keepHome:true` / `keepOnFailure` 保留的 home 同样登记为永不删。`run` 结束默认会自动清理**比本次更早**的残留，只清本库前缀（`dsh-isolated-env-`/`dsh-e2e-stdio-`）。关闭：`--no-sweep` 或 `DSH_E2E_NO_SWEEP=1`。手动清理：`npx dsh-isolated-env clean --dry-run` / `clean` / `slots` / `reset-slots`。
+- **并发上限**：`run` 默认经过全局 N 槽信号量（`%TEMP%/dsh-e2e-slots/`，跨进程/worktree 有效），容量按 CPU 折算 2–8；`--max-parallel N` 或 `DSH_E2E_MAX_PARALLEL` 覆盖，`0` = 不限制。
+- **Node >= 22.15.0**（stdio 解码用到 `node:zlib` 的 zstd API）。
 - 上下文型 UI（只在子会话渲染）：用其客户端注入的 `style[data-plugin]` 做"已装载"smoke（`h.smoke`）。
 - Linux 需 chromium 系统库 + `fonts-noto-cjk`；只作 devDependency，不进插件发布产物。

@@ -335,8 +335,11 @@ async function installSkill(args, cwd) {
 
 /** 在目标仓库生成 e2e.config.mjs + e2e/e2e.spec.mjs 骨架（已存在则不覆盖）。 */
 async function initScaffold(args, cwd) {
-  const cfgPath = resolve(cwd, 'e2e.config.mjs')
-  const specDir = resolve(cwd, 'e2e')
+  // --dir 是文档宣称的目标目录（USAGE 里写了），必须真的生效；此前完全忽略、总是写到 cwd。
+  const base = resolve(cwd, args.dir || args._[1] || '.')
+  await mkdir(base, { recursive: true })
+  const cfgPath = resolve(base, 'e2e.config.mjs')
+  const specDir = resolve(base, 'e2e')
   const specPath = resolve(specDir, 'e2e.spec.mjs')
   await mkdir(specDir, { recursive: true })
   const cfg = `// dsh-plugin-e2e 配置：plugin 指向本插件构建产物目录，spec 指向本 spec。

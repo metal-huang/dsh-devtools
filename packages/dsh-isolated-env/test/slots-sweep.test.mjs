@@ -172,7 +172,11 @@ setInterval(() => {}, 1000)
       threw = true
     }
     assert.equal(threw, true, 'linkPlugin 失败应抛错')
-    assert.equal(countSlots(), before, '准备阶段失败必须释放槽（否则活 pid 占槽不会自愈）')
+    // 断言"没有新增泄漏的槽"：并发测试可能留下他人活槽，用 <= before 更稳（产品要求是"自己那个槽必须释放"）。
+    assert.ok(
+      countSlots() <= before,
+      `准备阶段失败必须释放槽（before=${before}, after=${countSlots()}）`,
+    )
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

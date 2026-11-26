@@ -98,6 +98,11 @@ async function cleanupAfterChild(child, dshHome, ownHome, keepHome) {
     child.stderr?.destroy()
     child.unref?.()
   } catch {}
+  if (keepHome) {
+    // 保留 = 用户要留：登记为用户资产，避免下一次 sweep（任何进程）把它当残留删掉。
+    await registerUserHome(dshHome)
+    return
+  }
   if (shouldRemoveHome({ ownHome, keepHome })) {
     // Windows 进程退出/句柄释放有延迟，稍等再删，避免 rm 与被占用竞态。
     await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 500 : 0))
@@ -460,6 +465,9 @@ export async function startInstance(opts) {
     throw e
   }
   const cleanupHome = async () => {
+    // keepHome 保留的自建 home 也是"用户要留的东西"：登记为用户资产，
+    // 否则下一次 sweep（本进程或别的进程）会把它当残留删掉。
+    if (opts.keepHome) await registerUserHome(dshHome)
     if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome }))
       await rm(dshHome, { recursive: true, force: true }).catch(() => {})
   }
@@ -482,8 +490,15 @@ export async function startInstance(opts) {
         ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'],
         { env, cwd: dshHome },
       )
-      if (made.code !== 0)
-        throw new Error(`创建 profile 失败(code=${made.code}):\n${made.out.slice(-2000)}`)
+      if (made.code !== 0) {
+        // 最常见的失败原因是根本没装 DSH / DSH_CLI 指错。给出可行动提示，而不是只丢 dsh 的原始报错。
+        const raw = String(made.out || '').trim()
+        const hint =
+          `\n可能原因：① 未安装 DSH 运行时；② DSH_CLI 未设置或指向了不存在的路径。\n` +
+          `当前使用的 dsh CLI: ${dshCli}\n` +
+          `请安装 DSH 后设置环境变量 DSH_CLI 指向它（Windows 桌面版通常在 ...\\resources\\runtime\\cli\\bin\\dsh.cmd）。`
+        throw new Error(`创建 profile 失败(code=${made.code}):\n${raw.slice(-2000)}${hint}`)
+      }
     }
 
     // 2) 接线目标插件（读取其 package.json 名称）。

@@ -1,5 +1,22 @@
 # dsh-plugin-bench
 
+## 0.1.5
+
+### Patch Changes
+
+- **消费者视角 CR 的四类修复 + 新增消费者冒烟门禁**：
+
+  - **P1 `e2e init --dir` 不生效**：`initScaffold` 此前完全忽略 `--dir`、固定写 cwd（USAGE 却宣称支持）。现按 `--dir`/位置参数解析目标目录，并加回归测试。
+  - **P1 `keepHome` 保留的 home 会被下一次 sweep 删掉**：保留 = 用户要留，现在 `cleanupAfterChild` 在 `keepHome` 时也 `registerUserHome()` 登记为用户资产（跨进程有效），加回归测试。
+  - **P1 TS 类型契约与实现相反**：`types/index.d.ts` 把 `h.click/waitFor/smoke` 声明成 `page` 首参，实际注入是 `click(sel)`/`waitFor(sel)`/`smoke(attr)`。已按实现改正。
+  - **P1 无 DSH 时首次报错不可行动**：`创建 profile 失败` 现在附带"可能未安装 DSH / `DSH_CLI` 指错"的下一步提示与当前 CLI 路径。
+  - **P1 危险开关不可发现**：`skill/SKILL.md` 补「临时目录与清理」「并发上限」「Node >= 22.15」三节；`--help` 补 `--no-sweep`/`--keep-on-failure`；`dsh-isolated-env --help` 补 `reset-slots` 与「用户资产永不删」。
+  - **P2 `dsh-llm-mock` README 的 monorepo 路径**：改为 `npx dsh-llm-mock`（消费者可用），源码路径标注仅仓库内。
+
+  **新增 `gate/consumer_smoke.mjs`（已接入 `npm run check`）**：13 包逐个 `npm pack` → 装进独立临时项目 → 验证 ESM `import`、CJS `require.resolve`、每个 `bin --help` 退出 0、以及 **bench 真实 `run`**（非 `--dry-run`）。这正是此前"包内全绿但消费者完全用不了"的盲区。
+- Updated dependencies
+  - dsh-plugin-e2e@0.2.8
+
 ## 0.1.4
 
 ### Patch Changes

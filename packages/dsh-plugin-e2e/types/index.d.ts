@@ -65,13 +65,21 @@ export interface BrowserHelpers {
   mockPost(page: unknown, pattern: string, body: unknown, status?: number): Promise<void>
   typeDraft(page: unknown, text: string): Promise<void>
   clickAttr(page: unknown, attr: string): Promise<void>
-  click(page: unknown, selector: string, opts?: { settleMs?: number }): Promise<void>
-  waitFor(page: unknown, selector: string, timeout?: number): Promise<void>
-  smoke(page: unknown, attr: string): Promise<boolean>
+  click(selector: string, opts?: { settleMs?: number }): Promise<void>
+  waitFor(selector: string, timeout?: number): Promise<void>
+  smoke(attr: string): Promise<boolean>
   rects(page: unknown, prevSel: string, cardSel: string): Promise<RectInfo>
   shot(name: string): Promise<string | undefined>
   golden(name: string, opts?: { sel?: string }): Promise<GoldenResult>
-  aria(name: string, opts?: { sel?: string; maxDiffLines?: number }): Promise<{ status: 'created' | 'updated' | 'match' | 'diff'; file: string; diffLines?: number; diffFile?: string }>
+  aria(
+    name: string,
+    opts?: { sel?: string; maxDiffLines?: number },
+  ): Promise<{
+    status: 'created' | 'updated' | 'match' | 'diff'
+    file: string
+    diffLines?: number
+    diffFile?: string
+  }>
   dismissOnboarding(): Promise<void>
 }
 
@@ -85,14 +93,26 @@ export interface HttpHelpers {
 }
 
 export interface StdioHelpers {
-  prompt(text: string, opts?: { sessionId?: string; timeoutMs?: number }): Promise<{
+  prompt(
+    text: string,
+    opts?: { sessionId?: string; timeoutMs?: number },
+  ): Promise<{
     sessionId: string
     turnEnd: boolean
     events: any[]
     mockRequests: number
     messageId?: string
   }>
-  readLog(sessionId: string): Promise<{ dir: string; files: string[]; hasTurnEnd: boolean; hasAssistant: boolean; hasUser: boolean; text: string }>
+  readLog(
+    sessionId: string,
+  ): Promise<{
+    dir: string
+    files: string[]
+    hasTurnEnd: boolean
+    hasAssistant: boolean
+    hasUser: boolean
+    text: string
+  }>
 }
 
 export interface BrowserSpecContext {
