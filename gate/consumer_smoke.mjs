@@ -61,9 +61,14 @@ try {
       continue
     }
     packs.push({ name: pkg.name, dirName, tgz: join(tmp, tgz), pkg })
-    // bin 必须在 tarball 里
+    // bin 必须在 tarball 里。
+    // 注意：Windows 的 tar 会把 "D:\..." 里的盘符当成远程主机（"Cannot connect to D: resolve failed"），
+    // 必须加 --force-local 强制按本地文件处理，否则列不出内容、匹配全失败（假阴性）。
     if (pkg.bin) {
-      const list = spawnSync('tar', ['-tzf', join(tmp, tgz)], { encoding: 'utf8', shell: true })
+      const list = spawnSync('tar', ['--force-local', '-tzf', join(tmp, tgz)], {
+        encoding: 'utf8',
+        shell: true,
+      })
       const files = (list.stdout || '').replace(/\\/g, '/')
       for (const [k, v] of Object.entries(pkg.bin)) {
         const want = String(v).replace(/^\.\//, '')

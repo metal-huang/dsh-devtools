@@ -70,10 +70,21 @@ function npm(args, opts = {}) {
 
 // ---- 护栏 ----
 if (!ALLOW_DIRTY) {
+  // CI 上 npm ci 会给 bin 文件加可执行位（100644->100755），git 视为 modified 但内容没变。
+  // 这种 mode-only 变化不该阻断发布；真正的内容修改仍要拦。
+  // 做法：先看 porcelain 是否非空，再用 `git diff`（默认忽略 mode-only 除非 core.fileMode）判断内容差异。
   const st = spawnSync('git', ['status', '--porcelain'], { cwd: ROOT, encoding: 'utf8' })
   if ((st.stdout || '').trim()) {
-    console.error('✗ 工作区不干净，先提交再发布（或 --allow-dirty 跳过）：\n' + st.stdout.trim())
-    process.exit(1)
+    // 用 -c core.fileMode=false 再看一次：若忽略执行位后干净，则只是 npm 加的 +x，放行。
+    const contentDiff = spawnSync('git', ['-c', 'core.fileMode=false', 'status', '--porcelain'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    })
+    if ((contentDiff.stdout || '').trim()) {
+      console.error('✗ 工作区不干净，先提交再发布（或 --allow-dirty 跳过）：\n' + st.stdout.trim())
+      process.exit(1)
+    }
+    console.log('  · 工作区仅有执行位变化（npm 给 bin 加 +x），忽略并继续。')
   }
 }
 const pending = readdirSync(join(ROOT, '.changeset')).filter(
