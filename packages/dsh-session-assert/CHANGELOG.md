@@ -1,5 +1,11 @@
 # dsh-session-assert
 
+## 0.1.4
+
+### Patch Changes
+
+- 首次通过 Trusted Publishing（OIDC）流水线发布，验证各包的 trusted publisher 配置。无功能变更。
+
 ## 0.1.3
 
 ### Patch Changes
