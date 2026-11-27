@@ -133,10 +133,16 @@ let failed = 0
 for (const n of order) {
   const p = pkgs[n]
   if (!FORCE) {
+    // 已发布版本跳过。注意：Trusted Publishing(OIDC) 下 npm view 可能因未认证失败，
+    // 此时 status!==0 不代表"未发布"，不能据此判断——失败就交给 npm publish 自己报"版本已存在"。
     const seen = npm(['view', `${n}@${p.version}`, 'version', '--registry', REG, '--silent'])
-    if (seen.status === 0 && (seen.stdout || '').trim()) {
+    const out = (seen.stdout || '').trim()
+    if (seen.status === 0 && out && out !== 'undefined') {
       console.log(`  ↷ ${n}@${p.version} 已存在，跳过`)
       continue
+    }
+    if (seen.status !== 0 && process.env.CI) {
+      console.log(`  · ${n}@${p.version} 无法确认是否已发布（OIDC/未认证），尝试发布`)
     }
   }
   const args = ['publish', '--registry', REG, '--access', 'public', '--tag', TAG]
