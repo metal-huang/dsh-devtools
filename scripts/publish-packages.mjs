@@ -34,7 +34,9 @@ function readPkgs() {
     if (!existsSync(p)) continue
     const j = JSON.parse(readFileSync(p, 'utf8'))
     const deps = Object.keys(j.dependencies || {}).filter((n) => n.startsWith('dsh-'))
-    out[j.name] = { name: j.name, version: j.version, deps, dir }
+    // private 包不该被 npm publish（npm 会拒绝并触发 fail-fast 中断整批）。
+    // 标出来，后面排序时剔除；changesets privatePackages.version 仍会 bump 它，但不能发。
+    out[j.name] = { name: j.name, version: j.version, deps, dir, private: j.private === true }
   }
   return out
 }
@@ -85,6 +87,13 @@ if (pending.length && !PLAN && !DRY) {
 }
 
 const pkgs = readPkgs()
+// 剔除 private 包：它们会被 changesets 版本化但不能 npm publish。
+for (const n of Object.keys(pkgs)) {
+  if (pkgs[n].private) {
+    console.log(`  ⏭ ${n} 是 private，跳过发布`)
+    delete pkgs[n]
+  }
+}
 let order
 try {
   order = topoOrder(pkgs)
@@ -148,6 +157,14 @@ for (const n of order) {
   const args = ['publish', '--registry', REG, '--access', 'public', '--tag', TAG]
   if (DRY) args.push('--dry-run')
   console.log(`\n▶ ${n}@${p.version}`)
+  // prerelease 版本（含 -rc/-beta 等）不该顶到 latest，否则用户 npm install 会拿到预发布版。
+  if (/-/.test(p.version) && TAG === 'latest') {
+    console.error(
+      `✗ ${n}@${p.version} 是 prerelease，拒绝用 latest 标签发布；请用 --tag=next 或 --tag=rc`,
+    )
+    failed = 1
+    break
+  }
   const r = spawnSync('npm', args, { cwd: p.dir, stdio: 'inherit', shell: true })
   if (r.status !== 0) {
     console.error(`✗ ${n}@${p.version} 发布失败，已停止（后续依赖它的包不再发布）`)
@@ -157,8 +174,31 @@ for (const n of order) {
 }
 if (failed) process.exit(1)
 if (!DRY && !NO_TAG) {
-  console.log('\n▶ 打 git tag（changeset tag）')
-  const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
-  if (t.status !== 0) console.error('⚠ changeset tag 失败（发布已完成，tag 可手动补）')
+  if (process.env.CI) {
+    // CI 里 changeset tag 打在 runner 本地，job 结束即丢失、GitHub 上没有任何 tag，
+    // 日志却显示"完成"造成误解。这里直接推送 tag 到远端（release.yml 已有 contents: write）。
+    console.log('\n▶ 打 git tag 并推送（CI）')
+    spawnSync('git', ['config', 'user.name', 'github-actions[bot]'], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    })
+    spawnSync('git', ['config', 'user.email', 'github-actions[bot]@users.noreply.github.com'], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    })
+    const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
+    if (t.status === 0) {
+      const push = spawnSync('git', ['push', 'origin', '--tags'], {
+        cwd: ROOT,
+        stdio: 'inherit',
+        shell: true,
+      })
+      if (push.status !== 0) console.error('⚠ tag 推送失败（发布已完成，可手动 git push --tags）')
+    } else console.error('⚠ changeset tag 失败（发布已完成，tag 可手动补）')
+  } else {
+    console.log('\n▶ 打 git tag（changeset tag）')
+    const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
+    if (t.status !== 0) console.error('⚠ changeset tag 失败（发布已完成，tag 可手动补）')
+  }
 }
 console.log(DRY ? '\n[dry-run] 全部通过（未真发）。' : '\n✓ 发布流程完成。')

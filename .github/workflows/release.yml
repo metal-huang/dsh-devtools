@@ -11,25 +11,24 @@ on:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
-permissions:
-  # OIDC 必须：npm 用它换取短期发布凭证，无需 NPM_TOKEN
-  id-token: write
-  contents: write
-  pull-requests: write
-
 jobs:
   release:
     runs-on: ubuntu-24.04
+    permissions:
+      # OIDC 必须：npm 用它换取短期发布凭证，无需 NPM_TOKEN
+      id-token: write
+      contents: write # changeset tag 后要 push tags
+      pull-requests: write # 让 action 能开 Version Packages PR
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          # 发布构建禁用缓存（npm 建议）
+          # 发布构建禁用缓存（v5+ 才支持此输入；v4 会 warning 后忽略）
           package-manager-cache: false
 
       - run: npm ci
