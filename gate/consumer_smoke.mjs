@@ -114,7 +114,7 @@ try {
   if (install.status !== 0) {
     fail(`消费者安装 ${packs.length} 个 tarball 失败`, install.stderr || install.stdout)
   } else {
-    ok('消费者安装 13 个 tarball 成功')
+    ok(`消费者安装 ${packs.length} 个 tarball 成功`)
 
     // 2a) ESM import 全部包
     for (const p of packs) {

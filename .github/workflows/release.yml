@@ -2,7 +2,7 @@ name: release
 
 # 流水线发布（changesets + npm Trusted Publishing / OIDC，无需任何 token）：
 #   1) 平时推 master：本 workflow 开/更新 "Version Packages" PR（只改版本与 CHANGELOG）。
-#   2) 合并那个 PR：自动 npm publish 13 包（依赖拓扑序）。
+#   2) 合并那个 PR：按依赖拓扑序自动 npm publish 各包。
 # 认证靠 OIDC：需要在每个包的 npm 设置里配 Trusted Publisher
 #   （org=metal-huang, repo=dsh-devtools, workflow=release.yml, 勾 Allow npm publish）
 on:
