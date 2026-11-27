@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { binEntries } from 'dsh-plugin-publish-check'
 import { ROOT } from './lib.mjs'
 
 const PKG_ROOT = join(ROOT, 'packages')
@@ -33,6 +34,22 @@ function ok(msg) {
   console.log('✓ ' + msg)
 }
 
+/** spawnSync 超时只杀外层 shell；显式杀进程树，避免常驻 node 孙进程锁住临时目录。 */
+function killTimedOutProcessTree(result) {
+  if (!result?.pid) return
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(result.pid), '/T', '/F'], {
+      stdio: 'ignore',
+      shell: true,
+    })
+  } else {
+    // 下面 spawnSync 使用 detached，pid 同时是进程组 id。
+    try {
+      process.kill(-result.pid, 'SIGKILL')
+    } catch {}
+  }
+}
+
 const names = readPkgNames()
 function readPkgNames() {
   return readdirSync(PKG_ROOT, { withFileTypes: true })
@@ -46,7 +63,7 @@ try {
   for (const dirName of names) {
     const pkg = readPkg(dirName)
     const dir = join(PKG_ROOT, dirName)
-    const r = spawnSync('npm', ['pack', '--pack-destination', tmp, '--silent'], {
+    const r = spawnSync('npm', ['pack', '--json', '--pack-destination', tmp], {
       cwd: dir,
       encoding: 'utf8',
       shell: true,
@@ -55,25 +72,25 @@ try {
       fail(`${pkg.name}: npm pack 失败`, r.stderr || r.stdout)
       continue
     }
-    const tgz = (r.stdout || '').trim().split('\n').pop()
+    // 直接采用 npm 自己的文件清单，不再调用系统 tar。
+    // 系统 tar 在 Windows 会把 D:\ 盘符当远程主机，在 CI/本地产生不同结果，属于门禁自身的假阴性来源。
+    let report
+    try {
+      report = JSON.parse(r.stdout)[0]
+    } catch (e) {
+      fail(`${pkg.name}: 无法解析 npm pack --json`, e.message)
+      continue
+    }
+    const tgz = report?.filename
     if (!tgz || !existsSync(join(tmp, tgz))) {
       fail(`${pkg.name}: 找不到 tarball`)
       continue
     }
     packs.push({ name: pkg.name, dirName, tgz: join(tmp, tgz), pkg })
-    // bin 必须在 tarball 里。
-    // 注意：Windows 的 tar 会把 "D:\..." 里的盘符当成远程主机（"Cannot connect to D: resolve failed"），
-    // 必须加 --force-local 强制按本地文件处理，否则列不出内容、匹配全失败（假阴性）。
-    if (pkg.bin) {
-      const list = spawnSync('tar', ['--force-local', '-tzf', join(tmp, tgz)], {
-        encoding: 'utf8',
-        shell: true,
-      })
-      const files = (list.stdout || '').replace(/\\/g, '/')
-      for (const [k, v] of Object.entries(pkg.bin)) {
-        const want = String(v).replace(/^\.\//, '')
-        if (!files.includes('package/' + want)) fail(`${pkg.name}: bin "${k}" 未打进 tarball`, want)
-      }
+    const packedPaths = new Set((report.files || []).map((f) => f.path))
+    for (const [k, v] of Object.entries(pkg.bin || {})) {
+      const want = String(v).replace(/^\.\//, '')
+      if (!packedPaths.has(want)) fail(`${pkg.name}: bin "${k}" 未打进 tarball`, want)
     }
   }
   ok(`npm pack: ${packs.length}/${names.length} 个包成功`)
@@ -95,7 +112,7 @@ try {
     },
   )
   if (install.status !== 0) {
-    fail('消费者安装 13 个 tarball 失败', install.stderr || install.stdout)
+    fail(`消费者安装 ${packs.length} 个 tarball 失败`, install.stderr || install.stdout)
   } else {
     ok('消费者安装 13 个 tarball 成功')
 
@@ -130,23 +147,34 @@ try {
     }
     ok('CJS require.resolve: 全部通过')
 
-    // 2c) 每个 bin --help 退出 0
+    // 2c) 每个 bin（含多 bin 与字符串 bin）--help 都必须退出 0
     for (const p of packs) {
-      if (!p.pkg.bin) continue
-      const binName = Object.keys(p.pkg.bin)[0]
-      const binPath = join(
-        proj,
-        'node_modules',
-        '.bin',
-        binName + (process.platform === 'win32' ? '.cmd' : ''),
-      )
-      if (!existsSync(binPath)) {
-        fail(`${p.name}: 安装后找不到 bin ${binName}`)
-        continue
+      for (const [binName] of binEntries(p.pkg)) {
+        const binPath = join(
+          proj,
+          'node_modules',
+          '.bin',
+          binName + (process.platform === 'win32' ? '.cmd' : ''),
+        )
+        if (!existsSync(binPath)) {
+          fail(`${p.name}: 安装后找不到 bin ${binName}`)
+          continue
+        }
+        // --help 必须快速退出；若命令实际启动 server，超时就视为契约失败，而不是让门禁无限挂住。
+        const r = spawnSync(binPath, ['--help'], {
+          cwd: proj,
+          encoding: 'utf8',
+          shell: true,
+          detached: process.platform !== 'win32',
+          timeout: 15000,
+        })
+        if (r.error?.code === 'ETIMEDOUT') {
+          killTimedOutProcessTree(r)
+          fail(`${p.name}: ${binName} --help 超时（命令可能启动了常驻进程）`)
+        } else if (r.status !== 0) {
+          fail(`${p.name}: ${binName} --help 退出 ${r.status}`, r.stderr || r.stdout || r.error)
+        }
       }
-      const r = spawnSync(binPath, ['--help'], { cwd: proj, encoding: 'utf8', shell: true })
-      if (r.status !== 0)
-        fail(`${p.name}: ${binName} --help 退出 ${r.status}`, r.stderr || r.stdout)
     }
     ok('bin --help: 全部退出 0')
 
@@ -180,7 +208,12 @@ try {
     }
   }
 } finally {
-  rmSync(tmp, { recursive: true, force: true })
+  // 即使清理失败也要保留原始失败摘要；EPERM 不能覆盖真正的断言结果。
+  try {
+    rmSync(tmp, { recursive: true, force: true })
+  } catch (e) {
+    console.error('⚠ 消费者冒烟临时目录清理失败（不影响上方判定）：' + e.message)
+  }
 }
 
 console.log(failed ? `\nconsumer-smoke FAIL: ${failed} 项` : '\nconsumer-smoke ok')

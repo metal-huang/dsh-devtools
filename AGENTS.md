@@ -4,7 +4,7 @@
 
 ## 结构
 - `packages/*`：13 个包（isolated-env / llm-mock / e2e / compat / diagnose / publish-check / gate-kit / scaffold-kit / testkit / bench / repro / ui-actions / session-assert）。
-- 核心簇（changesets `fixed` 组，同步版本）：`dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-compat`、`dsh-plugin-e2e`、`dsh-plugin-diagnose`；其余各自独立 semver。
+- 核心簇（changesets `fixed` 组，同步版本）：`dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-compat`、`dsh-plugin-e2e`、`dsh-plugin-diagnose`、`dsh-plugin-ui-actions`；其余各自独立 semver。
 - `gate/`：本仓库自己的门禁脚本与基线。`docs/`：规范与说明（`docs/prd`、`docs/spec` 本地保留、不入库）。
 
 ## 不能破的
@@ -15,7 +15,8 @@
 
 ## 门禁（自举：用我们自己的工具管自己）
 - `npm run preflight`：跨 OS 原生包自检（防 node_modules 被另一系统污染）。
-- `npm run lint` / `dup:check` / `format:check` / `test`；`npm run check` 一把跑完。
+- `npm run package:check`：发布契约静态门禁（bin shebang、禁止 `./` bin 路径、exports 双解析、repository/OIDC 元数据、双 README 入包）。
+- `npm run lint` / `dup:check` / `format:check` / `test` / `smoke:consumer`；`npm run check` 一把跑完。
 - 基线与判定：`gate/lint_baseline.json`、`gate/dup_baseline.json`、`gate/format_baseline.json`；收紧仅向下（`npm run ratchet:tighten`）。
 - `npm run selfcheck`：用 `dsh-plugin-publish-check` 逐包体检（狗粮）。
 - 跨系统纪律：不要在 WSL 里对 `/mnt/c|d` 的本仓库跑 `npm`/`pnpm` 安装；要在 Linux 测就克隆到 `/tmp` 等本机文件系统或容器；平台包错位时在当前系统 `npm ci`。

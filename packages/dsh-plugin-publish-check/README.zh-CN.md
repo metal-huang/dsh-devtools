@@ -115,6 +115,15 @@ const r = checkPublish('packages/my-plugin', { pack: true })
 
 字面路径：存在即通过，不存在记**错误**。通配路径：在目录下展开，有匹配则通过并报匹配数，**一个都匹配不到记错误**（`检查 glob 路径 / 先 build`）。
 
+### `bin` 的跨平台执行契约
+
+对每个 `.js` / `.mjs` / `.cjs` 命令目标，额外做两项零网络检查，违反即**错误**：
+
+- 路径**不能以 `./` 开头**——npm 可能把 `./bin/x.mjs` 判为 invalid，并在发布时移除这个命令；
+- 首行必须恰好是 `#!/usr/bin/env node`——POSIX 下 `npx` 会直接执行 bin 软链，没有 shebang 的 JavaScript 文件会被当成 shell 脚本。
+
+这两项专门补「文件存在、tarball 也正常，但装到 Linux/macOS 后命令仍不能跑」的盲区。
+
 ### `files` 条目
 
 每个非通配条目都必须在磁盘上存在；不存在记**警告**（删掉该条或补上目录）。通配条目在这一步跳过。

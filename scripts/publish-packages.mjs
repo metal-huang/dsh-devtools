@@ -24,6 +24,10 @@ const ALLOW_DIRTY = has('--allow-dirty')
 const NO_TAG = has('--no-tag')
 const REG = val('registry', process.env.DSH_PUBLISH_REGISTRY || 'https://registry.npmjs.org/')
 const TAG = val('tag', 'latest')
+const rootRepository =
+  JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).repository?.url || ''
+const OIDC_REPO =
+  rootRepository.match(/github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1] || rootRepository
 
 function readPkgs() {
   const out = {}
@@ -179,6 +183,14 @@ for (const n of order) {
   const r = spawnSync('npm', args, { cwd: p.dir, stdio: 'inherit', shell: true })
   if (r.status !== 0) {
     console.error(`✗ ${n}@${p.version} 发布失败，已停止（后续依赖它的包不再发布）`)
+    if (process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
+      // OIDC 下 E404/ENEEDAUTH 多半不是网络问题，而是该包的 trusted publisher 没配或字段不匹配。
+      console.error(
+        `  若上面是 E404/ENEEDAUTH：打开 https://www.npmjs.com/package/${n}/access ，\n` +
+          `  确认 Trusted Publisher = ${OIDC_REPO}，workflow=release.yml，且允许 npm publish。\n` +
+          '  不要凭页面侧边栏的 Repository 链接判断已配置；必须看 Trusted Publisher 区块。',
+      )
+    }
     failed = 1
     break
   }

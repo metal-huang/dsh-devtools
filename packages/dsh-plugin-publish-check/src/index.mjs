@@ -11,6 +11,60 @@ const readJson = (p) => {
   }
 }
 const ARTICLE_EXT = /\.(js|mjs|cjs|json|d\.ts|ts)$/
+const JS_BIN_EXT = /\.(js|mjs|cjs)$/
+
+/** 返回 bin 的 [命令名, 相对路径]；兼容字符串与对象两种 package.json 写法。 */
+export function binEntries(pkg) {
+  if (!pkg?.bin) return []
+  if (typeof pkg.bin === 'string')
+    return [
+      [
+        String(pkg.name || 'bin')
+          .split('/')
+          .pop(),
+        pkg.bin,
+      ],
+    ]
+  return Object.entries(pkg.bin)
+}
+
+/**
+ * 检查 bin 的跨平台可执行性。仅“文件存在且进了 tarball”不够：
+ * - POSIX 下 npx 的 .bin 软链直接执行目标，JS 文件没有 node shebang 会被当成 shell 脚本。
+ * - npm 会把 `./bin/x.mjs` 判为 invalid 并在发布时移除，导致包装好后没有命令。
+ */
+export function checkBinContracts(dir, pkg, add) {
+  for (const [name, rel] of binEntries(pkg)) {
+    const label = 'bin:' + name
+    if (typeof rel !== 'string' || !rel.trim()) {
+      add('error', label + ' 路径为空', '', 'bin 必须指向实际 JS 文件')
+      continue
+    }
+    if (rel.startsWith('./')) {
+      add(
+        'error',
+        label + ' 路径不应以 ./ 开头',
+        rel,
+        '改为 ' + rel.slice(2) + '（否则 npm 发布时会移除该 bin）',
+      )
+    }
+    const file = join(dir, rel)
+    if (!existsSync(file) || !JS_BIN_EXT.test(rel)) continue
+    const firstLine = readFileSync(file, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/, 1)[0]
+    if (firstLine !== '#!/usr/bin/env node') {
+      add(
+        'error',
+        label + ' 缺少 node shebang',
+        rel,
+        '首行加 #!/usr/bin/env node（否则 POSIX 的 .bin 无法执行）',
+      )
+    } else {
+      add('ok', label + ' shebang', firstLine)
+    }
+  }
+}
 
 /** glob -> 正则（支持 * 与 **），用于校验通配 exports 是否真的有匹配文件。 */
 function globToRegExp(g) {
@@ -76,14 +130,17 @@ export function checkPublish(dir, { pack = false } = {}) {
     if (pkg.version === '0.0.0') add('warn', 'version', '0.0.0（建议语义版本）', '改 0.1.0 起')
     else add('ok', 'version', pkg.version)
   } else add('error', 'version', '缺失')
-  if (pkg.private === true) add('error', 'private', 'private:true 会阻止发布', '去掉 private 或设 false')
+  if (pkg.private === true)
+    add('error', 'private', 'private:true 会阻止发布', '去掉 private 或设 false')
   else add('ok', 'private', '不是 private')
-  const hasLicense = !!pkg.license || ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
+  const hasLicense =
+    !!pkg.license || ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
   if (hasLicense) add('ok', 'license', pkg.license || 'LICENSE 文件')
   else add('warn', 'license', '无 license 字段/文件', '加 license 字段与 LICENSE')
   if (pkg.repository) {
     const url = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url || ''
-    if (/<[^>]*>|your-org|example\.com/i.test(url)) add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
+    if (/<[^>]*>|your-org|example\.com/i.test(url))
+      add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
     else add('ok', 'repository', url)
   } else add('warn', 'repository', '缺失', '补 repository 与 directory')
   if (pkg.description) add('ok', 'description')
@@ -94,8 +151,7 @@ export function checkPublish(dir, { pack = false } = {}) {
   if (typeof pkg.main === 'string') targets.push(['main', pkg.main])
   if (typeof pkg.types === 'string') targets.push(['types', pkg.types])
   if (pkg.bin) {
-    if (typeof pkg.bin === 'string') targets.push(['bin', pkg.bin])
-    else for (const k of Object.keys(pkg.bin)) targets.push(['bin:' + k, pkg.bin[k]])
+    for (const [name, rel] of binEntries(pkg)) targets.push(['bin:' + name, rel])
   }
   if (pkg.exports) {
     const walk = (v, path) => {
@@ -115,6 +171,7 @@ export function checkPublish(dir, { pack = false } = {}) {
     } else if (existsSync(join(dir, rel))) add('ok', label, rel)
     else add('error', label + ' 目标不存在', rel, '检查路径 / 先 build')
   }
+  checkBinContracts(dir, pkg, add)
 
   // files 项存在性
   if (Array.isArray(pkg.files)) {
@@ -148,7 +205,13 @@ export function checkPublish(dir, { pack = false } = {}) {
   // 运行时依赖：插件包要求无运行时依赖（bundle）；库/工具包有依赖是正常的。
   const deps = Object.keys(pkg.dependencies || {})
   if (bundle) {
-    if (deps.length) add('warn', '运行时 dependencies', deps.length + ' 个: ' + deps.join(','), '确认可安装，或改为 build 时 bundle')
+    if (deps.length)
+      add(
+        'warn',
+        '运行时 dependencies',
+        deps.length + ' 个: ' + deps.join(','),
+        '确认可安装，或改为 build 时 bundle',
+      )
     else add('ok', '运行时 dependencies', '无')
   } else {
     add('ok', '运行时 dependencies', deps.length ? deps.length + ' 个（库/工具包，正常）' : '无')
@@ -167,12 +230,23 @@ export function checkPublish(dir, { pack = false } = {}) {
       add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
       const missing = entriesMissingFromTarball(targets, packed, dir)
       if (missing.length) {
-        for (const [label, want] of missing) add('error', 'tarball 缺少 ' + label, want, '把该文件纳入 files（或修正 exports/bin/main/types）')
+        for (const [label, want] of missing)
+          add(
+            'error',
+            'tarball 缺少 ' + label,
+            want,
+            '把该文件纳入 files（或修正 exports/bin/main/types）',
+          )
       } else {
         add('ok', 'tarball 含入口文件', 'exports/bin/main/types 均被打包')
       }
     } else {
-      add('error', 'npm pack --dry-run', (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(), '先修打包错误')
+      add(
+        'error',
+        'npm pack --dry-run',
+        (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(),
+        '先修打包错误',
+      )
     }
   }
 

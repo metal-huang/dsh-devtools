@@ -4,7 +4,8 @@
 
 ### Patch Changes
 
-- 首次通过 Trusted Publishing（OIDC）流水线发布，验证各包的 trusted publisher 配置。无功能变更。
+- 首次通过 Trusted Publishing（OIDC）流水线发布，验证各包的 trusted publisher 配置。
+- 新增跨平台 bin 静态检查：JS 命令必须有 `#!/usr/bin/env node` shebang，且 bin 路径不得以 `./` 开头；防「tarball 正常但 POSIX 安装后命令不可执行」与 npm 发布时移除 bin。
 
 ## 0.1.2
 

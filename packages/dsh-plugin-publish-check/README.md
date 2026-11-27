@@ -115,6 +115,15 @@ These fields are collected and each target is resolved on disk:
 
 For a literal path: ok if it exists, **error** if not. For a wildcard path: expanded against the directory; ok with a match count, **error** if the glob matches nothing (`检查 glob 路径 / 先 build`).
 
+### Cross-platform `bin` contract
+
+For every `.js` / `.mjs` / `.cjs` command target, two additional **errors** are checked without network access:
+
+- the path must **not** start with `./` — npm can classify `./bin/x.mjs` as invalid and remove the command while publishing;
+- the first line must be exactly `#!/usr/bin/env node` — on POSIX, `npx` executes the bin symlink directly, so a JavaScript file without a shebang is interpreted as a shell script.
+
+This catches failures that a disk-existence check and a successful tarball alone cannot detect.
+
 ### `files` entries
 
 Every non-wildcard entry must exist on disk; a missing one is a **warning** (delete the entry or add the directory). Wildcard entries are skipped here.
