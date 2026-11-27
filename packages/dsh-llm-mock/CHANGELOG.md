@@ -1,5 +1,13 @@
 # dsh-llm-mock
 
+## 0.2.10
+
+### Patch Changes
+
+- 修复 `dsh-llm-mock` 的 bin 在 Linux/macOS 上无法执行的问题：`src/index.mjs` 缺少 shebang（`#!/usr/bin/env node`），`npx` 生成的 `.bin` 软链在 POSIX 下会把 `.mjs` 当 shell 脚本跑（报 `//: Permission denied`）。同时补 `--help`（此前 bin 被调用会直接起服务占端口，导致 bin 冒烟测试失败）。
+
+  Windows 上因 `.bin` 是 `.cmd` 包装而未暴露；此问题在 CI 的 ubuntu runner 上才显现。
+
 ## 0.2.9
 
 No changes in this release.

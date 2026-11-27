@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // 自带、自包含、OpenAI 兼容的脚本化 mock LLM server。
 // 目的：行为层 E2E 用它当模型，**不依赖 DSH 源码里的官方 mock**（官方 mock 不在 npm 闭包）。
 // 支持按序列切换行为：success（正常流式回复）/ stall（挂住，制造"在飞 step"）/ tool_call（发工具调用）。
@@ -13,7 +14,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export async function startMockServer(opts = {}) {
   const host = opts.host ?? '127.0.0.1'
   const port = opts.port ?? Number(process.env.MOCK_PORT ?? 8123)
-  const sequence = opts.sequence ?? (process.env.MOCK_SEQUENCE ?? 'success').split(',').filter(Boolean)
+  const sequence =
+    opts.sequence ?? (process.env.MOCK_SEQUENCE ?? 'success').split(',').filter(Boolean)
   const successText = opts.successText ?? process.env.MOCK_SUCCESS_TEXT ?? '已按指令完成。'
   const chunkSize = Math.max(1, opts.chunkSize ?? Number(process.env.MOCK_CHUNK_SIZE ?? 1))
   const chunkDelayMs = opts.chunkDelayMs ?? Number(process.env.MOCK_CHUNK_DELAY_MS ?? 0)
@@ -39,7 +41,12 @@ export async function startMockServer(opts = {}) {
     }
     if (req.method === 'GET' && /\/models$/.test(url.pathname)) {
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock/echo', object: 'model', owned_by: 'mock' }] }))
+      res.end(
+        JSON.stringify({
+          object: 'list',
+          data: [{ id: 'mock/echo', object: 'model', owned_by: 'mock' }],
+        }),
+      )
       return
     }
     if (req.method === 'POST' && /\/chat\/completions$/.test(url.pathname)) {
@@ -59,7 +66,11 @@ export async function startMockServer(opts = {}) {
       if (!stream) {
         const message =
           behavior === 'tool_call'
-            ? { role: 'assistant', content: null, tool_calls: makeToolCalls(toolName, toolArguments) }
+            ? {
+                role: 'assistant',
+                content: null,
+                tool_calls: makeToolCalls(toolName, toolArguments),
+              }
             : { role: 'assistant', content: text }
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(
@@ -67,14 +78,24 @@ export async function startMockServer(opts = {}) {
             id,
             object: 'chat.completion',
             model,
-            choices: [{ index: 0, message, finish_reason: behavior === 'tool_call' ? 'tool_calls' : 'stop' }],
+            choices: [
+              {
+                index: 0,
+                message,
+                finish_reason: behavior === 'tool_call' ? 'tool_calls' : 'stop',
+              },
+            ],
             usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
           }),
         )
         return
       }
 
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+      res.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      })
       const send = (o) => res.write('data: ' + JSON.stringify(o) + '\n\n')
       const chunk = (delta, finish = null) => ({
         id,
@@ -130,14 +151,39 @@ export async function startMockServer(opts = {}) {
 }
 
 function makeToolCalls(name, args) {
-  return [{ id: 'call_mock_1', type: 'function', function: { name: name ?? 'mock_tool', arguments: args ?? '{}' } }]
+  return [
+    {
+      id: 'call_mock_1',
+      type: 'function',
+      function: { name: name ?? 'mock_tool', arguments: args ?? '{}' },
+    },
+  ]
 }
 function makeToolCallDeltas(name, args) {
-  return [{ index: 0, id: 'call_mock_1', type: 'function', function: { name: name ?? 'mock_tool', arguments: args ?? '{}' } }]
+  return [
+    {
+      index: 0,
+      id: 'call_mock_1',
+      type: 'function',
+      function: { name: name ?? 'mock_tool', arguments: args ?? '{}' },
+    },
+  ]
 }
 
 // 直接执行：读 env 起服务并打印 ready JSON（供脚本/CI 用）。
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // --help/-h：只打印用法退出，不起服务（否则 bin 冒烟测试会占住端口）。
+  if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log(`dsh-llm-mock：自包含、OpenAI 兼容的脚本化 mock LLM server
+用法:
+  dsh-llm-mock            启动服务，打印 {"t":"ready","url":...,"port":...}
+  dsh-llm-mock --help     显示本帮助
+环境变量:
+  MOCK_PORT   监听端口（默认 8123，0 = 随机）
+  MOCK_HOST   监听地址（默认 127.0.0.1）
+序列: success / stall / tool_call（由 startMockServer 的 sequence 参数控制）`)
+    process.exit(0)
+  }
   try {
     const s = await startMockServer()
     console.log(JSON.stringify({ t: 'ready', url: s.url, port: s.port }))

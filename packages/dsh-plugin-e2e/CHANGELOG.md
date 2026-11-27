@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.10
+
+### Patch Changes
+
+- Updated dependencies
+  - dsh-llm-mock@0.2.10
+  - dsh-isolated-env@0.2.10
+  - dsh-plugin-ui-actions@0.2.10
+
 ## 0.2.9
 
 ### Patch Changes

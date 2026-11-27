@@ -1,5 +1,11 @@
 # dsh-plugin-repro
 
+## 0.1.4
+
+### Patch Changes
+
+- 随 fixed 组（0.2.10）一同发布，验证 trusted publisher 配置。无功能变更。
+
 ## 0.1.3
 
 ### Patch Changes
