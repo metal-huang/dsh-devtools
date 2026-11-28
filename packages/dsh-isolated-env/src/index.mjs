@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat, rename } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname, resolve, parse, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
 
@@ -104,9 +104,8 @@ async function cleanupAfterChild(child, dshHome, ownHome, keepHome) {
     return
   }
   if (shouldRemoveHome({ ownHome, keepHome })) {
-    // Windows 进程退出/句柄释放有延迟，稍等再删，避免 rm 与被占用竞态。
-    await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 500 : 0))
-    await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+    // 安全删除：先位置断言 + 列目录，再删；失败大声报错但不中断（见 safeRemoveHome）。
+    await safeRemoveHome(dshHome, { reason: 'instance-child-cleanup' })
   }
 }
 
@@ -245,10 +244,189 @@ async function skipReason(dir, { userHomes, activeHomes, olderThanMs }) {
 /** 用户 home 的全局登记文件：跨进程共享，保证"调用方指定的 home 永不删除"在任何进程都成立。 */
 const USER_HOMES_FILE = join(SLOT_DIR, 'user-homes.json')
 
-/** 路径归一（Windows 大小写不敏感；统一分隔符），用于比较。 */
+/** 路径归一（Windows 大小写不敏感；统一分隔符；去尾斜杠，保留盘符根），用于比较。 */
 function normHome(p) {
   const abs = resolve(String(p))
-  return process.platform === 'win32' ? abs.toLowerCase() : abs
+  const root = parse(abs).root
+  const trimmed = abs.length > root.length ? abs.replace(/[\\/]+$/, '') : abs
+  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed
+}
+
+/** 判定 ancestor 是否等于或包含 target（用于拦截用户目录/盘符根等高危路径）。 */
+function isSameOrAncestor(candidate, protectedPath) {
+  if (!candidate || !protectedPath) return false
+  if (candidate === protectedPath) return true
+  const sep = process.platform === 'win32' ? '\\' : '/'
+  const prefix = candidate.endsWith(sep) ? candidate : candidate + sep
+  return protectedPath.startsWith(prefix)
+}
+
+/**
+ * 强校验隔离 home 路径：严禁等于或包含用户主目录、APPDATA、LOCALAPPDATA、临时根目录、盘符根或当前工作目录。
+ * 根因防护：PowerShell 中 `$home` 与内置只读变量 `$HOME` 冲突会静默回落到真实用户目录。
+ */
+export function assertSafeHome(home) {
+  if (!home || typeof home !== 'string' || !home.trim()) {
+    throw new Error('非法的隔离 home 路径：不能为空')
+  }
+  const abs = resolve(home)
+  const root = parse(abs).root
+  const key = normHome(abs)
+  if (key === normHome(root)) {
+    throw new Error(`拒绝使用盘符/文件系统根目录作为隔离 home：${abs}`)
+  }
+  const protectedDirs = [
+    ['os.homedir()', os.homedir()],
+    ['USERPROFILE', process.env.USERPROFILE],
+    ['HOME', process.env.HOME],
+    ['APPDATA', process.env.APPDATA],
+    ['LOCALAPPDATA', process.env.LOCALAPPDATA],
+    ['process.cwd()', process.cwd()],
+  ]
+  for (const [label, raw] of protectedDirs) {
+    if (!raw) continue
+    const pKey = normHome(raw)
+    if (isSameOrAncestor(key, pKey)) {
+      throw new Error(
+        `拒绝使用高危路径作为隔离 home（命中 ${label}=${raw}）：${abs}。` +
+          `提示：在 PowerShell 中严禁使用 $home 变量名（会与只读内置变量 $HOME 冲突），请改用 $e2eHome 或留空让工具自动创建并清理临时目录。`,
+      )
+    }
+  }
+  for (const rawTmp of [tmpdir(), process.env.TEMP, process.env.TMP]) {
+    if (rawTmp && key === normHome(rawTmp)) {
+      throw new Error(
+        `拒绝直接使用系统临时根目录作为隔离 home：${abs}（请使用子目录或留空自动创建）`,
+      )
+    }
+  }
+  return abs
+}
+
+/** 只读判定：是否 dry-run（仅打印将删内容，不真删）。 */
+export function isDryRunEnabled() {
+  return process.env.DSH_E2E_DRY_RUN === '1'
+}
+
+/**
+ * 删除前的硬位置断言：只允许删除「我们自己 mkdtemp 建在系统临时目录下、且带本库前缀」的目录。
+ * 任何一条不满足立即抛错（fail-loud），绝不进入删除。
+ * @returns {string} 规范化后的绝对路径
+ */
+export function assertDeletableHome(dir) {
+  if (!dir || typeof dir !== 'string' || !dir.trim()) {
+    throw new Error('拒绝删除：隔离 home 路径为空')
+  }
+  const abs = resolve(dir)
+  const root = parse(abs).root
+  if (normHome(abs) === normHome(root)) {
+    throw new Error(`拒绝删除：不能是盘符/文件系统根目录 → ${abs}`)
+  }
+  // 若目标本身就是某个受保护目录的祖先或等于它，删了会连带毁掉用户资产 → 拒绝。
+  for (const raw of [
+    os.homedir(),
+    process.env.USERPROFILE,
+    process.env.HOME,
+    process.env.APPDATA,
+    process.env.LOCALAPPDATA,
+    process.cwd(),
+  ]) {
+    if (raw && isSameOrAncestor(normHome(abs), normHome(raw))) {
+      throw new Error(`拒绝删除：目标是受保护目录的祖先或本身（${raw}）→ ${abs}`)
+    }
+  }
+  // 只允许删系统临时目录的“直接子目录”，防止路径跑偏到别处。
+  if (normHome(dirname(abs)) !== normHome(tmpdir())) {
+    throw new Error(`拒绝删除：目录不在系统临时根目录下（父目录=${dirname(abs)}）→ ${abs}`)
+  }
+  const base = basename(abs)
+  if (!OWN_PREFIXES.some((p) => base.startsWith(p))) {
+    throw new Error(`拒绝删除：目录名不带本库前缀（${OWN_PREFIXES.join(' / ')}）→ ${abs}`)
+  }
+  return abs
+}
+
+/**
+ * 安全删除一个隔离 home：先位置断言，再列出目录内容，最后才删。
+ * - 断言失败：抛错（fail-loud），不删。
+ * - 目录含 .git：视作误指向，抛错，不删。
+ * - dry-run（DSH_E2E_DRY_RUN=1 或 dryRun:true）：只打印将删内容，不删。
+ * - 真删失败：打 [cleanup][FAILED] 大声报错并返回失败，不静默吞、不中断流程。
+ * @returns {Promise<{removed:boolean, skipped?:boolean, dryRun?:boolean, entries?:string[], error?:string}>}
+ */
+export async function safeRemoveHome(dir, { reason = 'cleanup', dryRun } = {}) {
+  const abs = assertDeletableHome(dir)
+  const useDry = dryRun === undefined ? isDryRunEnabled() : Boolean(dryRun)
+  let entries
+  try {
+    entries = await readdir(abs, { withFileTypes: true })
+  } catch (e) {
+    if (e && e.code === 'ENOENT')
+      return { removed: false, skipped: true, reason: 'missing', entries: [] }
+    throw e
+  }
+  const names = entries.map((d) => d.name)
+  if (names.includes('.git')) {
+    throw new Error(`拒绝删除：目录含 .git（疑似非临时目录）→ ${abs}`)
+  }
+  if (useDry) {
+    console.log(
+      `[cleanup][dry-run] 将删除 ${abs}（${names.length} 项：${previewEntries(names)}） reason=${reason}`,
+    )
+    return { removed: false, dryRun: true, entries: names }
+  }
+  const r = await rmTreeWithRetry(abs)
+  return { ...r, entries: names }
+}
+
+/** 列出目录条目预览（最多 8 项）；空目录显示“空”。 */
+function previewEntries(names) {
+  if (!names.length) return '空'
+  return names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '')
+}
+
+/** 带重试地递归删除；Windows 先等句柄释放。失败打 [cleanup][FAILED] 但不抛（不中断流程）。 */
+async function rmTreeWithRetry(abs) {
+  if (process.platform === 'win32') await new Promise((r) => setTimeout(r, 500))
+  let lastErr
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      await rm(abs, { recursive: true, force: true })
+      return { removed: true }
+    } catch (e) {
+      lastErr = e
+      await new Promise((r) => setTimeout(r, 300))
+    }
+  }
+  console.error(
+    `[cleanup][FAILED] ${abs} 删除失败（已重试 3 次，保留现场未中断）: ${(lastErr && lastErr.message) || lastErr}`,
+  )
+  return { removed: false, error: String((lastErr && lastErr.message) || lastErr) }
+}
+
+/** 临时 home 命名格式：`<包名前缀>-tmptest-<kind>-<随机后缀>`（kind 如 web / stdio）。 */
+export const TMP_HOME_PACKAGE = 'dsh-isolated-env'
+
+/**
+ * 创建隔离临时 home：名字形如 `dsh-isolated-env-tmptest-<kind>-XXXX`，
+ * 创建后立即用 assertDeletableHome 校验，保证“能建的一定能安全删”。
+ * @param {string} kind 简短英文标识（web / stdio …）
+ * @returns {Promise<string>} 新建目录的绝对路径
+ */
+export async function createTempHome(kind) {
+  const tag = String(kind || '').trim()
+  if (!/^[a-z][a-z0-9]*$/.test(tag)) {
+    throw new Error(`拒绝创建临时 home：kind 必须是简短英文标识（如 web / stdio）→ ${kind}`)
+  }
+  const prefix = `${TMP_HOME_PACKAGE}-tmptest-${tag}-`
+  if (!OWN_PREFIXES.some((p) => prefix.startsWith(p))) {
+    throw new Error(
+      `拒绝创建临时 home：前缀不在本库前缀范围内（${OWN_PREFIXES.join(' / ')}）→ ${prefix}`,
+    )
+  }
+  const dir = await mkdtemp(join(tmpdir(), prefix))
+  assertDeletableHome(dir) // 创建即校验：位置/名字必须满足可删条件
+  return dir
 }
 
 /** 读取全局登记的用户 home 集合（跨进程）。 */
@@ -263,10 +441,11 @@ async function readUserHomes() {
 
 /**
  * 把一个 home 永久登记为"用户资产"（跨进程生效）。
- * 写临时文件再 rename，避免并发写坏；失败不影响主流程。
+ * 写临时文件再 rename，避免并发写坏；先做安全校验，绝不把高危目录写进 user-homes.json。
  */
 export async function registerUserHome(home) {
   if (!home) return
+  assertSafeHome(home)
   const key = normHome(home)
   userProvidedHomes.add(key)
   try {
@@ -296,7 +475,8 @@ export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun =
   for (const v of [process.env.DSH_E2E_HOME, process.env.DSH_HOME]) {
     if (v) {
       userHomes.add(normHome(v))
-      await registerUserHome(v) // 让其它进程也知道这是用户资产
+      // 跳过高危路径（不写入 user-homes.json，也不阻塞 sweep 清理真正的临时目录）。
+      await registerUserHome(v).catch(() => {})
     }
   }
   const base = tmpdir()
@@ -320,11 +500,21 @@ export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun =
       continue
     }
     const size = await dirSize(dir)
-    if (!dryRun) await rm(dir, { recursive: true, force: true }).catch(() => {})
+    if (!dryRun && !(await removeSweepTarget(dir))) {
+      skipped.push(name)
+      skippedReasons[name] = 'rm-failed'
+      continue
+    }
     removed.push(name)
     freedBytes += size
   }
   return { removed, skipped, skippedReasons, freedBytes }
+}
+
+/** sweep 里删一个候选目录；返回是否可视为已处理（真删成功或 dry-run 演练）。 */
+async function removeSweepTarget(dir) {
+  const r = await safeRemoveHome(dir, { reason: 'sweep' })
+  return r.removed || Boolean(r.dryRun)
 }
 
 async function dirSize(dir) {
@@ -440,8 +630,11 @@ export async function startInstance(opts) {
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'
   const ownHome = !opts.home
-  // 调用方指定的 home 属用户资产：登记到全局文件，任何进程的 sweep 都不会删它。
-  if (opts.home) await registerUserHome(opts.home)
+  // 入口硬防呆：任何显式传入的 home 必须先过安全校验，绝不写入 user-homes.json 或继续启动。
+  if (opts.home) {
+    assertSafeHome(opts.home)
+    await registerUserHome(opts.home)
+  }
   // 先抢槽再建 home：抢槽超时（可能等 600s）时不会留下一个没人管的空 home。
   // 自建 home 的路径在抢到槽后才生成，因此 owner.json 里的 home 一定是真实在用的目录。
   const releaseSlot = await acquireSlot({
@@ -457,7 +650,7 @@ export async function startInstance(opts) {
   }
   let dshHome
   try {
-    dshHome = opts.home || (await mkdtemp(join(tmpdir(), 'dsh-isolated-env-')))
+    dshHome = opts.home || (await createTempHome('web'))
     // 把真实 home 补登记进本槽，供跨进程 sweep 识别"正在使用"。
     await updateSlotHome(releaseSlot, dshHome)
   } catch (e) {
@@ -469,7 +662,7 @@ export async function startInstance(opts) {
     // 否则下一次 sweep（本进程或别的进程）会把它当残留删掉。
     if (opts.keepHome) await registerUserHome(dshHome)
     if (shouldRemoveHome({ ownHome, keepHome: opts.keepHome }))
-      await rm(dshHome, { recursive: true, force: true }).catch(() => {})
+      await safeRemoveHome(dshHome, { reason: 'instance-cleanup' })
   }
 
   // 准备阶段（建目录/seed/profile/link/patch/端口）：任何一步失败都必须释放槽并清理自建 home，

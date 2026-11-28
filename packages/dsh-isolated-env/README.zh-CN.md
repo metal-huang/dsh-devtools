@@ -50,7 +50,7 @@ try {
 按顺序执行，任何一步失败都会回滚：
 
 1. 先抢一个**全局并发槽**（见下文）——在创建任何东西之前抢，这样排队超时不会留下没人管的 home。
-2. 建 home：`mkdtemp(%TEMP%/dsh-isolated-env-*)`，或直接使用你传的 `home`。
+2. 建 home：`mkdtemp(%TEMP%/dsh-isolated-env-tmptest-<kind>-*)`（`<kind>` 如 `web`/`stdio`），或直接使用你传的 `home`。
 3. seed 默认工作区（`<home>/storages/workspace.json`）——全新 home 没有工作区，没有它输入框是禁用的。
 4. 从 shipped 模板生成 profile：`dsh --profile <name> --from-default-profile web --dump-config`。**若 `<home>/profiles/<name>/package.json` 已存在则跳过**，所以预热过的 home 会被复用。
 5. 接线插件：在 `<profile>/node_modules/<pkg.name>` 建 `junction`（Windows）/ `dir` 符号链接（POSIX），并往 profile 的 `package.json` 里写 `dependencies` 和 `dsh.profile.bundles`。

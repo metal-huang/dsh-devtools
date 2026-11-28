@@ -50,7 +50,7 @@ try {
 In order, and every step is undone on failure:
 
 1. Acquires a **global concurrency slot** (see below) — before creating anything, so a queue timeout never leaves an orphan home.
-2. Creates the home: `mkdtemp(%TEMP%/dsh-isolated-env-*)`, or uses your `home` verbatim.
+2. Creates the home: `mkdtemp(%TEMP%/dsh-isolated-env-tmptest-<kind>-*)` (`<kind>` such as `web`/`stdio`), or uses your `home` verbatim.
 3. Seeds a default workspace (`<home>/storages/workspace.json`) — a fresh home has none, and without one the composer stays disabled.
 4. Generates the profile from the shipped template: `dsh --profile <name> --from-default-profile web --dump-config`. **Skipped** when `<home>/profiles/<name>/package.json` already exists, so a pre-warmed home is reused.
 5. Wires your plugin: a `junction` (Windows) / `dir` symlink (POSIX) into `<profile>/node_modules/<pkg.name>`, plus `dependencies` and `dsh.profile.bundles` in the profile's `package.json`.
