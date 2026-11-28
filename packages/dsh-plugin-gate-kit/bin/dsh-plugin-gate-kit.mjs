@@ -3,20 +3,7 @@
 // 完整四层门禁（lint/dup/format/husky 棘轮）不在本包；本包只做"跨 OS 安全"这件刚需。
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { checkNative } from '../src/preflight.mjs'
-
-/**
- * `init` 生成的 preflight 直接**读取本包实现源码**，而不是手抄一份副本。
- * 原因：手抄的模板曾漂移——只有 wrong-os、缺 missing-current、返回结构也不同（字符串数组 vs 对象数组），
- * 导致"生成的脚本"和"本包实际行为"不一致。现在生成物 = 实现，永远不会漂移。
- */
-function buildPreflightTemplate() {
-  const srcPath = fileURLToPath(new URL('../src/preflight.mjs', import.meta.url))
-  const body = readFileSync(srcPath, 'utf8')
-  return `// 平台原生包 preflight（由 dsh-plugin-gate-kit init 生成；内容直接来自 dsh-plugin-gate-kit 的实现，不会漂移）。
-${body}`
-}
+import { checkNative, renderPreflightScript } from '../src/preflight.mjs'
 
 const args = process.argv.slice(2)
 const sub = args[0] || 'preflight'
@@ -61,7 +48,7 @@ if (sub === 'preflight') {
   if (existsSync(target)) {
     console.log('已存在：' + target + '（跳过）')
   } else {
-    writeFileSync(target, buildPreflightTemplate())
+    writeFileSync(target, renderPreflightScript())
     console.log('已写入：' + target)
   }
   console.log('\n接入建议：')

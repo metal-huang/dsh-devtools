@@ -61,7 +61,7 @@ function projectKey(cwd) {
 
 /** 会话日志是多帧 zstd 串联；用 dsh-session-assert 的按帧结构解码（按魔数切会因负载内嵌魔数截断）。 */
 
-/** 读盘会话日志（自动解压 .zstd），返回合并文本与断言用布尔。 */
+/** 读盘会话日志（自动解压 .zstd），返回合并文本。 */
 async function readSessionLog(home, cwd, sessionId) {
   const dir = join(home, 'sessions', projectKey(cwd), encodeSegment(sessionId))
   const files = await readdir(dir).catch(() => [])
@@ -283,11 +283,7 @@ async function runStdioLaneBody({
       let turnEnd = false
       while (Date.now() < deadline) {
         const slice = sdk.notifs.slice(before)
-        if (
-          slice.some(
-            (n) => typeOf(n) === 'turn/end' && (sidOf(n) === null || sidOf(n) === sessionId),
-          )
-        ) {
+        if (slice.some((n) => typeOf(n) === 'turn/end' && sidOf(n) === sessionId)) {
           turnEnd = true
           break
         }
