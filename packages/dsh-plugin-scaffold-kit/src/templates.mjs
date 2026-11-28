@@ -1,3 +1,4 @@
+import { renderPreflightScript } from 'dsh-plugin-gate-kit'
 // 生成新 DSH UI 插件仓库的文件集合（基于官方 decoration 模板的结构）。
 export function scaffoldFiles({ name, id, slot }) {
   const pkg = {
@@ -12,7 +13,11 @@ export function scaffoldFiles({ name, id, slot }) {
     scripts: { build: 'node build.mjs' },
     dsh: {
       bundle: { patch: './cordis.patch.yml' },
-      client: { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-conversation'] },
+      client: {
+        platform: 'web',
+        immediately: true,
+        inject: ['@deepseek-ai/dsh-client-ui-conversation'],
+      },
     },
   }
   return {
@@ -78,33 +83,6 @@ export default async function ({ h, expect }) {
   expect(true, 'boot ok')
 }
 `,
-    'gate/preflight.mjs': `// 平台原生包 preflight：检测 node_modules 是否被另一个 OS 装过（jscpd 等原生包）。
-import { readdirSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-const OS = { win32: 'windows', darwin: 'darwin', linux: 'linux' }[process.platform] || process.platform
-const RE = /^(?:@[^/]+\\/)?[^/]+-(windows|linux|darwin)-(x64|arm64|ia32)(?:-|$)/
-export function checkNative(dir = process.cwd()) {
-  const nm = join(dir, 'node_modules')
-  if (!existsSync(nm)) return []
-  const names = []
-  for (const n of readdirSync(nm)) {
-    if (n.startsWith('@')) { try { for (const s of readdirSync(join(nm, n))) names.push(n + '/' + s) } catch {} }
-    else names.push(n)
-  }
-  const p = []
-  for (const n of names) {
-    const b = n.includes('/') ? n.split('/').pop() : n
-    const m = RE.exec(b)
-    if (m && m[1] !== OS) p.push(n)
-  }
-  return p
-}
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const p = checkNative()
-  if (p.length) { console.error('[preflight] ' + p.join('; ')); process.exit(1) }
-  console.log('[preflight] ok（' + process.platform + '）')
-}
-`,
+    'gate/preflight.mjs': renderPreflightScript(),
   }
 }

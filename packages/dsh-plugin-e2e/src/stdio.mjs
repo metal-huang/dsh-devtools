@@ -75,14 +75,7 @@ async function readSessionLog(home, cwd, sessionId) {
       text += buf.toString('utf8')
     }
   }
-  return {
-    dir,
-    files,
-    hasTurnEnd: text.includes('turn/end'),
-    hasAssistant: text.includes('assistant/message'),
-    hasUser: text.includes('user/message'),
-    text,
-  }
+  return { dir, files, text }
 }
 
 async function linkPlugin(profDir, pluginDir) {
@@ -282,12 +275,14 @@ async function runStdioLaneBody({
         contentBlocks: [{ type: 'text', text }],
       })
       if (pr.error) throw new Error('prompt 失败: ' + JSON.stringify(pr.error))
-      // 等到出现 turn/end
+      // 等到出现 turn/end：只看结构化事件类型，避免用户文本里出现 "turn/end" 造成假完成。
+      const typeOf = (n) =>
+        n?.type ?? n?.params?.event?.type ?? n?.params?.type ?? n?.event?.type ?? null
       const deadline = Date.now() + (opts.timeoutMs || 60000)
       let turnEnd = false
       while (Date.now() < deadline) {
         const slice = sdk.notifs.slice(before)
-        if (slice.some((n) => JSON.stringify(n).includes('turn/end'))) {
+        if (slice.some((n) => typeOf(n) === 'turn/end')) {
           turnEnd = true
           break
         }

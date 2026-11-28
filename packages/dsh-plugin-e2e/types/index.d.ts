@@ -103,9 +103,7 @@ export interface StdioHelpers {
     mockRequests: number
     messageId?: string
   }>
-  readLog(
-    sessionId: string,
-  ): Promise<{
+  readLog(sessionId: string): Promise<{
     dir: string
     files: string[]
     hasTurnEnd: boolean
