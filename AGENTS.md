@@ -4,7 +4,7 @@
 
 ## 结构
 - `packages/*`：13 个包（isolated-env / llm-mock / e2e / compat / diagnose / publish-check / gate-kit / scaffold-kit / testkit / bench / repro / ui-actions / session-assert）。
-- 核心簇（changesets `fixed` 组，同步版本）：`dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-compat`、`dsh-plugin-e2e`、`dsh-plugin-diagnose`、`dsh-plugin-ui-actions`；其余各自独立 semver。
+- 核心簇分两个 changesets `fixed` 组（各组内同步版本）：**实例/E2E 栈** = `dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-e2e`、`dsh-plugin-ui-actions`；**兼容/诊断栈** = `dsh-plugin-compat`、`dsh-plugin-diagnose`。其余各自独立 semver。
 - `gate/`：本仓库自己的门禁脚本与基线。`docs/`：规范与说明（`docs/prd`、`docs/spec` 本地保留、不入库）。
 
 ## 不能破的

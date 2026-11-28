@@ -28,11 +28,7 @@ export declare function golden(
   name: string,
   opts?: Record<string, unknown>,
 ): Promise<unknown>
-export declare function ariaSnapshot(
-  page: unknown,
-  name: string,
-  opts?: Record<string, unknown>,
-): Promise<unknown>
+export declare function ariaSnapshot(page: unknown, sel?: string): Promise<unknown>
 export declare function goldenAria(
   page: unknown,
   name: string,

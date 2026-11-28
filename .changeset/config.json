@@ -3,7 +3,7 @@
   "changelog": "@changesets/cli/changelog",
   "commit": false,
   "fixed": [
-    ["dsh-isolated-env", "dsh-llm-mock", "dsh-plugin-e2e"],
+    ["dsh-isolated-env", "dsh-llm-mock", "dsh-plugin-e2e", "dsh-plugin-ui-actions"],
     ["dsh-plugin-compat", "dsh-plugin-diagnose"]
   ],
   "linked": [],

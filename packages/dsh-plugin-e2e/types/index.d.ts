@@ -106,9 +106,6 @@ export interface StdioHelpers {
   readLog(sessionId: string): Promise<{
     dir: string
     files: string[]
-    hasTurnEnd: boolean
-    hasAssistant: boolean
-    hasUser: boolean
     text: string
   }>
 }

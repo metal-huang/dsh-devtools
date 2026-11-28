@@ -275,14 +275,19 @@ async function runStdioLaneBody({
         contentBlocks: [{ type: 'text', text }],
       })
       if (pr.error) throw new Error('prompt 失败: ' + JSON.stringify(pr.error))
-      // 等到出现 turn/end：只看结构化事件类型，避免用户文本里出现 "turn/end" 造成假完成。
+      // 等到出现 turn/end：只看结构化事件类型、且只认本 session 的通知，避免用户文本或别的会话造成假完成。
       const typeOf = (n) =>
         n?.type ?? n?.params?.event?.type ?? n?.params?.type ?? n?.event?.type ?? null
+      const sidOf = (n) => n?.params?.sessionId ?? n?.sessionId ?? n?.params?.session?.id ?? null
       const deadline = Date.now() + (opts.timeoutMs || 60000)
       let turnEnd = false
       while (Date.now() < deadline) {
         const slice = sdk.notifs.slice(before)
-        if (slice.some((n) => typeOf(n) === 'turn/end')) {
+        if (
+          slice.some(
+            (n) => typeOf(n) === 'turn/end' && (sidOf(n) === null || sidOf(n) === sessionId),
+          )
+        ) {
           turnEnd = true
           break
         }
