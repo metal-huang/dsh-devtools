@@ -2,6 +2,11 @@
 
 本仓库（`dsh-devtools`）是 DSH 插件开发/QA 工具箱的 monorepo。以下是所有 agent 与人类的硬规则。
 
+## 自举 E2E（本仓库自己要 e2e 时）——硬规则
+- 只跑 `npm run e2e:smoke`（scaffold→build→e2e 闭环，全程安全路径、自动建/清临时目录）。
+- **禁止**自己拼 PowerShell / 批处理，**禁止**设 `DSH_E2E_HOME`，**禁止**手写任何 `Remove-Item` 或其它删除。
+- `e2e:smoke` 覆盖不到的场景，改脚本本身去补，不许临场手搓。
+
 ## 结构
 - `packages/*`：13 个包（isolated-env / llm-mock / e2e / compat / diagnose / publish-check / gate-kit / scaffold-kit / testkit / bench / repro / ui-actions / session-assert）。
 - 核心簇分两个 changesets `fixed` 组（各组内同步版本）：**实例/E2E 栈** = `dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-e2e`、`dsh-plugin-ui-actions`；**兼容/诊断栈** = `dsh-plugin-compat`、`dsh-plugin-diagnose`。其余各自独立 semver。
