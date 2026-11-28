@@ -21,6 +21,7 @@
     "check": "npm run check:fast && npm test && npm run smoke:consumer",
     "selfcheck": "node gate/selfcheck.mjs",
     "selfcheck:e2e": "node gate/e2e-selfcheck.mjs",
+    "e2e:smoke": "node gate/e2e-selfcheck.mjs",
     "smoke:consumer": "node gate/consumer_smoke.mjs",
     "publish:plan": "node scripts/publish-packages.mjs --plan",
     "publish:dry": "node scripts/publish-packages.mjs --dry-run",

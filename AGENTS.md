@@ -19,6 +19,7 @@
 - `npm run lint` / `dup:check` / `format:check` / `test` / `smoke:consumer`；`npm run check` 一把跑完。
 - 基线与判定：`gate/lint_baseline.json`、`gate/dup_baseline.json`、`gate/format_baseline.json`；收紧仅向下（`npm run ratchet:tighten`）。
 - `npm run selfcheck`：用 `dsh-plugin-publish-check` 逐包体检（狗粮）。
+- `npm run e2e:smoke`：一键 e2e 冒烟（scaffold→build→e2e 闭环）。全程安全路径：不设 home、临时目录自动建/自动清；禁止手写 home 变量或 `Remove-Item`（会被 `script:safety` 拦截）。
 - 跨系统纪律：不要在 WSL 里对 `/mnt/c|d` 的本仓库跑 `npm`/`pnpm` 安装；要在 Linux 测就克隆到 `/tmp` 等本机文件系统或容器；平台包错位时在当前系统 `npm ci`。
 
 ## 长跑进程与 PowerShell 安全红线

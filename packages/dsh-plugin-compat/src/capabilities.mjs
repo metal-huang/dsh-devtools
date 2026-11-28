@@ -2,7 +2,7 @@
 // 记录 支持性/退出码/行数/输出指纹。注意：退出码不可信（0.2.x 的 dump-config-schema 输出了却 RC=1）。
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, dirname, basename } from 'node:path'
 import { createHash } from 'node:crypto'
 import { runDsh } from './version.mjs'
 
@@ -48,10 +48,20 @@ export function probeProfile(dshCli, profile = 'web', { keepHome = false } = {})
       sha: sha(schema.stdout || ''),
     },
   }
-  if (!keepHome) {
-    try {
-      rmSync(home, { recursive: true, force: true })
-    } catch {}
-  }
+  if (!keepHome) removeProbeHome(home)
   return out
+}
+
+/** 本地守卫：只删「系统临时目录下、以本包前缀 dsh-compat- 开头」的探针 home，否则拒绝。 */
+function removeProbeHome(home) {
+  const abs = resolve(home)
+  if (dirname(abs) !== tmpdir() || !basename(abs).startsWith('dsh-compat-')) {
+    console.error(`[cleanup][FAILED] 拒绝删除非本包临时目录: ${abs}`)
+    return
+  }
+  try {
+    rmSync(abs, { recursive: true, force: true })
+  } catch (e) {
+    console.error(`[cleanup][FAILED] ${abs} 删除失败: ${(e && e.message) || e}`)
+  }
 }

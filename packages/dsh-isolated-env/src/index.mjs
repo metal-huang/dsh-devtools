@@ -220,6 +220,22 @@ async function updateSlotHome(release, home) {
   return out
 }
 
+/** 重置并发槽目录（仅供 CLI reset-slots）：断言只删系统临时目录下的 dsh-e2e-slots，非预期路径拒删。 */
+export async function resetSlots() {
+  const abs = resolve(SLOT_DIR)
+  if (normHome(dirname(abs)) !== normHome(tmpdir()) || basename(abs) !== 'dsh-e2e-slots') {
+    throw new Error(`拒绝重置：非预期并发槽目录 → ${abs}`)
+  }
+  let existed = true
+  try {
+    await stat(abs)
+  } catch {
+    existed = false
+  }
+  if (existed) await rm(abs, { recursive: true, force: true })
+  return { existed, dir: abs }
+}
+
 /** 我们自己的临时目录前缀（sweep 只清这些，绝不碰 DSH 自身的 dsh-acl/dsh-spill 等）。 */
 export const OWN_PREFIXES = ['dsh-isolated-env-', 'dsh-e2e-stdio-']
 
@@ -427,6 +443,19 @@ export async function createTempHome(kind) {
   const dir = await mkdtemp(join(tmpdir(), prefix))
   assertDeletableHome(dir) // 创建即校验：位置/名字必须满足可删条件
   return dir
+}
+
+/**
+ * 删除临时 profile 内的一个链接/占位节点（重新 link 前用；不是 home，也不走 safeRemoveHome）。
+ * 安全边界：只允许删除位于系统临时目录之内的路径，否则抛错。
+ */
+export async function removeTempLink(linkPath) {
+  if (!linkPath) return
+  const abs = resolve(String(linkPath))
+  if (!isSameOrAncestor(normHome(tmpdir()), normHome(abs))) {
+    throw new Error(`拒绝删除链接：不在系统临时目录内 → ${abs}`)
+  }
+  await rm(abs, { recursive: true, force: true })
 }
 
 /** 读取全局登记的用户 home 集合（跨进程）。 */

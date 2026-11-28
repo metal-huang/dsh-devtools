@@ -2,8 +2,8 @@
 // dsh-isolated-env CLI：清理残留临时 home / 查看并发槽状态。
 //   dsh-isolated-env clean [--older-than <分钟>] [--dry-run]
 //   dsh-isolated-env slots
-import { sweep, defaultSlots, OWN_PREFIXES } from '../src/index.mjs'
-import { readdir, rm, stat } from 'node:fs/promises'
+import { sweep, defaultSlots, OWN_PREFIXES, resetSlots } from '../src/index.mjs'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -63,14 +63,8 @@ if (sub === 'slots') {
 
 if (sub === 'reset-slots') {
   // 槽文件残留（持有者被强杀且 pid 复用）时的显式重置；仅清槽目录，不碰 home。
-  const dir = join(tmpdir(), 'dsh-e2e-slots')
-  try {
-    await stat(dir)
-    await rm(dir, { recursive: true, force: true })
-    console.log('已重置并发槽目录: ' + dir)
-  } catch {
-    console.log('无槽目录（无需重置）')
-  }
+  const r = await resetSlots()
+  console.log(r.existed ? '已重置并发槽目录: ' + r.dir : '无槽目录（无需重置）')
   process.exit(0)
 }
 

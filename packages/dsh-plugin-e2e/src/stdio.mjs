@@ -2,7 +2,7 @@
 // 模型指向自带 mock server；证据从 **JSON-RPC 事件流** 取（会话日志是 zstd 压缩的，不直接读）。
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
-import { realpathSync, symlinkSync, rmSync } from 'node:fs'
+import { realpathSync, symlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { startMockServer } from 'dsh-llm-mock'
 import { decodeZstdFrames } from 'dsh-session-assert'
@@ -12,6 +12,7 @@ import {
   shouldRemoveHome,
   safeRemoveHome,
   createTempHome,
+  removeTempLink,
   mockPatch,
   killChild,
   acquireSlot,
@@ -86,7 +87,7 @@ async function linkPlugin(profDir, pluginDir) {
   const real = realpathSync(pluginDir)
   const linkPath = join(profDir, 'node_modules', ...pkg.name.split('/'))
   await mkdir(dirname(linkPath), { recursive: true })
-  rmSync(linkPath, { recursive: true, force: true })
+  await removeTempLink(linkPath)
   symlinkSync(real, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
   const pj = JSON.parse(await readFile(join(profDir, 'package.json'), 'utf8'))
   pj.dependencies = pj.dependencies || {}
