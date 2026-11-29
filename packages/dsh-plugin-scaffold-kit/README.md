@@ -71,8 +71,8 @@ Ten files, all created with `mkdirSync(..., { recursive: true })` for their pare
 | `build.mjs` | No bundler: reads `src/client.js`, writes `client.js` at the package root prefixed with `// GENERATED from src/client.js by build.mjs — do not edit.` |
 | `.gitignore` | `node_modules/`, `.tmp/`, `client.js`, `*.log`. |
 | `README.md` | A Chinese README for the new plugin: dev flow (`npm install` / `npm run build`), where each half lives, optional e2e and gate sections. |
-| `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'msedge' }`. |
-| `e2e/smoke.spec.mjs` | Minimal smoke spec: `export default async function ({ h, expect }) { await h.shot('boot'); expect(true, 'boot ok') }` — replace with real assertions. |
+| `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'chromium' }`. |
+| `e2e/smoke.spec.mjs` | Real browser-mock loop: asserts `mock` is present, types a draft with `h.typeDraft`, sends with `page.keyboard.press('Enter')`, waits for the mock's default `successText` (`已按指令完成。`) to render, then asserts `mock.requests.length >= 1`. Replace with real assertions for your plugin. |
 | `gate/preflight.mjs` | Exports `checkNative(dir)`: scans `node_modules` (including `@scope/` children) for `*-<os>-<arch>` native packages built for a different OS and returns their names. Run directly, it prints `[preflight] ok (<platform>)` or the offending names and exits `1`. |
 
 The generated `package.json` deliberately has **no** `repository`, `bin` or `publishConfig` — it is `private: true`, so add publishing metadata yourself when you decide to ship.

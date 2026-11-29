@@ -6,6 +6,7 @@
     "dsh-plugin-e2e -> dsh-llm-mock",
     "dsh-plugin-e2e -> dsh-plugin-ui-actions",
     "dsh-plugin-e2e -> dsh-session-assert",
+    "dsh-plugin-publish-check -> dsh-plugin-compat",
     "dsh-plugin-repro -> dsh-plugin-compat",
     "dsh-plugin-scaffold-kit -> dsh-plugin-gate-kit"
   ]

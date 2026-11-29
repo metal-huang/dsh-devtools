@@ -120,7 +120,7 @@ Give it a profile directory (e.g. `~/.dsh/profiles/web`) and it walks each depen
 | Plugin `package.json` readable | `bad` |
 | `dsh.bundle` declared | `warn` (libraries legitimately have none) |
 | `dsh.bundle.patch` file exists | `bad` |
-| `client.js` present when the package declares a client | `bad` — "UI will not show". Gated on `dsh.bundle` existing, then on `dsh.client` / `exports['./client']` / `exports['.']` being set. A package with **no** `dsh.bundle` is never checked, so plain libraries are safe. ⚠️ But a bundle plugin whose `exports['.']` points at `./index.js` (not `./client.js`) **is** checked and will be reported — verified false positive |
+| `client.js` present when the package declares a client | `bad` — "UI will not show". Gated on `dsh.bundle` existing, then on `dsh.client` or `exports['./client']` being set (`exports['.']` is **not** a client signal). The artifact path is resolved by `clientEntryPath(pkg)` from the declared `exports['./client']` target (string / conditional object / array): pass when it exists, otherwise fall back to a root `client.js` (whether the declared path is missing or none is declared); the error detail points at the declared path. A package with **no** `dsh.bundle` is never checked, so plain libraries are safe. |
 
 Each entry is `{ status, name, detail, fix }` with `status` in `ok` / `warn` / `bad`. `bad` names land in `issues`, `warn` names in `notes`.
 

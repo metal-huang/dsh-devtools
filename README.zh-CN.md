@@ -44,7 +44,7 @@ npx dsh-plugin-e2e run         # 隔离 dsh web + mock 模型 + Playwright
 
 - **Node >= 22.15.0**（会话日志解码用到 `node:zlib` 的 zstd API，该 API 自 v22.15 / v23.8 起提供）。
 - 任何要起实例的功能都需要 DSH 运行时：设置 `DSH_CLI`（或让 `dsh` 在 `PATH` 上）。
-- `browser` 通道需要浏览器：系统 Edge（`channel: 'msedge'`）或自带 Chromium（`npx dsh-plugin-e2e install-browser`）。
+- `browser` 通道需要浏览器：默认自带 Chromium（`npx dsh-plugin-e2e install-browser`，`channel: 'chromium'`），或用系统 Edge（`channel: 'msedge'`）。
 
 ## 典型用法
 

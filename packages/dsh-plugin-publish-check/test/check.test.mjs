@@ -85,3 +85,74 @@ test('字符串形式的 bin 也执行同样的 shebang 检查', () => {
   const r = checkPublish(makeBinPackage('src/cli.mjs', '// no shebang', true))
   assert.ok(r.errors.some((x) => x.includes('缺少 node shebang')))
 })
+
+// —— client 产物按声明路径解析（与 dsh-plugin-compat 的 clientEntryPath 同一真源）——
+function makeClientPackage({ exports, dshClient = { platform: 'web' }, files = [] } = {}) {
+  const d = mkdtempSync(join(tmpdir(), 'pc-client-'))
+  mkdirSync(join(d, 'lib'), { recursive: true })
+  const pj = {
+    name: 'x-plugin',
+    version: '0.1.0',
+    private: false,
+    license: 'MIT',
+    description: 'x',
+    repository: { type: 'git', url: 'https://github.com/a/b' },
+    exports,
+    files,
+    dsh: { bundle: { patch: './cordis.patch.yml' }, client: dshClient },
+  }
+  writeFileSync(join(d, 'package.json'), JSON.stringify(pj))
+  writeFileSync(join(d, 'cordis.patch.yml'), '- insert: []\n')
+  return d
+}
+
+test('client 入口是 lib/client.js 字符串时按声明路径通过（不再死查根 client.js）', () => {
+  const d = makeClientPackage({
+    exports: { '.': './index.js', './client': './lib/client.js' },
+    files: ['index.js', 'lib/client.js', 'cordis.patch.yml'],
+  })
+  writeFileSync(join(d, 'index.js'), 'export function apply() {}\n')
+  writeFileSync(join(d, 'lib', 'client.js'), '// client\n')
+  const r = checkPublish(d)
+  assert.deepEqual(r.errors, [])
+  assert.ok(
+    r.checks.some(
+      (c) => c.status === 'ok' && c.name === 'client 产物' && c.detail === 'lib/client.js',
+    ),
+  )
+})
+
+test('client 入口是条件对象（{ default }）时按声明路径通过', () => {
+  const d = makeClientPackage({
+    exports: { '.': './index.js', './client': { default: './lib/client.js' } },
+    files: ['index.js', 'lib/client.js', 'cordis.patch.yml'],
+  })
+  writeFileSync(join(d, 'index.js'), 'export function apply() {}\n')
+  writeFileSync(join(d, 'lib', 'client.js'), '// client\n')
+  assert.deepEqual(checkPublish(d).errors, [])
+})
+
+test('声明了 client 但产物缺失：报"client 产物缺失"且 detail 指向声明路径', () => {
+  const d = makeClientPackage({
+    exports: { '.': './index.js', './client': './lib/client.js' },
+    files: ['index.js', 'cordis.patch.yml'],
+  })
+  writeFileSync(join(d, 'index.js'), 'export function apply() {}\n')
+  const r = checkPublish(d)
+  const miss = r.checks.find((c) => c.status === 'error' && c.name.includes('client 产物缺失'))
+  assert.ok(miss, '应报 client 产物缺失')
+  assert.equal(miss.detail, 'lib/client.js')
+  assert.equal(r.errors.includes('client 产物缺失（UI 不显示）'), true)
+})
+
+test('只声明 dsh.client、无 exports["./client"] 时回退根 client.js', () => {
+  const d = makeClientPackage({
+    exports: { '.': './index.js' },
+    files: ['index.js', 'client.js', 'cordis.patch.yml'],
+  })
+  writeFileSync(join(d, 'index.js'), 'export function apply() {}\n')
+  writeFileSync(join(d, 'client.js'), '// client\n')
+  const r = checkPublish(d)
+  assert.deepEqual(r.errors, [])
+  assert.ok(r.checks.some((c) => c.status === 'ok' && c.name === 'client 产物 client.js'))
+})

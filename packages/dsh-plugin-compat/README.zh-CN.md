@@ -120,7 +120,7 @@ verdict 来自"探测到的版本"与**本包自己**的 `package.json` 比对�
 | 插件 `package.json` 可读 | `bad` |
 | 声明了 `dsh.bundle` | `warn`（库/工具包本来就没有，属正常） |
 | `dsh.bundle.patch` 指向的文件存在 | `bad` |
-| 包声明了 client 时 `client.js` 存在 | `bad`——"UI 不会显示"。先看 `dsh.bundle` 是否存在，再看 `dsh.client` / `exports['./client']` / `exports['.']` 是否有值。**没有** `dsh.bundle` 的包根本不会被查，所以普通库是安全的。⚠️ 但 `dsh.bundle` 存在、`exports['.']` 指向 `./index.js`（不是 `./client.js`）的插件**也会被查并报错**——已实测确认这是误报 |
+| 包声明了 client 时 `client.js` 存在 | `bad`——"UI 不会显示"。先看 `dsh.bundle` 是否存在，再看 `dsh.client` / `exports['./client']` 是否有值（`exports['.']` **不是** client 标志）。产物路径由 `clientEntryPath(pkg)` 从 `exports['./client']` 声明的目标解析（字符串 / 条件对象 / 数组任一写法）：存在即通过，否则回退根 `client.js`（声明路径缺失或未声明路径都会回退）；错误 detail 指向声明路径。**没有** `dsh.bundle` 的包根本不会被查，所以普通库是安全的。 |
 
 每项是 `{ status, name, detail, fix }`，`status` 取 `ok` / `warn` / `bad`。`bad` 的项名进 `issues`，`warn` 的进 `notes`。
 

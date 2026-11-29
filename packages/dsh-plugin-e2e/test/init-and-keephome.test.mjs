@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -25,6 +25,10 @@ test('init --dir 真的写到目标目录（不是 cwd）', { timeout: 30000 }, 
       '--dir 指定的目录应有 e2e.config.mjs',
     )
     assert.equal(existsSync(join(base, 'e2e.config.mjs')), false, '不应写到 cwd')
+    const cfg = readFileSync(join(target, 'e2e.config.mjs'), 'utf8')
+    assert.match(cfg, /channel:\s*'chromium'/, 'init 生成的配置默认 channel 应为 chromium')
+    const spec = readFileSync(join(target, 'e2e', 'e2e.spec.mjs'), 'utf8')
+    assert.doesNotMatch(spec, /expect\(\s*true/, 'init 生成的 spec 不应再有 expect(true) 假断言')
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

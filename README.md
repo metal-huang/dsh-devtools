@@ -44,7 +44,7 @@ Writing a DSH plugin is easy until you need to answer: *does it actually work in
 
 - **Node >= 22.15.0** (the session-log decoder uses `node:zlib`'s zstd API, added in v22.15 / v23.8).
 - A DSH runtime for anything that starts an instance: set `DSH_CLI` (or have `dsh` on `PATH`).
-- A browser for the `browser` lane: system Edge (`channel: 'msedge'`) or bundled Chromium (`npx dsh-plugin-e2e install-browser`).
+- A browser for the `browser` lane: bundled Chromium by default (`npx dsh-plugin-e2e install-browser`, `channel: 'chromium'`), or system Edge (`channel: 'msedge'`).
 
 ## Typical workflows
 

@@ -21,6 +21,7 @@ import {
   goldenAria,
 } from './browser.mjs'
 import { createPerception } from './perception.mjs'
+import { startBrowserMock } from './browser-mock.mjs'
 import { expect, expectClose } from './index.mjs'
 
 const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
@@ -211,16 +212,18 @@ async function main() {
   const p = createPerception(outDir)
   let instance
   let browserBox
+  let browserMock
   let failed = false
   let error
   const pageErrors = []
   const consoleErrors = []
-  // SIGINT/SIGTERM 也回收实例（finally 在默认信号终止时不会执行）。
+  // SIGINT/SIGTERM 也回收实例与 mock（finally 在默认信号终止时不会执行）。
   const onSignal = async (sig) => {
     try {
       // 先杀"启动在途"的子进程（instance 还没赋值时也能回收），再 stop 已就绪实例。
       await killActiveInstances()
       if (instance) await instance.stop()
+      if (browserMock) await browserMock.close()
     } catch {}
     process.exit(sig === 'SIGINT' ? 130 : 143)
   }
@@ -229,6 +232,10 @@ async function main() {
 
   try {
     p.emit('config', 'ok', { plugin, spec: specPath, out: outDir })
+    // browser lane 默认真起自带 mock（config.mock === false 时不起），把 url 注入实例当模型。
+    browserMock = await startBrowserMock(config)
+    if (browserMock.mock)
+      p.emit('mock', 'ok', { url: browserMock.mockBaseURL, port: browserMock.mock.port })
     instance = await startInstance({
       plugin,
       home: config.home || process.env.DSH_E2E_HOME,
@@ -236,6 +243,7 @@ async function main() {
       extraPatch: config.extraPatch,
       dshCli: config.dshCli,
       maxParallel,
+      mockBaseURL: browserMock.mockBaseURL,
     })
     p.emit('instance', 'ok', { url: instance.url, port: instance.port })
 
@@ -259,7 +267,15 @@ async function main() {
     const spec = specMod.default
     const h = makeHelpers(page, p, outDir)
     p.emit('spec:start', 'ok', {})
-    await spec({ page, h, expect, expectClose, emit: p.emit, instance })
+    await spec({
+      page,
+      h,
+      expect,
+      expectClose,
+      emit: p.emit,
+      instance,
+      mock: browserMock.mock,
+    })
     p.emit('spec:done', 'ok', {})
     if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
       throw new Error(
@@ -287,11 +303,17 @@ async function main() {
       }
     } catch {}
     const keep = args['keep-on-failure'] || config.keepOnFailure
-    if (instance && !(failed && keep)) {
-      await instance.stop()
-      p.emit('instance:stop', 'ok', {})
-    } else if (instance) {
-      say('\n[keep-on-failure] 实例保留：' + instance.url)
+    try {
+      if (instance && !(failed && keep)) {
+        await instance.stop()
+        p.emit('instance:stop', 'ok', {})
+      } else if (instance) {
+        say('\n[keep-on-failure] 实例保留：' + instance.url)
+      }
+    } finally {
+      // 资源顺序：先停消费者（browser 已关、instance 已停/或最终 process.exit），最后关 mock。
+      // mock server.close 会等活跃连接；若先关 mock，stall 的 SSE 连接会让收尾卡到 stallMs。
+      if (browserMock) await browserMock.close()
     }
     const summary = {
       lane: 'browser',
@@ -301,6 +323,7 @@ async function main() {
       spec: specPath,
       outDir,
       url: instance?.url,
+      mockUrl: browserMock?.mockBaseURL,
       trace: traceMode,
       pageErrors,
       consoleErrors,
@@ -347,13 +370,18 @@ export default {
   plugin: '.',
   spec: 'e2e/e2e.spec.mjs',
   out: '.tmp/e2e',
-  channel: 'msedge',
+  channel: 'chromium',
 }
 `
-  const spec = `// 示例 spec：由 dsh-plugin-e2e 注入 { page, h, expect, expectClose }。
-export default async function ({ page, h, expect }) {
+  const spec = `// 示例 spec：由 dsh-plugin-e2e 注入 { page, h, expect, expectClose, mock }。
+// browser lane 默认真起自带 dsh-llm-mock（successText 默认“已按指令完成。”），这里给一条真实闭环示例。
+export default async function ({ page, h, expect, mock }) {
+  expect(mock && typeof mock.url === 'string', 'browser lane 应注入真实可用的 mock')
+  await h.typeDraft(page, 'e2e 示例：你好')
+  await page.keyboard.press('Enter')
+  await page.getByText('已按指令完成。').first().waitFor({ state: 'visible', timeout: 30000 })
+  expect(mock.requests.length >= 1, 'mock 应至少收到一次 /v1/chat/completions 请求')
   await h.shot('home')
-  expect(true, '跑通了')
 }
 `
   const created = []

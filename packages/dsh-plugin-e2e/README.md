@@ -31,7 +31,7 @@ export default {
   plugin: '.',                       // target plugin dir (has package.json + dsh.bundle)
   spec: 'e2e/preview-dock.spec.mjs',
   out: '.tmp/e2e',                   // screenshots / trace / events
-  channel: 'msedge',                 // 'msedge' (system Edge) | 'chromium' (needs install-browser)
+  channel: 'chromium',               // 'chromium' (bundled, needs install-browser; default) | 'msedge' (system Edge)
   // lane: 'browser',                // 'browser' (default) | 'http' | 'stdio' | 'desktop'
   // trace: 'on-failure',            // 'always' | 'off'
   // failOnPageError: false,         // true: pageerror / console.error fails the run
@@ -51,7 +51,7 @@ export default {
 | `spec` | `e2e/spec.mjs` | Spec file |
 | `out` | `.tmp/e2e` | Where screenshots / trace / events go |
 | `lane` | `'browser'` | `browser` / `http` / `stdio` / `desktop` |
-| `channel` | — | `msedge` (system Edge) / `chromium` (needs `install-browser`) |
+| `channel` | `chromium` | `chromium` (bundled, needs `install-browser`) / `msedge` (system Edge) |
 | `headless` | `true` | Recommended explicit `true`: a visible browser burns CPU and steals focus |
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` fails on pageerror / console.error |
@@ -60,7 +60,7 @@ export default {
 | `maxParallel` | CPU-derived | Concurrency slots, `0` = unlimited |
 | `keepHome` | `false` | Keep the **self-created** temp home |
 | `keepOnFailure` | `false` | Keep the instance on failure |
-| `mock` | — | `{ sequence, successText, toolName, toolArguments }` (http/stdio lanes) |
+| `mock` | started by default in `browser` | `{ sequence, successText, toolName, toolArguments }`; the `browser` lane starts the bundled `dsh-llm-mock` with these (also used by `http`/`stdio`). Set `false` to disable the mock in the `browser` lane (dead port: composer unlocked only) |
 | `desktopExe` | `DSH_DESKTOP_EXE` | Packaged DSH executable for the `desktop` lane |
 
 ## ⚠️ Temp directories and cleanup (this deletes files — read this)
@@ -119,6 +119,8 @@ export default async function ({ page, h, expect, expectClose }) {
 
 > `import { defineSpec } from 'dsh-plugin-e2e'` also works (identity function, purely for readability).
 
+In the `browser` lane the context also carries `mock` — the real `dsh-llm-mock` instance (`{ url, port, requests, close }`), or `null` when `mock: false`. Type text with `h.typeDraft(page, text)`, send with `page.keyboard.press('Enter')`, then assert on `mock.requests` and the rendered reply.
+
 ### `h` helpers
 
 `enableSetting` / `mockPost` / `typeDraft` / `clickAttr` / `click(sel)` / `waitFor(sel)` / `smoke(attr)` / `rects` / `shot(name)` / `golden(name)` / `aria(name)` / `dismissOnboarding`
@@ -132,7 +134,7 @@ Note the argument shapes: `enableSetting(page, key, value)`, `mockPost(page, pat
 
 | Lane | What it does |
 |---|---|
-| `browser` (default) | Real Playwright GUI; includes `golden` pixel comparison (**tolerance-based**: 0.2% by default + stabilization) and `aria` snapshot assertions |
+| `browser` (default) | Real Playwright GUI driven by a real scripted `dsh-llm-mock` (started by default); includes `golden` pixel comparison (**tolerance-based**: 0.2% by default + stabilization) and `aria` snapshot assertions |
 | `http` | Headless: bundled mock as the model, POST directly to the plugin's host routes (no browser, sub-second) |
 | `stdio` | Shipped `sdk` profile driven over stdio JSON-RPC; evidence from the event stream and on-disk session logs |
 | `desktop` (experimental) | Playwright `_electron` launches a packaged DSH desktop; needs `desktopExe` + an isolated home with the plugin installed |
@@ -149,7 +151,7 @@ Note the argument shapes: `enableSetting(page, key, value)`, `mockPost(page, pat
 
 ## Boundaries
 
-Does not vendor the harness, does not depend on the DSH source tree, dev-dependency only. Each run gets its own `DSH_HOME` + random port, so projects and parallel runs don't interfere. The mock provider only unlocks the composer — real business requests are intercepted by your spec's `mockPost`.
+Does not vendor the harness, does not depend on the DSH source tree, dev-dependency only. Each run gets its own `DSH_HOME` + random port, so projects and parallel runs don't interfere. The `browser` lane starts a real scripted `dsh-llm-mock` by default (configurable via `mock`), so the model actually replies; set `mock: false` to fall back to the dead-port mock that only unlocks the composer.
 
 ## License
 

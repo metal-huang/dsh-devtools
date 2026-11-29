@@ -30,7 +30,7 @@ doctor: profile=/home/me/.dsh/profiles/web  plugin=dsh-my-plugin
   ✓ dsh-my-plugin 包版本  dsh-my-plugin@0.1.0
   ✓ dsh-my-plugin dsh.bundle  declared
   ✓ dsh-my-plugin cordis patch  ./cordis.patch.yml
-  ✗ dsh-my-plugin client.js 缺失（UI 不显示）   → 在插件目录执行 build
+  ✗ dsh-my-plugin client 产物缺失（UI 不显示）   → 在插件目录执行 build
 
 === 结论: ✗ 1 个问题 ===
 ```
@@ -73,7 +73,7 @@ dsh-plugin-diagnose --help
 | 包版本 | 装好的 `package.json` 能解析（包未安装时这一行整体跳过） | — |
 | `dsh.bundle` | `dsh.bundle` 已声明 | `⚠ … 无 dsh.bundle`（是库包，或声明形状不对） |
 | patch 文件 | `dsh.bundle.patch` 是字符串**且**该文件在包内存在；`patch` 不是字符串时不出这一行 | `✗ … cordis patch 文件缺失`，提示检查 `files` / patch 路径 |
-| `client.js` | 仅当包声明了 `dsh.bundle` **且**（`dsh.client` 或 `exports["./client"]` 或 `exports["."]`）时检查，文件必须存在 | `✗ … client.js 缺失（UI 不显示）`，提示在插件目录执行 build |
+| `client.js` | 仅当包声明了 `dsh.bundle` **且**（`dsh.client` 或 `exports["./client"]`）时检查；产物位于 `exports["./client"]` 声明的路径即通过，否则回退根 `client.js`（声明路径缺失或未声明路径都会回退） | `✗ … client 产物缺失（UI 不显示）`，提示在插件目录执行 build |
 
 没有 `dsh.bundle` 的包完全跳过 `client.js` 检查，所以普通库包不会被误报「缺 client」。
 

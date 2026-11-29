@@ -31,7 +31,7 @@ export default {
   plugin: '.',                       // 目标插件目录（含 package.json + dsh.bundle）
   spec: 'e2e/preview-dock.spec.mjs',
   out: '.tmp/e2e',                   // 截图 / trace / events
-  channel: 'msedge',                 // 'msedge'（系统 Edge）| 'chromium'（需 install-browser）
+  channel: 'chromium',               // 'chromium'（自带，需 install-browser；默认）| 'msedge'（系统 Edge）
   // lane: 'browser',                // 'browser'（默认）| 'http' | 'stdio' | 'desktop'
   // trace: 'on-failure',            // 'always' | 'off'
   // failOnPageError: false,         // true：出现 pageerror / console.error 判失败
@@ -51,7 +51,7 @@ export default {
 | `spec` | `e2e/spec.mjs` | spec 文件 |
 | `out` | `.tmp/e2e` | 截图 / trace / events 落这里 |
 | `lane` | `'browser'` | `browser` / `http` / `stdio` / `desktop` |
-| `channel` | — | `msedge`（系统 Edge）/ `chromium`（需 `install-browser`） |
+| `channel` | `chromium` | `chromium`（自带，需 `install-browser`）/ `msedge`（系统 Edge） |
 | `headless` | `true` | 建议显式 `true`：可见浏览器烧 CPU、抢焦点 |
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` 时 pageerror / console.error 判失败 |
@@ -60,7 +60,7 @@ export default {
 | `maxParallel` | 按 CPU 折算 | 并发槽容量，`0` = 不限 |
 | `keepHome` | `false` | 保留**自建**的临时 home |
 | `keepOnFailure` | `false` | 失败时保留实例 |
-| `mock` | — | `{ sequence, successText, toolName, toolArguments }`（http/stdio 通道） |
+| `mock` | `browser` 默认启动 | `{ sequence, successText, toolName, toolArguments }`；`browser` 通道据此真起自带 `dsh-llm-mock`（`http`/`stdio` 也用）。设为 `false` 时 `browser` 通道不启 mock（死端口，仅解锁输入框） |
 | `desktopExe` | `DSH_DESKTOP_EXE` | `desktop` 通道的打包版 DSH 可执行文件 |
 
 ## ⚠️ 临时目录与清理（会删文件，务必看）
@@ -119,6 +119,8 @@ export default async function ({ page, h, expect, expectClose }) {
 
 > 也支持 `import { defineSpec } from 'dsh-plugin-e2e'` 包裹（恒等函数，仅为可读性）。
 
+`browser` 通道的上下文还带 `mock`——真实 `dsh-llm-mock` 实例（`{ url, port, requests, close }`），`mock: false` 时为 `null`。用 `h.typeDraft(page, text)` 输入，`page.keyboard.press('Enter')` 发送，再断言 `mock.requests` 与页面上的回复。
+
 ### `h` 助手
 
 `enableSetting` / `mockPost` / `typeDraft` / `clickAttr` / `click(sel)` / `waitFor(sel)` / `smoke(attr)` / `rects` / `shot(name)` / `golden(name)` / `aria(name)` / `dismissOnboarding`
@@ -132,7 +134,7 @@ export default async function ({ page, h, expect, expectClose }) {
 
 | 通道 | 做什么 |
 |---|---|
-| `browser`（默认） | Playwright 真 GUI；含 `golden` 像素比对（**容差**：默认允许 0.2% 像素差 + 稳定化）与 `aria` 快照断言 |
+| `browser`（默认） | Playwright 真 GUI，由默认真起、可脚本化的 `dsh-llm-mock` 驱动；含 `golden` 像素比对（**容差**：默认允许 0.2% 像素差 + 稳定化）与 `aria` 快照断言 |
 | `http` | headless：自带 mock 当模型，直接 POST 插件 host 路由（无浏览器、秒级） |
 | `stdio` | shipped `sdk` profile 经 stdio JSON-RPC 驱动；证据取自事件流与磁盘会话日志 |
 | `desktop`（实验） | Playwright `_electron` 启动打包版 DSH 桌面；需 `desktopExe` + 装好插件的隔离 home |
@@ -149,7 +151,7 @@ export default async function ({ page, h, expect, expectClose }) {
 
 ## 边界
 
-不 vendor harness、不依赖 DSH 源码树、仅作 devDependency。每次 run 独立 `DSH_HOME` + 随机端口，多项目 / 并行互不干扰。mock provider 只解锁输入框，真正的业务请求由你 spec 里的 `mockPost` 拦截。
+不 vendor harness、不依赖 DSH 源码树、仅作 devDependency。每次 run 独立 `DSH_HOME` + 随机端口，多项目 / 并行互不干扰。`browser` 通道默认真起可脚本化的 `dsh-llm-mock`（可用 `mock` 配置），模型会真回复；设 `mock:false` 则回落到只解锁输入框的死端口 mock。
 
 ## 许可证
 

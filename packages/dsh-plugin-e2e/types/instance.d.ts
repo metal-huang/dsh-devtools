@@ -32,6 +32,10 @@ export declare function startInstance(opts: {
   extraPatch?: string
   dshCli?: string
   keepHome?: boolean
+  /** 注入的 mock provider 的 baseURL（指向 dsh-llm-mock）；缺省回落到死端口，仅解锁输入框。 */
+  mockBaseURL?: string
+  /** 并发槽容量；0 = 不限。 */
+  maxParallel?: number
 }): Promise<{
   url: string
   dshHome: string
