@@ -29,6 +29,13 @@ test('CI 使用工作区绝对路径调用 DSH CLI', () => {
   assert.doesNotMatch(ciWorkflow, /DSH_CLI: node_modules\/\.bin\/dsh/)
 })
 
+test('CI 使用预装 Chrome，不下载 Playwright 浏览器', () => {
+  assert.match(ciWorkflow, /DSH_E2E_CHANNEL: chrome/)
+  assert.match(ciWorkflow, /- run: google-chrome --version/)
+  assert.doesNotMatch(ciWorkflow, /dsh-plugin-e2e install-browser/)
+  assert.doesNotMatch(ciWorkflow, /DSH_E2E_CHANNEL: chromium/)
+})
+
 test('dry-run 不查询已发布版本，并逐包传入 npm publish --dry-run', () => {
   const loopStart = publishScript.indexOf('// ---- 逐包按序发布 ----')
   const loopEnd = publishScript.indexOf('if (failed) process.exit(1)', loopStart)
