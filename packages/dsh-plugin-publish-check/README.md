@@ -134,7 +134,7 @@ Every non-wildcard entry must exist on disk; a missing one is a **warning** (del
 |---|---|
 | `dsh.bundle` present | ok; the package is treated as a DSH plugin |
 | `dsh.bundle.patch` | if it is a string, the file must exist — error otherwise |
-| client artifact | if `dsh.client` or `exports['./client']` is set: pass when the artifact exists at the path declared by `exports['./client']` (string / conditional object / array — any form); otherwise fall back to a root `client.js` (whether the declared path is missing or no path is declared); only when neither exists is it an error (`UI 不显示`), with the detail pointing at the declared path (or `client.js`) |
+| client artifact | if `dsh.client` or `exports['./client']` is set: pass when the artifact exists at the path declared by `exports['./client']` (a string, an array of supported entries, or `default` / `import` / `require` / `node` condition objects; other conditions are not resolved); otherwise fall back to a root `client.js` (whether the declared path is missing or no path is declared); only when neither exists is it an error (`UI 不显示`), with the detail pointing at the declared path (or `client.js`) |
 
 **No `dsh.bundle` means "library / tooling package", not a broken plugin.** In that case the bundle checks are skipped and a `包类型 非 DSH 插件包` ok line is recorded instead — no false positives.
 

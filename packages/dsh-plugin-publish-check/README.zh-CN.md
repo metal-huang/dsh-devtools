@@ -134,7 +134,7 @@ const r = checkPublish('packages/my-plugin', { pack: true })
 |---|---|
 | 有 `dsh.bundle` | 通过；该包按 DSH 插件对待 |
 | `dsh.bundle.patch` | 若是字符串，文件必须存在，否则错误 |
-| client 产物 | 若设了 `dsh.client` 或 `exports['./client']`：产物位于 `exports['./client']` 声明的路径（字符串 / 条件对象 / 数组任一写法）即通过；否则回退根 `client.js`（声明路径缺失或未声明路径都会回退）；两者都不存在才报错（`UI 不显示`），detail 指向声明路径（或 `client.js`） |
+| client 产物 | 若设了 `dsh.client` 或 `exports['./client']`：产物位于 `exports['./client']` 声明的路径即通过；支持字符串、由受支持条目组成的数组，以及 `default` / `import` / `require` / `node` 条件对象，其它条件不解析；否则回退根 `client.js`（声明路径缺失或未声明路径都会回退）；两者都不存在才报错（`UI 不显示`），detail 指向声明路径（或 `client.js`） |
 
 **没有 `dsh.bundle` 表示「库/工具包」，不是「插件坏了」。** 这种情况跳过 bundle 相关检查，改记一行 `包类型 非 DSH 插件包` 的通过项——不误报。
 

@@ -66,12 +66,12 @@ CLI 注入：`{ page, h, expect, expectClose, emit, instance, mock }`
 5. **上下文型 UI**：某些插件（如 dsh-subagent-resume）的 UI 只在特定上下文（子代理子会话）渲染；普通会话断言不到时，用其客户端注入的 `style[data-plugin]` 等 DOM 证据做"已装载"smoke。
 
 ## 七、CI（模板）
-Linux 无桌面也能跑：`dsh web` 可无头启动，`browser` 通道默认 `chromium`，模型由自带 `dsh-llm-mock` 真起（无需系统 Edge、无需真实 key），因此在**云端 Ubuntu + chromium** 上即可跑完整闭环。CI 模板**已存在**，直接用现成的，不要另起炉灶：
+Linux 无桌面也能跑：`dsh web` 可无头启动，`browser` 通道默认 `chromium`，模型由自带 `dsh-llm-mock` 真起（无需系统 Edge、无需真实 key），因此在**云端 Ubuntu + chromium** 上即可跑完整闭环。
 
-- `docs/test/ci/e2e-web.yml`（ubuntu-24.04 + chromium）：`npm ci` → `npm run build` → 钉版本装 `@deepseek-ai/dsh` → `npx playwright install --with-deps chromium` → 装 `fonts-noto-cjk` → `npx dsh-plugin-e2e run --channel chromium`，产物 `.tmp/e2e` 上传 artifact。
-- `docs/test/ci/e2e-desktop.yml`（Windows + `_electron`，实验）：跑打包版 DSH 桌面，需 `desktopExe`。
+- **可直接参考**：`docs/test/ci/e2e-web.yml`（ubuntu-24.04 + chromium）：`npm ci` → `npm run build` → 钉版本装 `@deepseek-ai/dsh` → `npx playwright install --with-deps chromium` → 装 `fonts-noto-cjk` → `npx dsh-plugin-e2e run --channel chromium`，产物 `.tmp/e2e` 上传 artifact。
+- **不是可直接运行的模板**：`docs/test/ci/e2e-desktop.yml` 只是 Windows + `_electron` 的占位草案。desktop 驱动虽已实现，仍需自行准备打包版 `desktopExe` 和已装插件的隔离 home，并在 config 里设 `lane:'desktop'`；该文件没有补齐这些条件。
 
-> 具体步骤以 `docs/test/ci/*.yml` 为准，本节不再重复内联 YAML。
+> web 步骤以 `docs/test/ci/e2e-web.yml` 为准；desktop 草案不要原样放进 CI。
 
 ## 九 · 两种通道、金标准与 CI（P1 进展）
 - `lane:'browser'`（默认）：Playwright 真 GUI，模型由默认真起、可脚本化的 `dsh-llm-mock` 提供（`mock:false` 关闭）；金标准 `h.golden(name)`（像素**容差比对**：默认允许 0.2% 像素差，并稳定化=关动画/等字体，降跨机器误报）、`h.aria(name)`（aria 快照文本比对）。
@@ -79,7 +79,7 @@ Linux 无桌面也能跑：`dsh web` 可无头启动，`browser` 通道默认 `c
 - `lane:'http'`：headless 行为通道——自带 mock 当模型 + 直接 POST 插件 host 路由断言（无浏览器、秒级）。
 - `lane:'stdio'`：真行为通道——启动 shipped `sdk` profile，用 **stdio JSON-RPC** 驱动真实 harness，模型走自带 mock；证据取自 JSON-RPC **事件流**（会话日志是 zstd 压缩的）。注意：依赖 `webServer` 服务的插件（如带 HTTP 路由的）在 sdk 下不激活，属预期。
 - 自带 mock server：`dsh-plugin-e2e mock-server`；序列 success/stall/tool_call（`/v1/models` + `/v1/chat/completions` SSE/JSON）。
-- CI 模板：`docs/test/ci/e2e-web.yml`（ubuntu/chromium）、`e2e-desktop.yml`（windows `_electron`，驱动已实现 `runDesktopLane`）。
+- CI 文档：`docs/test/ci/e2e-web.yml` 是可参考的 Ubuntu/Chromium 模板；`e2e-desktop.yml` 仅为桌面占位草案，缺少 desktopExe、隔离 home 等必要条件，不能原样运行。
 - Linux 从 npm 起 web **实测可行且已端到端跑通**：`npm i @deepseek-ai/dsh@0.2.2-rc.5`（**必须钉版本**）→ `dsh --profile web --no-open` 无桌面可起；再装 Playwright chromium + 系统库（`libnss3 libnspr4 …`）、给隔离 home **seed 一个默认工作区**（否则输入框禁用"Choose a workspace to start"），preview-dock **browser lane 在 WSL Linux PASS**（截图/trace 产出）。⚠️ 坑：`dsh-web-app` 的 npm `latest` 指向过期坏版本 `0.0.1-rc.1`（E404）；另 WSL 默认缺中文字体（豆腐块，纯视觉，装 `fonts-noto-cjk` 即可）。
 - 已完成：stdio 通道 + electron 桌面驱动（实验，需 `desktopExe`）。
 - **Linux 依赖清单（Ubuntu/Debian）**：`libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2`（chromium 运行库）+ **`fonts-noto-cjk`（否则中文截图豆腐块/□□□）**。`npx playwright install --with-deps chromium` 会装浏览器本体及多数系统库，但**不含 CJK 字体**，需单独 `apt-get install fonts-noto-cjk`。
