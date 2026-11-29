@@ -8,6 +8,29 @@ import { pathToFileURL } from 'node:url'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const PORT_ZERO_MAX_ATTEMPTS = 5
 
+// Fetch 规范定义的 bad port 单源；isolated-env 也复用这里的判断，避免两边名单漂移。
+// 只导出冻结数组和判断函数，内部 Set 不暴露给调用方修改。
+export const FETCH_BAD_PORTS = Object.freeze([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102,
+  103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465,
+  512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993,
+  995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
+  6669, 6679, 6697, 10080,
+])
+const FETCH_BAD_PORT_SET = new Set(FETCH_BAD_PORTS)
+
+export function isFetchBadPort(port) {
+  return FETCH_BAD_PORT_SET.has(Number(port))
+}
+
+/** 显式端口在创建 server / home / slot / 子进程之前调用，错误同时带端口与 Fetch 拒绝原因。 */
+export function assertFetchAllowedPort(port) {
+  if (!isFetchBadPort(port)) return
+  const err = new Error(`端口 ${port} 是 Fetch API bad port，浏览器会拒绝请求；请选择其它非 0 端口`)
+  err.code = 'ERR_FETCH_BAD_PORT'
+  throw err
+}
+
 /**
  * @param {{port?:number,host?:string,sequence?:string[],repeatLast?:boolean,successText?:string,chunkSize?:number,chunkDelayMs?:number,toolName?:string,toolArguments?:string,stallMs?:number}} opts
  * @returns {Promise<{port:number,url:string,requests:any[],close:()=>Promise<void>}>}
@@ -15,6 +38,7 @@ const PORT_ZERO_MAX_ATTEMPTS = 5
 export async function startMockServer(opts = {}) {
   const host = opts.host ?? '127.0.0.1'
   const port = opts.port ?? Number(process.env.MOCK_PORT ?? 8123)
+  assertFetchAllowedPort(port)
   const sequence =
     opts.sequence ?? (process.env.MOCK_SEQUENCE ?? 'success').split(',').filter(Boolean)
   const successText = opts.successText ?? process.env.MOCK_SUCCESS_TEXT ?? '已按指令完成。'
@@ -228,13 +252,26 @@ async function closePartiallyStartedServer(server) {
 }
 
 /**
- * 临时 probe：在 host 上 listen(0) 取一个系统分配的端口，然后关闭 probe 并返回该端口。
+ * 临时 probe：在 host 上 listen(0) 取一个系统分配的端口，然后关闭 probe。
  * 用于规避 WSL2 virtioproxy 下“真实 server 自己 listen(0)”后连接被拒的问题。
- * probe 启动错误或关闭错误都会 reject，不静默吞掉。
+ * 若系统分到 Fetch bad port，丢弃后重新 probe；最多 5 次，避免返回 listen 成功但 fetch 失败的端口。
+ * 单次 probe 的启动错误或关闭错误都会 reject，不静默吞掉。
  * @param {string} host 监听地址
  * @returns {Promise<number>}
  */
-function probeFreePort(host) {
+async function probeFreePort(host) {
+  let lastBadPort
+  for (let attempt = 1; attempt <= PORT_ZERO_MAX_ATTEMPTS; attempt += 1) {
+    const picked = await probeFreePortOnce(host)
+    if (!isFetchBadPort(picked)) return picked
+    lastBadPort = picked
+  }
+  throw new Error(
+    `port:0 probe 连续 ${PORT_ZERO_MAX_ATTEMPTS} 次取得 Fetch bad port（最后为 ${lastBadPort}）；请重试`,
+  )
+}
+
+function probeFreePortOnce(host) {
   return new Promise((resolve, reject) => {
     const probe = createServer()
     let settled = false

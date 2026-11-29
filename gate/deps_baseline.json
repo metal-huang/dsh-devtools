@@ -2,6 +2,7 @@
   "edges": [
     "dsh-plugin-bench -> dsh-plugin-e2e",
     "dsh-plugin-diagnose -> dsh-plugin-compat",
+    "dsh-isolated-env -> dsh-llm-mock",
     "dsh-plugin-e2e -> dsh-isolated-env",
     "dsh-plugin-e2e -> dsh-llm-mock",
     "dsh-plugin-e2e -> dsh-plugin-ui-actions",

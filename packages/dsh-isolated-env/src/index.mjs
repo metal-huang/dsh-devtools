@@ -21,21 +21,31 @@ import os, { tmpdir } from 'node:os'
 import { join, dirname, resolve, parse, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
+import { assertFetchAllowedPort, isFetchBadPort } from 'dsh-llm-mock'
 
 /** 默认安装版 dsh CLI；可用 DSH_CLI 覆盖。不内置任何机器绝对路径。 */
 export const DEFAULT_DSH_CLI =
   process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
 
-/** 预留一个 loopback 端口再释放。 */
+const FREE_PORT_MAX_ATTEMPTS = 5
+
+/** 预留一个 loopback 端口再释放；Fetch bad port 直接丢弃，最多尝试 5 次。 */
 export async function freePort() {
-  const srv = net.createServer()
-  await new Promise((resolve, reject) => {
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', resolve)
-  })
-  const port = srv.address().port
-  await new Promise((resolve, reject) => srv.close((e) => (e ? reject(e) : resolve())))
-  return port
+  let lastBadPort
+  for (let attempt = 1; attempt <= FREE_PORT_MAX_ATTEMPTS; attempt += 1) {
+    const srv = net.createServer()
+    await new Promise((resolve, reject) => {
+      srv.once('error', reject)
+      srv.listen(0, '127.0.0.1', resolve)
+    })
+    const port = srv.address().port
+    await new Promise((resolve, reject) => srv.close((e) => (e ? reject(e) : resolve())))
+    if (!isFetchBadPort(port)) return port
+    lastBadPort = port
+  }
+  throw new Error(
+    `freePort 连续 ${FREE_PORT_MAX_ATTEMPTS} 次取得 Fetch bad port（最后为 ${lastBadPort}）；请重试`,
+  )
 }
 
 function baseEnv(dshHome) {
@@ -824,6 +834,8 @@ export function shouldRemoveHome({ ownHome, keepHome } = {}) {
  * @returns {Promise<{url:string, dshHome:string, port:number, stop:()=>Promise<void>, log:()=>string}>}
  */
 export async function startInstance(opts) {
+  // 禁用端口必须先于 home 登记、slot、目录与进程等一切副作用失败。
+  assertFetchAllowedPort(opts.port)
   const pluginDir = opts.plugin
   const dshCli = opts.dshCli || DEFAULT_DSH_CLI
   const profileName = opts.profileName || 'e2e'

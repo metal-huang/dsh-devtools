@@ -57,6 +57,9 @@ MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
 | 导出 | 签名 | 返回 |
 |---|---|---|
 | `startMockServer(opts?)` | `opts` 可省略 | `Promise<{ port, url, requests, close }>` |
+| `FETCH_BAD_PORTS` | 冻结的 `number[]` | Fetch 定义的 bad port 单源，`dsh-isolated-env` 也复用它 |
+| `isFetchBadPort(port)` | `number` | 端口被 Fetch 禁用时返回 `true` |
+| `assertFetchAllowedPort(port)` | `number` | 禁用端口抛出带端口与原因的 `ERR_FETCH_BAD_PORT` |
 
 返回对象：
 
@@ -71,7 +74,7 @@ MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
 
 | 选项 | 环境变量兜底 | 默认 | 说明 |
 |---|---|---|---|
-| `port` | `MOCK_PORT` | `8123` | 监听端口；`0` 表示自动选空闲端口 |
+| `port` | `MOCK_PORT` | `8123` | 监听端口；`0` 跳过 Fetch 禁用端口，每轮真实监听最多 probe 5 次；若叠加 5 次 `EADDRINUSE` 重试，总上限为 25 次。显式传入 6566 等禁用端口会在 `listen` 前拒绝 |
 | `host` | — | `'127.0.0.1'` | 绑定地址 |
 | `sequence` | `MOCK_SEQUENCE`（逗号分隔） | `['success']` | 行为序列，每次请求消费一个 |
 | `successText` | `MOCK_SUCCESS_TEXT` | `'已按指令完成。'` | `success` 时流式回传的文本 |
@@ -109,7 +112,8 @@ MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
 
 ## 注意事项与坑
 
-- **默认端口是固定的（8123）。** 上一次的 mock 还活着占着端口就会 `EADDRINUSE`；直接运行的路径会打印提示，让你换 `MOCK_PORT` 或先杀掉旧进程。测试里传 `port: 0` 可以彻底避开这个问题。
+- **默认端口是固定的（8123）。** 上一次的 mock 还活着占着端口就会 `EADDRINUSE`；直接运行的路径会打印提示，让你换 `MOCK_PORT` 或先杀掉旧进程。`port: 0` 在真实监听遇到 `EADDRINUSE` 竞争时最多重试 5 次。
+- **绝不返回 Fetch bad port。** 显式非 0 禁用端口在创建 server 前失败；`port: 0` probe 遇到禁用端口会丢弃并重试。每轮真实监听最多 probe 5 次，叠加 5 次 `EADDRINUSE` 重试时总上限为 25 次，避免 6566 这类端口 listen 成功、随后 fetch 却拒绝请求。
 - **序列是按 server 实例有状态的。** 每次 `startMockServer` 都从索引 0 开始，但一个长命的 server 会一直消费——第二个期望 `success` 的测试可能拿到第一个测试留下的进度。每个测试起一个新 server，或者自己算好序列。
 - **`stall` 只有流式才挂住。** 传 `stream: false` 时它和 `success` 无法区分。
 - **`stallMs` 默认 10 分钟**，比多数测试超时都长。定时器带 `unref`，且客户端断开时会被清掉，所以关掉的请求不会吊住进程。

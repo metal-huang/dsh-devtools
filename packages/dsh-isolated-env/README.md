@@ -64,7 +64,7 @@ All of these are real named exports of the package root (`./src/index.mjs`).
 | Export | Purpose |
 |---|---|
 | `startInstance(opts)` | Start one instance; resolves to `{ url, dshHome, port, stop, log }` |
-| `freePort()` | Reserve a loopback port, release it, return the number |
+| `freePort()` | Reserve a loopback port, release it, and return it; skip Fetch bad ports (at most 5 probes) |
 | `seedWorkspace(home)` | Write a default `workspace.json` (no-op if one exists) |
 | `mockPatch(baseURL)` | The `cordis.patch.yml` text for the mock provider |
 | `DEFAULT_DSH_CLI` | `DSH_CLI` env, else `dsh.cmd` on Windows / `dsh` elsewhere |
@@ -86,7 +86,7 @@ All eleven, with the defaults read from the source:
 | `plugin` | **required** | Target plugin directory; its `package.json` `name` is what gets linked |
 | `home` | self-created temp dir | Explicit `DSH_HOME`; registered and skipped by this library's cleanup |
 | `profileName` | `'e2e'` | Profile name (also the directory under `profiles/`) |
-| `port` | random | Fixed port; normally leave unset |
+| `port` | random | Fixed port; normally leave unset. Fetch bad ports such as `6566` fail before home, slot, or process side effects |
 | `timeoutMs` | `90000` | How long to wait for `dsh web: http://...` |
 | `dshCli` | `DEFAULT_DSH_CLI` | The dsh executable to spawn |
 | `mockBaseURL` | `http://127.0.0.1:9/v1` | `baseURL` of the injected mock provider (point it at `dsh-llm-mock`) |
@@ -171,7 +171,7 @@ It only ever looks at names starting with `OWN_PREFIXES` (`dsh-isolated-env-`, `
 - **The profile step is the usual first failure.** If `dsh` is missing or `DSH_CLI` is wrong you get `创建 profile 失败(code=...)` plus the resolved CLI path and a hint. Windows desktop builds usually live at `...\resources\runtime\cli\bin\dsh.cmd`.
 - **`DSH_CLI` must be a runnable command**, not a directory. On Windows the child is spawned through `shell: true`, so a `.cmd` shim works.
 - **The mock provider only unlocks the composer.** It is not a real model; `mockBaseURL` defaults to `http://127.0.0.1:9/v1` (a dead port) on purpose. Point it at `dsh-llm-mock` if you need scripted replies.
-- **`freePort()` is reserve-then-release**, so it is inherently racy. Pass `port` when you need certainty.
+- **`freePort()` is reserve-then-release**, so it is inherently racy. It reuses `dsh-llm-mock`'s Fetch bad-port list and retries at most 5 times rather than returning a blocked port. Pass `port` when you need certainty; an explicit bad port is rejected before any home, slot, or process side effect.
 - **The readiness signal is a stdout/stderr regex** (`dsh web: <url>`). If DSH changes that line the instance will time out, not fail fast — check `inst.log()`.
 - **`keepHome: true` also registers the home as a user asset.** Otherwise the very next `sweep()` — yours or another process's — would treat a home you deliberately kept as garbage.
 - **`sweep()` takes milliseconds (`olderThanMs`), the CLI takes minutes** (`--older-than`). The name is a historical artifact; it is not being renamed because that would be a breaking change.

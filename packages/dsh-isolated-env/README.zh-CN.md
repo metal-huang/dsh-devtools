@@ -64,7 +64,7 @@ try {
 | 导出 | 用途 |
 |---|---|
 | `startInstance(opts)` | 起一个实例，返回 `{ url, dshHome, port, stop, log }` |
-| `freePort()` | 预留一个 loopback 端口再释放，返回端口号 |
+| `freePort()` | 预留一个 loopback 端口再释放；跳过 Fetch bad port，最多 probe 5 次 |
 | `seedWorkspace(home)` | 写入默认 `workspace.json`（已存在则什么都不做） |
 | `mockPatch(baseURL)` | mock provider 的 `cordis.patch.yml` 文本 |
 | `DEFAULT_DSH_CLI` | 取 `DSH_CLI` 环境变量，否则 Windows 的 `dsh.cmd` / 其他平台的 `dsh` |
@@ -86,7 +86,7 @@ try {
 | `plugin` | **必填** | 目标插件目录；被 link 的是它 `package.json` 里的 `name` |
 | `home` | 自建临时目录 | 显式 `DSH_HOME`；登记后由本库清理路径跳过 |
 | `profileName` | `'e2e'` | profile 名（也是 `profiles/` 下的目录名） |
-| `port` | 随机 | 固定端口；一般不用设 |
+| `port` | 随机 | 固定端口；一般不用设。6566 等 Fetch bad port 会在 home、slot、进程副作用前报错 |
 | `timeoutMs` | `90000` | 等 `dsh web: http://...` 的时长 |
 | `dshCli` | `DEFAULT_DSH_CLI` | 要 spawn 的 dsh 可执行文件 |
 | `mockBaseURL` | `http://127.0.0.1:9/v1` | 注入的 mock provider 的 `baseURL`（指向 `dsh-llm-mock` 即可用） |
@@ -171,7 +171,7 @@ npx dsh-isolated-env reset-slots              # 直接删掉槽目录本身
 - **profile 那一步通常就是第一个报错点。** 没装 `dsh` 或 `DSH_CLI` 指错时会得到 `创建 profile 失败(code=...)`，并附上解析出的 CLI 路径和提示。Windows 桌面版一般在 `...\resources\runtime\cli\bin\dsh.cmd`。
 - **`DSH_CLI` 必须是可执行的命令**，不是目录。Windows 上子进程经 `shell: true` 启动，所以 `.cmd` shim 可用。
 - **mock provider 只负责让输入框可用**，它不是真模型；`mockBaseURL` 默认故意指向死端口 `http://127.0.0.1:9/v1`。需要脚本化回复就指向 `dsh-llm-mock`。
-- **`freePort()` 是"先预留再释放"**，天生有竞态。要确定就显式传 `port`。
+- **`freePort()` 是"先预留再释放"**，天生有竞态。它复用 `dsh-llm-mock` 的 Fetch bad-port 名单，最多重试 5 次，不返回禁用端口。要确定就显式传 `port`；显式禁用端口会在任何 home、slot、进程副作用前拒绝。
 - **就绪信号是一个 stdout/stderr 正则**（`dsh web: <url>`）。如果 DSH 改了这行输出，实例会超时而不是快速失败——去看 `inst.log()`。
 - **`keepHome: true` 也会把 home 登记为用户资产。** 否则下一次 `sweep()`——你的或别的进程的——就会把你特意留下的 home 当垃圾清掉。
 - **`sweep()` 收毫秒（`olderThanMs`），CLI 收分钟**（`--older-than`）。这个名字是历史遗留，不改是因为改名属于破坏性变更。
