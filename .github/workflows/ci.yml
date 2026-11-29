@@ -21,8 +21,8 @@ jobs:
       - run: npm i -D @deepseek-ai/dsh@0.2.2-rc.5
       - run: npx dsh-plugin-e2e install-browser
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
-      - name: Self-hosted e2e smoke (scaffold -> build -> e2e)
+      - name: Toolchain e2e smoke (generated plugin, not repo product)
         env:
-          DSH_CLI: node_modules/.bin/dsh
+          DSH_CLI: ${{ github.workspace }}/node_modules/.bin/dsh
           DSH_E2E_CHANNEL: chromium
         run: npm run e2e:smoke

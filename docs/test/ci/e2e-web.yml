@@ -20,7 +20,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
       - name: Run E2E (browser lane, chromium)
         env:
-          DSH_CLI: node_modules/.bin/dsh
+          DSH_CLI: ${{ github.workspace }}/node_modules/.bin/dsh
           DSH_E2E_HOME: ${{ runner.temp }}/dsh-e2e-home
         run: npx dsh-plugin-e2e run --config e2e.config.mjs --channel chromium
       - uses: actions/upload-artifact@v4

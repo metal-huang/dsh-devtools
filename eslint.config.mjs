@@ -12,6 +12,7 @@ export default [
   {
     ignores: [
       '**/node_modules/**',
+      '.agents/worktrees/**',
       '.tmp/**',
       'gate/reports/**',
       'coverage/**',

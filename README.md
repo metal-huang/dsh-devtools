@@ -82,6 +82,8 @@ npm run publish:dry    # per-package npm publish --dry-run
 npm run publish:packages  # real publish, dependency order, stops on first failure
 ```
 
+**What `e2e:smoke` proves:** it uses this repo's `scaffold-kit` to generate a temporary plugin, then drives a real isolated DSH and browser with this repo's own E2E/mock tools. This is a **toolchain self-check**, not a product self-test: the generated plugin is not one of this repository's published packages, and this command does not establish E2E coverage of the repository's own product behavior.
+
 - `gate/` — this repo's own gate (lint / duplication / format / dependency edges / consumer smoke).
 - `docs/` — specs, test notes, backlog.
 - `AGENTS.md` — rules for agents and humans working here.
