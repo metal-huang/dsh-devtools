@@ -11,7 +11,7 @@ import {
   assertSafeHome,
   registerUserHome,
 } from 'dsh-isolated-env'
-import { runStdioLane } from './stdio.mjs'
+import { runStdioLane, cleanupStdioResources } from './stdio.mjs'
 import {
   launchBrowser,
   dismissOnboarding,
@@ -29,6 +29,13 @@ import {
 import { createPerception } from './perception.mjs'
 import { startBrowserMock } from './browser-mock.mjs'
 import { expect, expectClose } from './index.mjs'
+import {
+  createAbortState,
+  createCleanupBook,
+  createLaneFinalizer,
+  installSignalHandlers,
+  say,
+} from './lifecycle.mjs'
 
 const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
   run --config <e2e.config.mjs> [--channel msedge|chromium] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
@@ -38,8 +45,6 @@ const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
   init --dir <目标目录>           生成 e2e 配置示例
   mock-server                     启动自带 OpenAI 兼容 mock server
   --help, -h                      显示本帮助`
-
-const say = (...a) => (process.env.DSH_E2E_JSON ? console.error(...a) : console.log(...a))
 
 function parseArgs(argv) {
   const out = { _: [] }
@@ -105,6 +110,19 @@ function finishSpec(p, config, pageErrors, consoleErrors) {
   assertNoPageErrors(config, pageErrors, consoleErrors)
 }
 
+function captureLaneError(p, error) {
+  const text = String((error && error.stack) || error)
+  p.emit('error', 'fail', { error: text })
+  return text
+}
+
+async function exitAfterFinalize(finalize, signals, failed) {
+  const result = await finalize(failed ? 1 : 0)
+  signals.dispose()
+  // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
+  process.exit(result.exitCode)
+}
+
 /**
  * 跑完自动清理残留临时 home（默认开启，可用 DSH_E2E_NO_SWEEP=1 或 --no-sweep 关掉）。
  * olderThanMs 用本次运行开始时间，只清"比本次更早"的残留：不碰自己、也不碰别的在跑实例
@@ -112,36 +130,7 @@ function finishSpec(p, config, pageErrors, consoleErrors) {
  */
 async function autoSweep(args, startedAt) {
   if (args['no-sweep'] || process.env.DSH_E2E_NO_SWEEP === '1') return null
-  try {
-    return await sweep({ olderThanMs: Math.max(0, Date.now() - startedAt) })
-  } catch {
-    return null
-  }
-}
-
-async function finishLane(onDone) {
-  if (onDone) reportSweep(await onDone())
-}
-
-function reportSweep(r) {
-  if (!r) return
-  if (r.wouldRemove?.length) {
-    say(`[sweep][dry-run] 计划清理: ${r.wouldRemove.length} 个（未删除，实际释放 0.0MB）`)
-  }
-  if (r.removed.length) {
-    const mb = (r.freedBytes / 1024 / 1024).toFixed(1)
-    say(`[sweep] 清理残留临时 home: ${r.removed.length} 个，释放 ${mb}MB`)
-  }
-  if (r.skipped.length) {
-    const by = Object.values(r.skippedReasons || {}).reduce(
-      (a, k) => ((a[k] = (a[k] || 0) + 1), a),
-      {},
-    )
-    const detail = Object.entries(by)
-      .map(([k, v]) => `${k}=${v}`)
-      .join(' ')
-    say(`[sweep] 跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}`)
-  }
+  return sweep({ olderThanMs: Math.max(0, Date.now() - startedAt) })
 }
 
 async function reportKeptInstance(instance) {
@@ -245,18 +234,56 @@ async function main() {
   let error
   const pageErrors = []
   const consoleErrors = []
-  // SIGINT/SIGTERM 也回收实例与 mock（finally 在默认信号终止时不会执行）。
-  const onSignal = async (sig) => {
-    try {
-      // 先杀"启动在途"的子进程（instance 还没赋值时也能回收），再 stop 已就绪实例。
-      await killActiveInstances()
-      if (instance) await instance.stop()
-      if (browserMock) await browserMock.close()
-    } catch {}
-    process.exit(sig === 'SIGINT' ? 130 : 143)
-  }
-  process.once('SIGINT', onSignal)
-  process.once('SIGTERM', onSignal)
+  const cleanup = createCleanupBook()
+  const traceMode = config.trace || 'on-failure'
+  const finalize = createLaneFinalizer({
+    cleanup,
+    p,
+    onDone: () => autoSweep(args, startedAt),
+    label: 'dsh-e2e',
+    clean: async (signal) => {
+      await cleanup.run('browser.trace', async () => {
+        if (!browserBox) return
+        if (traceMode === 'always' || (failed && traceMode !== 'off')) {
+          await p.stopTrace(browserBox.context) // 保存 trace.zip
+        } else {
+          await browserBox.context.tracing.stop() // 成功且非 always：丢弃 trace
+        }
+      })
+      await cleanup.run('browser.close', () => browserBox?.browser.close())
+      if (signal) {
+        // instance 尚未赋值时也回收启动在途的子进程；结果数组里的 rm 失败同样入账。
+        await cleanup.run('instance:active', () => killActiveInstances())
+      }
+      const keep = args['keep-on-failure'] || config.keepOnFailure
+      if (instance && !(!signal && failed && keep)) {
+        await cleanup.run('instance.stop', () => instance.stop())
+        p.emit('instance:stop', 'ok', {})
+      } else if (instance) {
+        await cleanup.run('instance.keep', () => reportKeptInstance(instance))
+      }
+      // 资源顺序：先停消费者（browser/instance），最后关 mock，避免活跃 SSE 卡住 close。
+      await cleanup.run('mock.close', () => {
+        if (!browserMock) return
+        // startBrowserMock.close 为兼容旧 API 会吞底层错误；CLI 直接关真实 mock，让失败进入账本。
+        return browserMock.mock ? browserMock.mock.close() : browserMock.close()
+      })
+    },
+    getSummary: (signal) => ({
+      lane: 'browser',
+      failed: failed || Boolean(signal),
+      error,
+      plugin,
+      spec: specPath,
+      outDir,
+      url: instance?.url,
+      mockUrl: browserMock?.mockBaseURL,
+      trace: traceMode,
+      pageErrors,
+      consoleErrors,
+    }),
+  })
+  const signals = installSignalHandlers({ finalize })
 
   try {
     p.emit('config', 'ok', { plugin, spec: specPath, out: outDir })
@@ -307,59 +334,13 @@ async function main() {
     finishSpec(p, config, pageErrors, consoleErrors)
   } catch (e) {
     failed = true
-    error = String((e && e.stack) || e)
-    p.emit('error', 'fail', { error })
+    error = captureLaneError(p, e)
     try {
       if (browserBox && browserBox.page)
         await browserBox.page.screenshot({ path: join(outDir, 'error.png') })
     } catch {}
   } finally {
-    const traceMode = config.trace || 'on-failure'
-    try {
-      if (browserBox) {
-        if (traceMode === 'always' || (failed && traceMode !== 'off')) {
-          await p.stopTrace(browserBox.context) // 保存 trace.zip
-        } else {
-          await browserBox.context.tracing.stop().catch(() => {}) // 成功且非 always：丢弃 trace
-        }
-        await browserBox.browser.close()
-      }
-    } catch {}
-    const keep = args['keep-on-failure'] || config.keepOnFailure
-    try {
-      if (instance && !(failed && keep)) {
-        await instance.stop()
-        p.emit('instance:stop', 'ok', {})
-      } else if (instance) {
-        await reportKeptInstance(instance)
-      }
-    } finally {
-      // 资源顺序：先停消费者（browser 已关、instance 已停/或最终 process.exit），最后关 mock。
-      // mock server.close 会等活跃连接；若先关 mock，stall 的 SSE 连接会让收尾卡到 stallMs。
-      if (browserMock) await browserMock.close()
-    }
-    const summary = {
-      lane: 'browser',
-      failed,
-      error,
-      plugin,
-      spec: specPath,
-      outDir,
-      url: instance?.url,
-      mockUrl: browserMock?.mockBaseURL,
-      trace: traceMode,
-      pageErrors,
-      consoleErrors,
-    }
-    await p.writeReport(summary)
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    say('\n=== dsh-e2e ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    say('artifacts: ' + outDir)
-    reportSweep(await autoSweep(args, startedAt))
-    process.removeListener('SIGINT', onSignal)
-    process.removeListener('SIGTERM', onSignal)
-    // 强制退出：避免 dsh 子进程/浏览器句柄残留把 Node 事件循环挂住。
-    process.exit(failed ? 1 : 0)
+    await exitAfterFinalize(finalize, signals, failed)
   }
 }
 
@@ -430,6 +411,28 @@ async function runHttpLane({ config, plugin, specPath, outDir, onDone }) {
   let mock
   let failed = false
   let error
+  const cleanup = createCleanupBook()
+  const finalize = createLaneFinalizer({
+    cleanup,
+    p,
+    onDone,
+    label: 'dsh-e2e(http)',
+    clean: async (signal) => {
+      if (signal) await cleanup.run('instance:active', () => killActiveInstances())
+      await cleanup.run('instance.stop', () => inst?.stop())
+      await cleanup.run('mock.close', () => mock?.close())
+    },
+    getSummary: (signal) => ({
+      lane: 'http',
+      failed: failed || Boolean(signal),
+      error,
+      plugin,
+      spec: specPath,
+      outDir,
+      url: inst?.url,
+    }),
+  })
+  const signals = installSignalHandlers({ finalize })
   try {
     p.emit('lane', 'ok', { lane: 'http' })
     const { startMockServer } = await import('dsh-llm-mock')
@@ -474,19 +477,9 @@ async function runHttpLane({ config, plugin, specPath, outDir, onDone }) {
     p.emit('spec:done', 'ok', {})
   } catch (e) {
     failed = true
-    error = String((e && e.stack) || e)
-    p.emit('error', 'fail', { error })
+    error = captureLaneError(p, e)
   } finally {
-    if (mock) await mock.close().catch(() => {})
-    const url = inst?.url
-    if (inst) await inst.stop().catch(() => {})
-    const summary = { lane: 'http', failed, error, plugin, spec: specPath, outDir, url }
-    await p.writeReport(summary)
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    say('\n=== dsh-e2e(http) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    say('artifacts: ' + outDir)
-    await finishLane(onDone)
-    process.exit(failed ? 1 : 0)
+    await exitAfterFinalize(finalize, signals, failed)
   }
 }
 
@@ -495,29 +488,46 @@ async function runStdioLaneCli({ config, plugin, specPath, outDir, onDone }) {
   const p = createPerception(outDir)
   let failed = false
   let error
-  try {
-    p.emit('lane', 'ok', { lane: 'stdio' })
-    await runStdioLane({ config, plugin, specPath, outDir, emit: p.emit, expect, expectClose })
-  } catch (e) {
-    failed = true
-    error = String((e && e.stack) || e)
-    p.emit('error', 'fail', { error })
-  } finally {
-    const summary = {
+  const cleanup = createCleanupBook()
+  const abortState = createAbortState()
+  const finalize = createLaneFinalizer({
+    cleanup,
+    p,
+    onDone,
+    label: 'dsh-e2e(stdio)',
+    clean: async (signal) => {
+      if (signal) abortState.abort(signal)
+      await cleanupStdioResources(cleanup)
+    },
+    getSummary: (signal) => ({
       lane: 'stdio',
-      failed,
-      error,
+      failed: failed || Boolean(signal),
+      error: error || (signal ? `收到 ${signal}，停止后续启动步骤` : undefined),
       plugin,
       spec: specPath,
       outDir,
       url: config.home || process.env.DSH_E2E_HOME,
-    }
-    await p.writeReport(summary)
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    say('\n=== dsh-e2e(stdio) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    say('artifacts: ' + outDir)
-    await finishLane(onDone)
-    process.exit(failed ? 1 : 0)
+    }),
+  })
+  const signals = installSignalHandlers({ finalize })
+  try {
+    p.emit('lane', 'ok', { lane: 'stdio' })
+    await runStdioLane({
+      config,
+      plugin,
+      specPath,
+      outDir,
+      emit: p.emit,
+      expect,
+      expectClose,
+      cleanup,
+      abortState,
+    })
+  } catch (e) {
+    failed = true
+    error = captureLaneError(p, e)
+  } finally {
+    await exitAfterFinalize(finalize, signals, failed)
   }
 }
 
@@ -530,6 +540,27 @@ async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
   let error
   const pageErrors = []
   const consoleErrors = []
+  const cleanup = createCleanupBook()
+  const finalize = createLaneFinalizer({
+    cleanup,
+    p,
+    onDone,
+    label: 'dsh-plugin-e2e(desktop)',
+    clean: async () => {
+      await cleanup.run('app.close', () => app?.close())
+    },
+    getSummary: (signal) => ({
+      lane: 'desktop',
+      failed: failed || Boolean(signal),
+      error,
+      plugin,
+      spec: specPath,
+      outDir,
+      pageErrors,
+      consoleErrors,
+    }),
+  })
+  const signals = installSignalHandlers({ finalize })
   try {
     p.emit('lane', 'ok', { lane: 'desktop' })
     const exe = config.desktopExe || process.env.DSH_DESKTOP_EXE
@@ -563,26 +594,9 @@ async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
     finishSpec(p, config, pageErrors, consoleErrors)
   } catch (e) {
     failed = true
-    error = String((e && e.stack) || e)
-    p.emit('error', 'fail', { error })
+    error = captureLaneError(p, e)
   } finally {
-    if (app) await app.close().catch(() => {})
-    const summary = {
-      lane: 'desktop',
-      failed,
-      error,
-      plugin,
-      spec: specPath,
-      outDir,
-      pageErrors,
-      consoleErrors,
-    }
-    await p.writeReport(summary)
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(summary) + '\n')
-    say('\n=== dsh-plugin-e2e(desktop) ' + (failed ? 'FAIL' : 'PASS') + ' ===')
-    say('artifacts: ' + outDir)
-    await finishLane(onDone)
-    process.exit(failed ? 1 : 0)
+    await exitAfterFinalize(finalize, signals, failed)
   }
 }
 

@@ -13,7 +13,7 @@ test('instance.d.ts 声明导出与 dsh-isolated-env 运行时转发完全对齐
   assert.deepEqual(declaredExports, runtimeExports)
 })
 
-test('instance.d.ts 暴露并发槽 release、临时 home 参数与 sweep 返回字段', () => {
+test('instance.d.ts 暴露槽、home、安全清理参数与直接清理结果', () => {
   assert.match(declarations, /export declare function acquireSlot\(o\?:/)
   assert.match(declarations, /\}\): Promise<SlotRelease>/)
   assert.match(declarations, /export type SlotRelease = \{[\s\S]*?\(\): Promise<void>/)
@@ -24,8 +24,12 @@ test('instance.d.ts 暴露并发槽 release、临时 home 参数与 sweep 返回
   assert.match(declarations, /slotTimeoutMs\?: number/)
   assert.match(declarations, /wouldRemove: string\[\]/)
   assert.match(declarations, /dryRun: boolean/)
-  assert.match(
-    declarations,
-    /safeRemoveHome\([\s\S]*?o\?: \{ reason\?: string; dryRun\?: boolean \}/,
-  )
+  assert.match(declarations, /export type HomeCleanupResult = \{/)
+  assert.match(declarations, /allowLegacyUnowned\?: boolean/)
+  assert.match(declarations, /removeTempLink\(linkPath: string, allowedRoot\?: string\)/)
+  assert.match(declarations, /Promise<HomeCleanupResult\[\]>/)
+  assert.match(declarations, /stop: \(\) => Promise<HomeCleanupResult>/)
+  assert.match(declarations, /scanned: number/)
+  assert.match(declarations, /reclaimed: number/)
+  assert.match(declarations, /retained: number/)
 })

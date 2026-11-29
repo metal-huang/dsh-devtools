@@ -32,7 +32,11 @@ export function isolateProcessTemp(prefix) {
       else process.env[name] = previous[name]
     }
     const { safeRemoveHome } = await import('../packages/dsh-isolated-env/src/index.mjs')
-    const result = await safeRemoveHome(fixture.base, { reason: 'test-fixture-cleanup' })
+    const result = await safeRemoveHome(fixture.base, {
+      reason: 'test-fixture-cleanup',
+      // 夹具根由 createIsolatedTemp 独占创建，早于隔离 TEMP 切换，因此不是 createTempHome 产物。
+      allowLegacyUnowned: true,
+    })
     if (!result.removed) throw new Error(`测试夹具清理失败: ${JSON.stringify(result)}`)
   }
 }

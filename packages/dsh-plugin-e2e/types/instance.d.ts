@@ -19,29 +19,39 @@ export declare function acquireSlot(o?: {
   pollMs?: number
   home?: string | null
 }): Promise<SlotRelease>
-export declare function resetSlots(): Promise<{ existed: boolean; dir: string }>
+export declare function resetSlots(): Promise<{
+  existed: boolean
+  dir: string
+  scanned: number
+  reclaimed: number
+  retained: number
+}>
 export declare function assertSafeHome(home: string): string
 export declare function assertDeletableHome(dir: string): string
-export declare function safeRemoveHome(
-  dir: string,
-  o?: { reason?: string; dryRun?: boolean },
-): Promise<{
+export type HomeCleanupResult = {
   removed: boolean
   skipped?: boolean
   dryRun?: boolean
   entries?: string[]
   error?: string
   reason?: string
-}>
+}
+export declare function safeRemoveHome(
+  dir: string,
+  o?: { reason?: string; dryRun?: boolean; allowLegacyUnowned?: boolean },
+): Promise<HomeCleanupResult>
 export declare function createTempHome(kind: string): Promise<string>
-export declare function removeTempLink(linkPath: string): Promise<void>
+export declare function removeTempLink(linkPath: string, allowedRoot?: string): Promise<void>
 export declare function isDryRunEnabled(): boolean
 export declare function killChild(child: unknown): Promise<void>
-export declare function killActiveInstances(o?: { keepHomes?: boolean }): Promise<void>
+export declare function killActiveInstances(o?: {
+  keepHomes?: boolean
+}): Promise<HomeCleanupResult[]>
 export declare function sweep(o?: {
   prefixes?: string[]
   olderThanMs?: number
   dryRun?: boolean
+  allowLegacyUnowned?: boolean
 }): Promise<{
   removed: string[]
   wouldRemove: string[]
@@ -69,6 +79,6 @@ export declare function startInstance(opts: {
   url: string
   dshHome: string
   port: number
-  stop: () => Promise<void>
+  stop: () => Promise<HomeCleanupResult>
   log: () => string
 }>

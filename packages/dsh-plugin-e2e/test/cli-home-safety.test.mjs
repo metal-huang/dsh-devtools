@@ -51,6 +51,14 @@ function registryEntries(f) {
   return JSON.parse(readFileSync(join(f.temp, 'dsh-e2e-slots', 'user-homes.json'), 'utf8'))
 }
 
+async function waitForFile(path, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs
+  while (!existsSync(path)) {
+    if (Date.now() >= deadline) throw new Error('等待 fake dsh 真正退出超时: ' + path)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
 test('desktop 显式 home 在 Electron 启动前完成安全校验与登记', { timeout: 40000 }, () => {
   const f = makeFixture('e2e-desktop-home-')
   try {
@@ -76,12 +84,25 @@ test('desktop 显式 home 在 Electron 启动前完成安全校验与登记', { 
 test(
   'keepOnFailure 保留分支登记 instance.dshHome，后续干净进程 sweep 保留现场',
   { timeout: 40000 },
-  () => {
+  async () => {
     const f = makeFixture('e2e-keep-on-failure-')
     const stopFile = join(f.base, 'stop-fake-dsh')
+    const exitedFile = join(f.base, 'fake-dsh-exited')
     const observedHome = join(f.base, 'observed-home.txt')
     try {
-      const leftover = mkdtempSync(join(f.temp, 'dsh-isolated-env-dry-run-'))
+      const createLeftoverScript =
+        `import { createTempHome } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
+        `console.log(await createTempHome('web'))\n`
+      const createdLeftover = spawnSync(
+        process.execPath,
+        ['--input-type=module', '-e', createLeftoverScript],
+        {
+          env: f.env,
+          encoding: 'utf8',
+        },
+      )
+      assert.equal(createdLeftover.status, 0, createdLeftover.stderr)
+      const leftover = createdLeftover.stdout.trim().split('\n').pop()
       writeFileSync(join(leftover, 'marker.txt'), 'dry-run')
       const fakeJs = join(f.base, 'fake-dsh.mjs')
       writeFileSync(
@@ -97,6 +118,7 @@ if (process.argv.includes('--dump-config')) {
   writeFileSync(join(profile, 'package.json'), '{"name":"e2e","dsh":{"profile":{"bundles":[]}}}')
   process.exit(0)
 }
+process.on('exit', () => writeFileSync(${JSON.stringify(exitedFile)}, 'exited'))
 console.log('dsh web: http://127.0.0.1:9/?token=test')
 while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTimeout(r, 50))
 `,
@@ -128,6 +150,7 @@ while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTim
       )
 
       writeFileSync(stopFile, 'stop')
+      await waitForFile(exitedFile)
       const sweepScript =
         `import { sweep } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
         `console.log(JSON.stringify(await sweep()))\n`
@@ -141,6 +164,7 @@ while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTim
       assert.equal(report.skippedReasons[home.split(/[\\/]/).pop()], 'user-home')
     } finally {
       if (!existsSync(stopFile)) writeFileSync(stopFile, 'stop')
+      if (existsSync(observedHome) && !existsSync(exitedFile)) await waitForFile(exitedFile)
       rmSync(f.base, { recursive: true, force: true })
     }
   },
