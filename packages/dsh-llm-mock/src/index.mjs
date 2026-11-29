@@ -137,9 +137,13 @@ export async function startMockServer(opts = {}) {
     res.end('not found')
   })
 
+  // WSL2(virtioproxy) 下用 port:0 让真实 server 自己 listen(0) 常出现“listen 成功但 fetch/裸 TCP
+  // ECONNREFUSED”；固定端口则正常。兼容做法：先起一个临时 probe server listen(0) 取到端口并关闭，
+  // 再让真实 server 显式 listen 该端口（非 0 端口保持原路径）。
+  const listenPort = port === 0 ? await probeFreePort(host) : port
   await new Promise((resolve, reject) => {
     server.once('error', reject)
-    server.listen(port, host, resolve)
+    server.listen(listenPort, host, resolve)
   })
   const actualPort = server.address().port
   return {
@@ -155,6 +159,40 @@ export async function startMockServer(opts = {}) {
         server.closeAllConnections?.()
       }),
   }
+}
+
+/**
+ * 临时 probe：在 host 上 listen(0) 取一个系统分配的端口，然后关闭 probe 并返回该端口。
+ * 用于规避 WSL2 virtioproxy 下“真实 server 自己 listen(0)”后连接被拒的问题。
+ * probe 启动错误或关闭错误都会 reject，不静默吞掉。
+ * @param {string} host 监听地址
+ * @returns {Promise<number>}
+ */
+function probeFreePort(host) {
+  return new Promise((resolve, reject) => {
+    const probe = createServer()
+    let settled = false
+    const fail = (err) => {
+      if (settled) return
+      settled = true
+      try {
+        probe.close()
+      } catch {}
+      reject(err)
+    }
+    probe.once('error', fail)
+    probe.listen(0, host, () => {
+      const addr = probe.address()
+      const picked = typeof addr === 'object' && addr ? addr.port : null
+      probe.close((err) => {
+        if (settled) return
+        settled = true
+        if (err) reject(err)
+        else if (!picked) reject(new Error('probe 未能取得端口'))
+        else resolve(picked)
+      })
+    })
+  })
 }
 
 function makeToolCalls(name, args) {
