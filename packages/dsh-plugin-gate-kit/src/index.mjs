@@ -1,1 +1,1 @@
-export { checkNative, assertNativePlatform } from './preflight.mjs'
+export { checkNative, assertNativePlatform, renderPreflightScript } from './preflight.mjs'

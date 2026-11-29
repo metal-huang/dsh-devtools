@@ -1,18 +1,10 @@
 // 消费者冒烟门禁：模拟"外部用户从 npm 装到这些包"，验证真实消费路径。
 // 覆盖此前的盲区：包内 import 全绿但 require.resolve / bin / 真实 bench run 全废。
-import {
-  mkdtempSync,
-  rmSync,
-  readFileSync,
-  existsSync,
-  writeFileSync,
-  mkdirSync,
-  readdirSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { binEntries } from 'dsh-plugin-publish-check'
+import { createTempHome, safeRemoveHome } from 'dsh-isolated-env'
 import { ROOT } from './lib.mjs'
 
 const PKG_ROOT = join(ROOT, 'packages')
@@ -58,7 +50,7 @@ function readPkgNames() {
 }
 
 // ---- 1) 逐包 npm pack，检查 tarball 内容 ----
-const tmp = mkdtempSync(join(tmpdir(), 'consumer-smoke-'))
+const tmp = await createTempHome('consumer')
 try {
   for (const dirName of names) {
     const pkg = readPkg(dirName)
@@ -210,7 +202,7 @@ try {
 } finally {
   // 即使清理失败也要保留原始失败摘要；EPERM 不能覆盖真正的断言结果。
   try {
-    rmSync(tmp, { recursive: true, force: true })
+    await safeRemoveHome(tmp, { reason: 'consumer-smoke' })
   } catch (e) {
     console.error('⚠ 消费者冒烟临时目录清理失败（不影响上方判定）：' + e.message)
   }

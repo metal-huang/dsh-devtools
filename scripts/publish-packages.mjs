@@ -156,8 +156,10 @@ if (!DRY) {
 let failed = 0
 for (const n of order) {
   const p = pkgs[n]
-  if (!FORCE) {
-    // 已发布版本跳过。注意：Trusted Publishing(OIDC) 下 npm view 可能因未认证失败，
+  if (!FORCE && !DRY) {
+    // 真实发布按已发布版本续发；dry-run 必须逐包执行 npm publish --dry-run，
+    // 不能因为 npm view 发现当前版本已存在而把整批演练跳过。
+    // 注意：Trusted Publishing(OIDC) 下 npm view 可能因未认证失败，
     // 此时 status!==0 不代表"未发布"，不能据此判断——失败就交给 npm publish 自己报"版本已存在"。
     const seen = npm(['view', `${n}@${p.version}`, 'version', '--registry', REG, '--silent'])
     const out = (seen.stdout || '').trim()
@@ -170,7 +172,11 @@ for (const n of order) {
     }
   }
   const args = ['publish', '--registry', REG, '--access', 'public', '--tag', TAG]
-  if (DRY) args.push('--dry-run')
+  if (DRY) {
+    // npm 的 dry-run 仍会联网拒绝已发布版本；--force 只在这个分支关闭该冲突检查，
+    // 与 --dry-run 一起传入，保证逐包完成打包演练且绝不真发布。
+    args.push('--dry-run', '--force')
+  }
   console.log(`\n▶ ${n}@${p.version}`)
   // prerelease 版本（含 -rc/-beta 等）不该顶到 latest，否则用户 npm install 会拿到预发布版。
   if (/-/.test(p.version) && TAG === 'latest') {
@@ -196,6 +202,12 @@ for (const n of order) {
   }
 }
 if (failed) process.exit(1)
+
+function failTag(step, recovery) {
+  console.error(`✗ ${step}：npm 包可能已发布，但 tag 未完成。${recovery}`)
+  process.exit(1)
+}
+
 if (!DRY && !NO_TAG) {
   if (process.env.CI) {
     // CI 里 changeset tag 打在 runner 本地，job 结束即丢失、GitHub 上没有任何 tag，
@@ -210,18 +222,23 @@ if (!DRY && !NO_TAG) {
       stdio: 'inherit',
     })
     const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
-    if (t.status === 0) {
-      const push = spawnSync('git', ['push', 'origin', '--tags'], {
-        cwd: ROOT,
-        stdio: 'inherit',
-        shell: true,
-      })
-      if (push.status !== 0) console.error('⚠ tag 推送失败（发布已完成，可手动 git push --tags）')
-    } else console.error('⚠ changeset tag 失败（发布已完成，tag 可手动补）')
+    if (t.status !== 0) {
+      failTag('changeset tag 失败', '请检查版本与现有 tag，手动补齐后再推送。')
+    }
+    const push = spawnSync('git', ['push', 'origin', '--tags'], {
+      cwd: ROOT,
+      stdio: 'inherit',
+      shell: true,
+    })
+    if (push.status !== 0) {
+      failTag('tag 推送失败', '请检查远端 tag，手动执行 git push origin --tags。')
+    }
   } else {
     console.log('\n▶ 打 git tag（changeset tag）')
     const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
-    if (t.status !== 0) console.error('⚠ changeset tag 失败（发布已完成，tag 可手动补）')
+    if (t.status !== 0) {
+      failTag('changeset tag 失败', '请检查版本与现有 tag 后手动补齐。')
+    }
   }
 }
 console.log(DRY ? '\n[dry-run] 全部通过（未真发）。' : '\n✓ 发布流程完成。')

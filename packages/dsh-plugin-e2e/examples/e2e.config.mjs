@@ -3,5 +3,5 @@ export default {
   plugin: '.',
   spec: 'e2e/e2e.spec.mjs',
   out: '.tmp/e2e',
-  channel: 'msedge',
+  channel: 'chromium',
 }

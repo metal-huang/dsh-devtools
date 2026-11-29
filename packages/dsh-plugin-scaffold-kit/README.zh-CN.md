@@ -13,7 +13,7 @@ npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin
 ```
 
 - Node `>= 22.15.0`，DSH `>= 0.2.2-rc.5`（见 `package.json` 的 `engines`）。
-- 无运行时依赖。
+- 运行时依赖：`dsh-plugin-gate-kit`，用于生成门禁 preflight 脚本。
 
 ## 快速开始
 
@@ -71,8 +71,8 @@ dsh-plugin-scaffold-kit --help
 | `build.mjs` | 不打包：读 `src/client.js`，在包根写出 `client.js`，并在开头加 `// GENERATED from src/client.js by build.mjs — do not edit.` |
 | `.gitignore` | `node_modules/`、`.tmp/`、`client.js`、`*.log`。 |
 | `README.md` | 给新插件的中文 README：开发流程（`npm install` / `npm run build`）、两半各在哪、可选的 e2e 与门禁小节。 |
-| `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'msedge' }`。 |
-| `e2e/smoke.spec.mjs` | 最小冒烟：`export default async function ({ h, expect }) { await h.shot('boot'); expect(true, 'boot ok') }`——请换成真实断言。 |
+| `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'chromium' }`。 |
+| `e2e/smoke.spec.mjs` | 真实 browser mock 闭环：断言 `mock` 存在，用 `h.typeDraft` 输入草稿，`page.keyboard.press('Enter')` 发送，等 mock 默认 `successText`（`已按指令完成。`）渲染，再断言 `mock.requests.length >= 1`。请换成你插件自己的真实断言。 |
 | `gate/preflight.mjs` | 导出 `checkNative(dir)`：扫 `node_modules`（含 `@scope/` 下的子包），找出为另一个 OS 构建的 `*-<os>-<arch>` 原生包并返回其名字。直接运行时打印 `[preflight] ok (<平台>)`，或列出问题包并退出 `1`。 |
 
 生成的 `package.json` **故意不带** `repository`、`bin`、`publishConfig`——它是 `private: true`，等真要发布时自己补发布元数据。

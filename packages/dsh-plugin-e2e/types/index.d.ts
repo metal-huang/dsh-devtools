@@ -8,7 +8,7 @@ export interface E2EConfig {
   spec?: string
   out?: string
   lane?: Lane
-  /** Playwright 浏览器通道：'msedge' | 'chromium'（chromium=用自带浏览器）。默认 msedge。 */
+  /** Playwright 浏览器通道：`'chromium'`（默认，用 install-browser 装的 Playwright 自带 Chromium）| `'msedge'`（系统 Edge）。 */
   channel?: string
   headless?: boolean
   /** 复用预热好的隔离 home；也可用环境变量 DSH_E2E_HOME。 */
@@ -30,12 +30,18 @@ export interface E2EConfig {
   trace?: 'on-failure' | 'always' | 'off'
   /** 出现 pageerror / console.error 时是否判失败。 */
   failOnPageError?: boolean
-  mock?: {
-    sequence?: string[]
-    successText?: string
-    toolName?: string
-    toolArguments?: string
-  }
+  /**
+   * 脚本化 mock 模型配置。browser lane 默认真起自带 dsh-llm-mock（port 0）并注入实例；
+   * http/stdio 通道也用它。设为 `false` 时 browser lane 不启动 mock（沿用死端口，仅解锁输入框）。
+   */
+  mock?:
+    | {
+        sequence?: string[]
+        successText?: string
+        toolName?: string
+        toolArguments?: string
+      }
+    | false
 }
 
 export interface RectInfo {
@@ -103,14 +109,9 @@ export interface StdioHelpers {
     mockRequests: number
     messageId?: string
   }>
-  readLog(
-    sessionId: string,
-  ): Promise<{
+  readLog(sessionId: string): Promise<{
     dir: string
     files: string[]
-    hasTurnEnd: boolean
-    hasAssistant: boolean
-    hasUser: boolean
     text: string
   }>
 }
@@ -122,6 +123,15 @@ export interface BrowserSpecContext {
   expectClose: typeof expectClose
   emit: (phase: string, status: string, detail?: any) => void
   instance: any
+  /** 默认真实启动的 dsh-llm-mock；config.mock === false 时为 null。 */
+  mock: BrowserMock | null
+}
+
+export interface BrowserMock {
+  url: string
+  port: number
+  requests: any[]
+  close: () => Promise<void>
 }
 export interface HttpSpecContext {
   instance: any
@@ -154,3 +164,6 @@ export const DEFAULT_DSH_CLI: string
 export function defineSpec<T>(fn: T): T
 export function expect(cond: any, msg?: string): void
 export function expectClose(actual: number, expected: number, tol: number, msg?: string): void
+
+// 根入口也 re-export 了全部浏览器动作（与 ./browser 同一套）。
+export * from './browser'

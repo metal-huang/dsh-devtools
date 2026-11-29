@@ -50,7 +50,7 @@ try {
 In order, and every step is undone on failure:
 
 1. Acquires a **global concurrency slot** (see below) — before creating anything, so a queue timeout never leaves an orphan home.
-2. Creates the home: `mkdtemp(%TEMP%/dsh-isolated-env-*)`, or uses your `home` verbatim.
+2. Creates the home: `mkdtemp(%TEMP%/dsh-isolated-env-tmptest-<kind>-*)` (`<kind>` such as `web`/`stdio`), or uses your `home` verbatim.
 3. Seeds a default workspace (`<home>/storages/workspace.json`) — a fresh home has none, and without one the composer stays disabled.
 4. Generates the profile from the shipped template: `dsh --profile <name> --from-default-profile web --dump-config`. **Skipped** when `<home>/profiles/<name>/package.json` already exists, so a pre-warmed home is reused.
 5. Wires your plugin: a `junction` (Windows) / `dir` symlink (POSIX) into `<profile>/node_modules/<pkg.name>`, plus `dependencies` and `dsh.profile.bundles` in the profile's `package.json`.
@@ -64,14 +64,14 @@ All of these are real named exports of the package root (`./src/index.mjs`).
 | Export | Purpose |
 |---|---|
 | `startInstance(opts)` | Start one instance; resolves to `{ url, dshHome, port, stop, log }` |
-| `freePort()` | Reserve a loopback port, release it, return the number |
+| `freePort()` | Reserve a loopback port, release it, and return it; skip Fetch bad ports (at most 5 probes) |
 | `seedWorkspace(home)` | Write a default `workspace.json` (no-op if one exists) |
 | `mockPatch(baseURL)` | The `cordis.patch.yml` text for the mock provider |
 | `DEFAULT_DSH_CLI` | `DSH_CLI` env, else `dsh.cmd` on Windows / `dsh` elsewhere |
 | `acquireSlot(opts)` | Take one global concurrency slot; resolves to an async `release()` |
 | `defaultSlots()` | Default slot capacity (CPU-derived 2–8; `DSH_E2E_MAX_PARALLEL` overrides) |
 | `sweep(opts)` | Remove leftover temp homes matching this library's prefixes |
-| `registerUserHome(home)` | Mark a home as a user asset so **no process** ever sweeps it |
+| `registerUserHome(home)` | Register a user asset that this library's cross-process sweep skips |
 | `killChild(child)` | Kill a child (process tree on Windows, process group on POSIX) |
 | `killActiveInstances(opts)` | Kill every child this process started (`{ keepHomes }`, default `false`) |
 | `shouldRemoveHome({ ownHome, keepHome })` | `ownHome && !keepHome` — the deletion predicate |
@@ -84,9 +84,9 @@ All eleven, with the defaults read from the source:
 | Option | Default | Meaning |
 |---|---|---|
 | `plugin` | **required** | Target plugin directory; its `package.json` `name` is what gets linked |
-| `home` | self-created temp dir | Explicit `DSH_HOME`. ⚠️ **never deleted** — see ownership below |
+| `home` | self-created temp dir | Explicit `DSH_HOME`; registered and skipped by this library's cleanup |
 | `profileName` | `'e2e'` | Profile name (also the directory under `profiles/`) |
-| `port` | random | Fixed port; normally leave unset |
+| `port` | random | Fixed port; normally leave unset. Fetch bad ports such as `6566` fail before home, slot, or process side effects |
 | `timeoutMs` | `90000` | How long to wait for `dsh web: http://...` |
 | `dshCli` | `DEFAULT_DSH_CLI` | The dsh executable to spawn |
 | `mockBaseURL` | `http://127.0.0.1:9/v1` | `baseURL` of the injected mock provider (point it at `dsh-llm-mock`) |
@@ -103,9 +103,9 @@ This library deletes directories. Read this table before passing `home`:
 |---|---|
 | You did **not** pass `home` (library created a temp dir) | **Deleted** |
 | You did not pass `home`, but `keepHome: true` | **Kept**, and registered as a user asset |
-| **You passed `home`** | **Never deleted** — treated as a user asset |
+| **You passed `home`** | Registered as a user asset and skipped by this library's cleanup |
 
-The "never deleted" guarantee holds **across processes**: the path is registered in `%TEMP%/dsh-e2e-slots/user-homes.json` (temp file + `rename` to avoid concurrent-write corruption), and every `sweep()` in every process reads that file. Paths are normalized (lowercased on Windows, where the filesystem is case-insensitive) before comparison.
+This library's sweep protection holds **across processes**: the path is registered in `%TEMP%/dsh-e2e-slots/user-homes.json`, and every `sweep()` reads that file. Paths are canonicalized with `realpath` and checked again, both when registering and when reading older registry entries. If the full path does not exist, the nearest existing ancestor is resolved and the missing tail is reattached, including multiple missing levels. A junction/symlink alias therefore protects its real target, and sweep also skips a candidate that contains a registered home. Same-process registrations are serialized; cross-process writes use an atomic lock directory with pid/token ownership, timeout and stale recovery, plus a unique temp file and `rename`. Persistence failures are reported to the caller instead of being silently ignored. Paths are normalized (lowercased on Windows) before comparison.
 
 Two precision notes:
 
@@ -123,7 +123,7 @@ Parallel or repeated runs saturate the machine (the CPU-spike root cause), so `s
 - Dead slots self-heal: if `owner.json`'s pid is gone the directory is reclaimed; if `owner.json` is missing/corrupt it is reclaimed once its mtime is older than 60 s. It cannot deadlock.
 - Every failure path — mkdir, seed, profile, link, patch, port, spawn, readiness timeout, early exit — releases the slot. `killActiveInstances()` exists for the window where `startInstance` has not returned yet and a SIGINT arrives.
 
-`acquireSlot` options: `{ slots = defaultSlots(), timeoutMs = 600000, pollMs = 200, home = null }`. With `slots <= 0` it returns a no-op release. The returned function also carries `release.slotDir` and `release.setHome(home)`.
+`acquireSlot` options: `{ slots = defaultSlots(), timeoutMs = 600000, pollMs = 200, home = null }`. With `slots <= 0`, concurrency is unlimited and no N-slot is occupied, but the call still creates a unique `slot-unlimited-*` owner directory with `release.setHome(home)` so sweep can protect the active home; `release()` removes that unique directory. Both modes expose `release.slotDir` and `release.setHome(home)`.
 
 ## Cleaning up leftovers
 
@@ -145,14 +145,15 @@ npx dsh-isolated-env reset-slots              # delete the slot directory itself
 
 No arguments prints the usage and exits `2`; `--help` / `-h` prints it and exits `0`.
 
-`sweep()` returns `{ removed, skipped, skippedReasons, freedBytes }` and skips for exactly four reasons:
+`sweep()` returns `{ removed, wouldRemove, skipped, skippedReasons, freedBytes, dryRun }`. On a dry run, planned names go into `wouldRemove`, `removed` stays empty, and `freedBytes` stays `0`; only a real successful deletion changes `removed`/`freedBytes`. Skip reasons are:
 
 | Reason | Meaning |
 |---|---|
-| `user-home` | A caller-provided home — **never** deleted |
+| `user-home` | A registered caller-provided home, skipped by this library's sweep |
 | `in-use` | A live instance in this process, or a home registered by a live slot in any process |
 | `too-new` | Younger than `olderThanMs` |
 | `error` | `stat` failed |
+| `rm-failed` | The guarded removal failed; the path remains on disk |
 
 It only ever looks at names starting with `OWN_PREFIXES` (`dsh-isolated-env-`, `dsh-e2e-stdio-`). DSH's own `dsh-acl-*`, `dsh-spill-*`, `dsh-workspace-*`, `dsh-subprocess-*` directories are never touched.
 
@@ -170,7 +171,7 @@ It only ever looks at names starting with `OWN_PREFIXES` (`dsh-isolated-env-`, `
 - **The profile step is the usual first failure.** If `dsh` is missing or `DSH_CLI` is wrong you get `创建 profile 失败(code=...)` plus the resolved CLI path and a hint. Windows desktop builds usually live at `...\resources\runtime\cli\bin\dsh.cmd`.
 - **`DSH_CLI` must be a runnable command**, not a directory. On Windows the child is spawned through `shell: true`, so a `.cmd` shim works.
 - **The mock provider only unlocks the composer.** It is not a real model; `mockBaseURL` defaults to `http://127.0.0.1:9/v1` (a dead port) on purpose. Point it at `dsh-llm-mock` if you need scripted replies.
-- **`freePort()` is reserve-then-release**, so it is inherently racy. Pass `port` when you need certainty.
+- **`freePort()` is reserve-then-release**, so it is inherently racy. It reuses `dsh-llm-mock`'s Fetch bad-port list and retries at most 5 times rather than returning a blocked port. Pass `port` when you need certainty; an explicit bad port is rejected before any home, slot, or process side effect.
 - **The readiness signal is a stdout/stderr regex** (`dsh web: <url>`). If DSH changes that line the instance will time out, not fail fast — check `inst.log()`.
 - **`keepHome: true` also registers the home as a user asset.** Otherwise the very next `sweep()` — yours or another process's — would treat a home you deliberately kept as garbage.
 - **`sweep()` takes milliseconds (`olderThanMs`), the CLI takes minutes** (`--older-than`). The name is a historical artifact; it is not being renamed because that would be a breaking change.

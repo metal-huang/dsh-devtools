@@ -1,6 +1,6 @@
 # 模板：插件仓库 .github/workflows/e2e-desktop.yml —— Desktop(_electron) 车道（windows-2022）。
-# ⚠️ 需要引擎提供"启动打包版 DSH 的 Electron 驱动"（当前为 roadmap，未实现）。
-# 思路：windows-2022 + 安装/打包 DSH 桌面 + Playwright _electron 驱动，跑同一 config+spec。
+# ⚠️ 桌面驱动已实现，但本文件只是参数占位草案，不是可直接运行的 CI。
+# 必须先准备打包版 desktopExe 和已装插件的隔离 home，并在 config 里设 lane:'desktop'；当前草案未补齐这些条件。
 name: e2e-desktop
 on: [push, pull_request]
 jobs:

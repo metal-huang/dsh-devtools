@@ -46,8 +46,9 @@ export function loadClientModule(source, { id = 'plugin', extraRequire = {} } = 
   const registrations = []
   const slots = {
     inject(name, fn) {
-      if (typeof fn === 'function') fn()
-      return () => {}
+      if (typeof fn !== 'function') return () => {}
+      const d = fn()
+      return typeof d === 'function' ? d : () => {}
     },
     register(def, comp) {
       if (!def || typeof def !== 'object') {
@@ -81,7 +82,12 @@ export function loadClientModule(source, { id = 'plugin', extraRequire = {} } = 
   let loaded = false
   let captured = null
   const docStub = {
-    createElement: () => ({ style: {}, appendChild() {}, setAttribute() {}, addEventListener() {} }),
+    createElement: () => ({
+      style: {},
+      appendChild() {},
+      setAttribute() {},
+      addEventListener() {},
+    }),
     addEventListener() {},
     querySelector: () => null,
   }
@@ -106,8 +112,10 @@ export function loadClientModule(source, { id = 'plugin', extraRequire = {} } = 
   const context = vm.createContext(sandbox)
   vm.runInContext(source, context, { filename: id + '.client.js' })
   if (!loaded) throw new Error('dsh-plugin-testkit: 客户端未调用 window.__ModuleLoader__.load(...)')
-  if (!captured || typeof captured !== 'object') throw new Error('dsh-plugin-testkit: factory 未返回模块对象')
-  if (typeof captured.apply !== 'function') throw new Error('dsh-plugin-testkit: 模块对象缺少 apply(ctx) 方法')
+  if (!captured || typeof captured !== 'object')
+    throw new Error('dsh-plugin-testkit: factory 未返回模块对象')
+  if (typeof captured.apply !== 'function')
+    throw new Error('dsh-plugin-testkit: 模块对象缺少 apply(ctx) 方法')
   return {
     id,
     module: captured,
@@ -135,5 +143,7 @@ export function applyAndListSlots(clientModule) {
 
 /** 是否注册了指定 slot（可选校验 id）。读取最近一次 apply 的结果。 */
 export function hasSlot(clientModule, name, slotId) {
-  return clientModule.registrations.some((r) => r.def && r.def.name === name && (!slotId || r.def.id === slotId))
+  return clientModule.registrations.some(
+    (r) => r.def && r.def.name === name && (!slotId || r.def.id === slotId),
+  )
 }

@@ -2,6 +2,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { clientEntryPath } from 'dsh-plugin-compat'
 
 const readJson = (p) => {
   try {
@@ -194,8 +195,12 @@ export function checkPublish(dir, { pack = false } = {}) {
     }
     const client = dsh.client || (pkg.exports && pkg.exports['./client'])
     if (client) {
-      if (existsSync(join(dir, 'client.js'))) add('ok', 'client 产物 client.js')
-      else add('error', 'client.js 缺失（UI 不显示）', '', '在插件目录 build')
+      // 与 dsh-plugin-compat 同一真源：按声明的 exports["./client"] 解析产物路径。
+      // 声明路径存在则通过；否则回退根 client.js；再缺则报错，且 detail 指向声明路径。
+      const declared = clientEntryPath(pkg)
+      if (declared && existsSync(join(dir, declared))) add('ok', 'client 产物', declared)
+      else if (existsSync(join(dir, 'client.js'))) add('ok', 'client 产物 client.js', 'exists')
+      else add('error', 'client 产物缺失（UI 不显示）', declared || 'client.js', '在插件目录 build')
     }
   } else {
     // 没有 dsh.bundle：属库/工具包（非 DSH 插件），不按插件规则要求 bundle。

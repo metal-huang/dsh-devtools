@@ -57,6 +57,9 @@ MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
 | Export | Signature | Returns |
 |---|---|---|
 | `startMockServer(opts?)` | `opts` is optional | `Promise<{ port, url, requests, close }>` |
+| `FETCH_BAD_PORTS` | Frozen `number[]` | Fetch-defined bad ports; the single source also used by `dsh-isolated-env` |
+| `isFetchBadPort(port)` | `number` | `true` when Fetch blocks the port |
+| `assertFetchAllowedPort(port)` | `number` | Throws `ERR_FETCH_BAD_PORT` with the port and reason when blocked |
 
 The returned object:
 
@@ -71,7 +74,7 @@ The returned object:
 
 | Option | Env fallback | Default | Meaning |
 |---|---|---|---|
-| `port` | `MOCK_PORT` | `8123` | Listening port; `0` picks a free one |
+| `port` | `MOCK_PORT` | `8123` | Listening port; `0` skips Fetch-blocked ports with up to 5 probes per listen attempt (25 probes total across 5 `EADDRINUSE` retries). An explicit bad port such as `6566` is rejected before `listen` |
 | `host` | — | `'127.0.0.1'` | Bind address |
 | `sequence` | `MOCK_SEQUENCE` (comma-separated) | `['success']` | Behaviors, one per request |
 | `successText` | `MOCK_SUCCESS_TEXT` | `'已按指令完成。'` | Text streamed back for `success` |
@@ -109,13 +112,14 @@ If the sequence runs out, the last entry repeats — you cannot get an empty beh
 
 ## Notes and pitfalls
 
-- **The default port is fixed (8123).** A stale mock still holding it gives `EADDRINUSE`; the direct-run path prints a hint telling you to change `MOCK_PORT` or kill the old process. Pass `port: 0` in tests to avoid this entirely.
+- **The default port is fixed (8123).** A stale mock still holding it gives `EADDRINUSE`; the direct-run path prints a hint telling you to change `MOCK_PORT` or kill the old process. With `port: 0`, a real-listen `EADDRINUSE` race is retried up to 5 times.
+- **Fetch bad ports are never returned.** An explicit non-zero bad port fails before server creation; `port: 0` discards a bad-port probe and retries. Each real-listen attempt makes at most 5 probes, so the nested 5-attempt `EADDRINUSE` retry loop can make 25 probes in total. This prevents the server from listening successfully on a port such as `6566` that `fetch` then rejects.
 - **The sequence is stateful per server.** Each `startMockServer` call starts again at index 0, but a long-lived server keeps consuming — a second test that expects `success` may get whatever the first one left off at. Start a fresh server per test, or account for the sequence.
 - **`stall` needs streaming to stall.** With `stream: false` it is indistinguishable from `success`.
 - **`stallMs` defaults to 10 minutes**, longer than most test timeouts. The timer is `unref`'d and cleared when the client disconnects, so a closed request does not keep the process alive.
 - **`toolArguments` is emitted verbatim as a string**, not parsed. Pass `'{"a":1}'`, not an object.
 - **`requests` is the only inspection surface** — it records `{ behavior, model }` per call. There is no body capture, so assert on the DSH side if you need payload details.
-- **`close()` waits for open connections.** It resolves from `server.close()`, which does not finish while a request is still in flight — an unanswered `stall` (default `stallMs` = 10 min) will hold `await mock.close()` open that long. Abort the client request first if you stall on purpose.
+- **`close()` stops listening and actively closes all active connections.** It calls `server.closeAllConnections()` after `server.close()`, so even an unanswered streaming `stall` is terminated and `await mock.close()` does not wait for `stallMs`. You do not need to abort the client request first.
 
 ## License
 

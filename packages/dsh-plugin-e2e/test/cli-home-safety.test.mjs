@@ -1,0 +1,147 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  createIsolatedTemp,
+  normalizeHomePath,
+  writeFakeDshShim,
+} from '../../../gate/test-fixtures.mjs'
+
+const E2E_BIN = fileURLToPath(new URL('../bin/dsh-plugin-e2e.mjs', import.meta.url))
+const ISOLATED_ENV_URL = new URL('../../dsh-isolated-env/src/index.mjs', import.meta.url).href
+
+function makeFixture(prefix) {
+  const { base, temp, env } = createIsolatedTemp(prefix)
+  const plugin = join(base, 'plugin')
+  mkdirSync(plugin)
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@local/cli-safety' }))
+  const specPath = join(base, 'spec.mjs')
+  writeFileSync(specPath, 'export default async function () {}\n')
+  return { base, temp, env, plugin, specPath }
+}
+
+function writeConfig(f, config) {
+  const path = join(f.base, 'e2e.config.mjs')
+  writeFileSync(path, `export default ${JSON.stringify(config, null, 2)}\n`)
+  return path
+}
+
+function runCli(f, config, extraEnv = {}) {
+  const configPath = writeConfig(f, config)
+  return spawnSync(process.execPath, [E2E_BIN, 'run', '--config', configPath], {
+    cwd: f.base,
+    env: { ...f.env, ...extraEnv },
+    encoding: 'utf8',
+    timeout: 30000,
+  })
+}
+
+function registryEntries(f) {
+  return JSON.parse(readFileSync(join(f.temp, 'dsh-e2e-slots', 'user-homes.json'), 'utf8'))
+}
+
+test('desktop 显式 home 在 Electron 启动前完成安全校验与登记', { timeout: 40000 }, () => {
+  const f = makeFixture('e2e-desktop-home-')
+  try {
+    const home = mkdtempSync(join(f.temp, 'dsh-isolated-env-desktop-'))
+    writeFileSync(join(home, 'marker.txt'), 'desktop')
+    const result = runCli(f, {
+      lane: 'desktop',
+      home,
+      desktopExe: join(f.base, 'missing-electron.exe'),
+      plugin: f.plugin,
+      spec: f.specPath,
+      out: join(f.base, 'out'),
+    })
+    // 这个夹具只验证 launch 之前已经持久化；Playwright 对缺失 Electron 的后续报错不属于本测试范围。
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(existsSync(join(home, 'marker.txt')), true, 'desktop 显式 home 应受登记保护')
+    assert.ok(registryEntries(f).includes(normalizeHomePath(realpathSync(home))))
+  } finally {
+    rmSync(f.base, { recursive: true, force: true })
+  }
+})
+
+test(
+  'keepOnFailure 保留分支登记 instance.dshHome，后续干净进程 sweep 保留现场',
+  { timeout: 40000 },
+  () => {
+    const f = makeFixture('e2e-keep-on-failure-')
+    const stopFile = join(f.base, 'stop-fake-dsh')
+    const observedHome = join(f.base, 'observed-home.txt')
+    try {
+      const leftover = mkdtempSync(join(f.temp, 'dsh-isolated-env-dry-run-'))
+      writeFileSync(join(leftover, 'marker.txt'), 'dry-run')
+      const fakeJs = join(f.base, 'fake-dsh.mjs')
+      writeFileSync(
+        fakeJs,
+        `import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const home = process.env.DSH_HOME
+if (process.argv.includes('--dump-config')) {
+  writeFileSync(${JSON.stringify(observedHome)}, home)
+  writeFileSync(join(home, 'marker.txt'), 'kept-on-failure')
+  const profile = join(home, 'profiles', 'e2e')
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(profile, 'package.json'), '{"name":"e2e","dsh":{"profile":{"bundles":[]}}}')
+  process.exit(0)
+}
+console.log('dsh web: http://127.0.0.1:9/?token=test')
+while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTimeout(r, 50))
+`,
+      )
+      const dshCli = writeFakeDshShim(f.base)
+      const result = runCli(
+        f,
+        {
+          lane: 'browser',
+          channel: 'definitely-no-such-browser',
+          keepOnFailure: true,
+          mock: false,
+          dshCli,
+          plugin: f.plugin,
+          spec: f.specPath,
+          out: join(f.base, 'out'),
+        },
+        { DSH_E2E_DRY_RUN: '1' },
+      )
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stdout, /\[keep-on-failure\] 实例保留/)
+      assert.match(result.stdout, /\[sweep\]\[dry-run\] 计划清理: 1 个/, result.stdout)
+      assert.doesNotMatch(result.stdout, /\[sweep\] 清理残留临时 home: 1 个/)
+      assert.equal(existsSync(join(leftover, 'marker.txt')), true, 'dry-run autoSweep 不得真删')
+      const home = readFileSync(observedHome, 'utf8')
+      assert.ok(
+        registryEntries(f).includes(normalizeHomePath(realpathSync(home))),
+        '保留分支必须登记真实 home',
+      )
+
+      writeFileSync(stopFile, 'stop')
+      const sweepScript =
+        `import { sweep } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
+        `console.log(JSON.stringify(await sweep()))\n`
+      const swept = spawnSync(process.execPath, ['--input-type=module', '-e', sweepScript], {
+        env: f.env,
+        encoding: 'utf8',
+      })
+      assert.equal(swept.status, 0, swept.stderr)
+      assert.equal(existsSync(join(home, 'marker.txt')), true, '另一进程 sweep 不得删除保留现场')
+      const report = JSON.parse(swept.stdout.trim().split('\n').pop())
+      assert.equal(report.skippedReasons[home.split(/[\\/]/).pop()], 'user-home')
+    } finally {
+      if (!existsSync(stopFile)) writeFileSync(stopFile, 'stop')
+      rmSync(f.base, { recursive: true, force: true })
+    }
+  },
+)

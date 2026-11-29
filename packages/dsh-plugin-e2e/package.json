@@ -15,8 +15,16 @@
       "import": "./src/index.mjs",
       "default": "./src/index.mjs"
     },
-    "./instance": "./src/instance.mjs",
-    "./browser": "./src/browser.mjs"
+    "./instance": {
+      "types": "./types/instance.d.ts",
+      "import": "./src/instance.mjs",
+      "default": "./src/instance.mjs"
+    },
+    "./browser": {
+      "types": "./types/browser.d.ts",
+      "import": "./src/browser.mjs",
+      "default": "./src/browser.mjs"
+    }
   },
   "files": [
     "bin/",

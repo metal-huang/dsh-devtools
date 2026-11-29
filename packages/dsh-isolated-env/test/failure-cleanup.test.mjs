@@ -1,17 +1,12 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  mkdtempSync,
-  mkdirSync,
-  writeFileSync,
-  readFileSync,
-  existsSync,
-  chmodSync,
-  rmSync,
-} from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startInstance, killActiveInstances } from '../src/index.mjs'
+import { isolateProcessTemp, writeFakeDshShim } from '../../../gate/test-fixtures.mjs'
+
+after(isolateProcessTemp('iso-failure-test-'))
+const { startInstance, killActiveInstances } = await import('../src/index.mjs')
 
 /** 造一个假 dsh：--dump-config 建 profile 后成功退出；其余情况写 pidFile 并静默挂起（永不打印 URL）。 */
 function makeFake() {
@@ -34,15 +29,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
 setInterval(() => {}, 1000)
 `,
   )
-  let dshCli
-  if (process.platform === 'win32') {
-    dshCli = join(base, 'fake-dsh.cmd')
-    writeFileSync(dshCli, '@echo off\r\nnode "%~dp0fake-dsh.mjs" %*\r\n')
-  } else {
-    dshCli = join(base, 'fake-dsh.sh')
-    writeFileSync(dshCli, '#!/bin/sh\nexec node "$(dirname "$0")/fake-dsh.mjs" "$@"\n')
-    chmodSync(dshCli, 0o755)
-  }
+  const dshCli = writeFakeDshShim(base)
   const plugin = join(base, 'plugin')
   mkdirSync(plugin, { recursive: true })
   writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@local/fake' }))
