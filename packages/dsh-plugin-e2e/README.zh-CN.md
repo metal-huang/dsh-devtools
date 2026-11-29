@@ -51,7 +51,7 @@ export default {
 | `spec` | `e2e/spec.mjs` | spec 文件 |
 | `out` | `.tmp/e2e` | 截图 / trace / events 落这里 |
 | `lane` | `'browser'` | `browser` / `http` / `stdio` / `desktop` |
-| `channel` | `chromium` | `chromium`（自带，需 `install-browser`）/ `msedge`（系统 Edge） |
+| `channel` | `chromium` | `chromium`（自带，需 `install-browser`）/ `chrome`（系统 Chrome，GitHub CI 使用）/ `msedge`（系统 Edge） |
 | `headless` | `true` | 建议显式 `true`：可见浏览器烧 CPU、抢焦点 |
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` 时 pageerror / console.error 判失败 |
