@@ -13,7 +13,7 @@ npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin
 ```
 
 - Node `>= 22.15.0`，DSH `>= 0.2.2-rc.5`（见 `package.json` 的 `engines`）。
-- 无运行时依赖。
+- 运行时依赖：`dsh-plugin-gate-kit`，用于生成门禁 preflight 脚本。
 
 ## 快速开始
 

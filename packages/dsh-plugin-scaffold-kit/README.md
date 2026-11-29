@@ -13,7 +13,7 @@ npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin
 ```
 
 - Node `>= 22.15.0`, DSH `>= 0.2.2-rc.5` (see `engines` in `package.json`).
-- No runtime dependencies.
+- Runtime dependency: `dsh-plugin-gate-kit`, used to render the generated gate preflight script.
 
 ## Quick start
 

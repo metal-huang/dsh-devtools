@@ -184,7 +184,8 @@ export async function runStdioLane({
   if (userHome) assertSafeHome(userHome)
   // stdio 车道也要过全局并发闸门（否则不受 CPU 峰值修复约束）
   const releaseSlot = await acquireSlot({
-    slots: Number(config.maxParallel) || undefined,
+    // 0 是有意义的“不限制”，不能经 Number(...) || undefined 回落成默认容量。
+    slots: config.maxParallel,
     home: userHome || null,
   })
   let slotReleased = false
@@ -205,6 +206,7 @@ export async function runStdioLane({
       expectClose,
       userHome,
       dshCli,
+      releaseSlot,
     })
   } finally {
     await release()
@@ -222,10 +224,13 @@ async function runStdioLaneBody({
   expectClose,
   userHome,
   dshCli,
+  releaseSlot,
 }) {
   const ownHome = !userHome
   const keepHome = Boolean(config.keepHome)
   const home = userHome || (await createTempHome('stdio'))
+  // 自建 home 一落地就绑定到本槽；在 mock/profile/spec 任一步耗时期间，其它进程的 sweep 都能识别它。
+  await releaseSlot.setHome(home)
   assertSafeHome(home)
   await mkdir(home, { recursive: true })
   if (userHome || keepHome) await registerUserHome(home)

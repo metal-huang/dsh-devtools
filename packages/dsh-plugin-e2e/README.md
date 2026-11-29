@@ -36,7 +36,7 @@ export default {
   // trace: 'on-failure',            // 'always' | 'off'
   // failOnPageError: false,         // true: pageerror / console.error fails the run
   // dshCli: 'C:/path/to/dsh.cmd',   // default: DSH_CLI, else dsh/dsh.cmd on PATH
-  // home: '/abs/path',              // ⚠️ explicit DSH_HOME; when set it is NEVER deleted
+  // home: '/abs/path',              // explicit DSH_HOME; registered and skipped by this library's sweep
   // maxParallel: 4,                 // concurrency slots; 0 = unlimited (default: CPU-derived 2–8)
   // keepHome: false,                // keep the self-created temp home (debugging)
   // keepOnFailure: false,           // keep the instance on failure, URL in summary.url
@@ -56,10 +56,10 @@ export default {
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` fails on pageerror / console.error |
 | `dshCli` | `DSH_CLI` or PATH | dsh executable |
-| `home` | self-created temp dir | ⚠️ explicit `DSH_HOME`; **never deleted once set** |
+| `home` | self-created temp dir | Explicit `DSH_HOME`; registered and skipped by this library's cleanup |
 | `maxParallel` | CPU-derived | Concurrency slots, `0` = unlimited |
 | `keepHome` | `false` | Keep the **self-created** temp home |
-| `keepOnFailure` | `false` | Keep the instance on failure |
+| `keepOnFailure` | `false` | Keep the instance on failure and register its home for later sweep protection |
 | `mock` | started by default in `browser` | `{ sequence, successText, toolName, toolArguments }`; the `browser` lane starts the bundled `dsh-llm-mock` with these (also used by `http`/`stdio`). Set `false` to disable the mock in the `browser` lane (dead port: composer unlocked only) |
 | `desktopExe` | `DSH_DESKTOP_EXE` | Packaged DSH executable for the `desktop` lane |
 
@@ -71,10 +71,10 @@ export default {
 |---|---|
 | No `home` (self-created temp dir) | **Deleted** after the run (success or failure) |
 | No `home` + `keepHome: true` | Kept |
-| Failed + `keepOnFailure: true` | Kept (for manual inspection) |
-| **`home` set (or env `DSH_E2E_HOME`)** | **Never deleted** — treated as user asset, holds across processes |
+| Failed + `keepOnFailure: true` | Kept and registered for manual inspection |
+| **`home` set (or env `DSH_E2E_HOME`)** | Skipped by this library's cleanup/sweep and registered across processes |
 
-Auto-cleanup only targets leftovers **older than this run**, and only its own prefixes (`dsh-isolated-env-` / `dsh-e2e-stdio-`) — it never touches DSH's own `dsh-acl-*` etc. Turn it off:
+Auto-cleanup only targets leftovers **older than this run**, and only its own prefixes (`dsh-isolated-env-` / `dsh-e2e-stdio-`); DSH's own `dsh-acl-*` etc. are outside that candidate set. With `DSH_E2E_DRY_RUN=1`, the CLI reports the `wouldRemove` plan without deleting or claiming bytes were freed. Turn auto-cleanup off:
 
 ```bash
 npx dsh-plugin-e2e run --no-sweep          # this run only
@@ -99,7 +99,7 @@ DSH_E2E_MAX_PARALLEL=3 npx dsh-plugin-e2e run
 npx dsh-plugin-e2e run --max-parallel 0    # 0 = unlimited (use with care)
 ```
 
-When full it queues (default 600 s timeout); slots held by dead processes are reclaimed automatically, so it cannot deadlock.
+When full it queues (default 600 s timeout); slots held by dead processes are reclaimed automatically, and a wait can still end with an explicit timeout error.
 
 ## Writing a spec
 

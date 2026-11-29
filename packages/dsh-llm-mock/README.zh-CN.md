@@ -115,7 +115,7 @@ MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
 - **`stallMs` 默认 10 分钟**，比多数测试超时都长。定时器带 `unref`，且客户端断开时会被清掉，所以关掉的请求不会吊住进程。
 - **`toolArguments` 是原样字符串**，不做解析。传 `'{"a":1}'`，别传对象。
 - **`requests` 是唯一的观察面**——每次调用记录 `{ behavior, model }`。它不抓请求体，需要 payload 细节就在 DSH 侧断言。
-- **`close()` 会等未完成的连接。** 它 resolve 自 `server.close()`，而有请求在飞时该回调不会结束——一个没人接的 `stall`（默认 `stallMs` = 10 分钟）会让 `await mock.close()` 挂那么久。故意 stall 时先 abort 客户端请求。
+- **`close()` 会停止接收新连接，并主动关闭所有活跃连接。** 它在 `server.close()` 后调用 `server.closeAllConnections()`，所以即使流式 `stall` 仍未结束，也会终止该连接，`await mock.close()` 不会等待 `stallMs`；无需先 abort 客户端请求。
 
 ## License
 

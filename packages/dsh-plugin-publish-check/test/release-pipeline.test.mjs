@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+
+const ROOT = join(import.meta.dirname, '../../..')
+const publishScript = readFileSync(join(ROOT, 'scripts/publish-packages.mjs'), 'utf8')
+const releaseWorkflow = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')
+
+test('Version Packages 命令在 changeset version 后仅同步 lockfile', () => {
+  assert.match(
+    releaseWorkflow,
+    /^\s*version: npx changeset version && npm install --package-lock-only --ignore-scripts$/m,
+  )
+})
+
+test('dry-run 不查询已发布版本，并逐包传入 npm publish --dry-run', () => {
+  const loopStart = publishScript.indexOf('// ---- 逐包按序发布 ----')
+  const loopEnd = publishScript.indexOf('if (failed) process.exit(1)', loopStart)
+  assert.ok(loopStart >= 0 && loopEnd > loopStart, '找不到逐包发布控制流')
+  const publishLoop = publishScript.slice(loopStart, loopEnd)
+
+  assert.match(publishLoop, /if \(!FORCE && !DRY\) \{/)
+  assert.match(publishLoop, /npm\(\['view',/)
+  assert.match(publishLoop, /if \(DRY\) \{[\s\S]*?args\.push\('--dry-run', '--force'\)/)
+  assert.match(publishLoop, /spawnSync\('npm', args,/)
+})
+
+test('CI 与本地 tag/tag push 失败都非零退出并提示半发布状态', () => {
+  assert.match(publishScript, /if \(!DRY && !NO_TAG\) \{/)
+  const helperStart = publishScript.indexOf('function failTag(')
+  const helperEnd = publishScript.indexOf('if (!DRY && !NO_TAG)', helperStart)
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, '找不到 tag 失败处理函数')
+  const failTagHelper = publishScript.slice(helperStart, helperEnd)
+  assert.match(failTagHelper, /npm 包可能已发布，但 tag 未完成/)
+  assert.match(failTagHelper, /process\.exit\(1\)/)
+  const failurePaths = publishScript.match(/failTag\('(?:changeset tag 失败|tag 推送失败)'/g)
+  assert.equal(failurePaths?.length, 3, 'CI tag、CI push、本地 tag 三条失败路径都必须拦截')
+})

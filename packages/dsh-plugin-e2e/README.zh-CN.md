@@ -36,7 +36,7 @@ export default {
   // trace: 'on-failure',            // 'always' | 'off'
   // failOnPageError: false,         // true：出现 pageerror / console.error 判失败
   // dshCli: 'C:/path/to/dsh.cmd',   // 默认取 DSH_CLI，否则 PATH 上的 dsh/dsh.cmd
-  // home: '/abs/path',              // ⚠️ 显式指定 DSH_HOME；一旦设置就永不删除
+  // home: '/abs/path',              // 显式 DSH_HOME；登记后由本库 sweep 跳过
   // maxParallel: 4,                 // 并发槽容量；0 = 不限（默认按 CPU 折算 2–8）
   // keepHome: false,                // 保留自建的临时 home（排查用）
   // keepOnFailure: false,           // 失败时保留实例，URL 在 summary.url
@@ -56,10 +56,10 @@ export default {
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` 时 pageerror / console.error 判失败 |
 | `dshCli` | `DSH_CLI` 或 PATH | dsh 可执行文件 |
-| `home` | 自建临时目录 | ⚠️ 显式 `DSH_HOME`；**设了就永不删除** |
+| `home` | 自建临时目录 | 显式 `DSH_HOME`；登记后由本库清理路径跳过 |
 | `maxParallel` | 按 CPU 折算 | 并发槽容量，`0` = 不限 |
 | `keepHome` | `false` | 保留**自建**的临时 home |
-| `keepOnFailure` | `false` | 失败时保留实例 |
+| `keepOnFailure` | `false` | 失败时保留实例，并登记其 home 供后续 sweep 跳过 |
 | `mock` | `browser` 默认启动 | `{ sequence, successText, toolName, toolArguments }`；`browser` 通道据此真起自带 `dsh-llm-mock`（`http`/`stdio` 也用）。设为 `false` 时 `browser` 通道不启 mock（死端口，仅解锁输入框） |
 | `desktopExe` | `DSH_DESKTOP_EXE` | `desktop` 通道的打包版 DSH 可执行文件 |
 
@@ -71,10 +71,10 @@ export default {
 |---|---|
 | 不设 `home`（自建临时目录） | 跑完（成功或失败）**删除** |
 | 不设 `home` 且 `keepHome: true` | 保留 |
-| 失败且 `keepOnFailure: true` | 保留（便于人工接手） |
-| **设了 `home`（或环境变量 `DSH_E2E_HOME`）** | **永不删除**——视为用户资产，跨进程有效 |
+| 失败且 `keepOnFailure: true` | 保留并登记（便于人工接手） |
+| **设了 `home`（或环境变量 `DSH_E2E_HOME`）** | 本库清理/sweep 跳过，并做跨进程登记 |
 
-自动清理只针对**比本次运行更早**的残留，且只清本库前缀（`dsh-isolated-env-` / `dsh-e2e-stdio-`），不碰 DSH 自身的 `dsh-acl-*` 等目录。关闭方式：
+自动清理只针对**比本次运行更早**的残留，且只清本库前缀（`dsh-isolated-env-` / `dsh-e2e-stdio-`），DSH 自身的 `dsh-acl-*` 等目录不在候选范围内。设置 `DSH_E2E_DRY_RUN=1` 时，CLI 只报告 `wouldRemove` 计划，不执行删除，也不把计划容量计成已释放。关闭方式：
 
 ```bash
 npx dsh-plugin-e2e run --no-sweep          # 仅本次
@@ -99,7 +99,7 @@ DSH_E2E_MAX_PARALLEL=3 npx dsh-plugin-e2e run
 npx dsh-plugin-e2e run --max-parallel 0    # 0 = 不限（慎用）
 ```
 
-满了会排队（默认 600s 超时）；持有者进程已死时槽自动回收，不会死锁。
+满了会排队（默认 600s 超时）；持有者进程已死时槽自动回收，等待仍可能以明确的超时错误结束。
 
 ## 写 spec
 

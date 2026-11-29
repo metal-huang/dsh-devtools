@@ -29,8 +29,8 @@
 
 ## 长跑进程与 PowerShell 安全红线
 - **严禁在 PowerShell 中使用 `$home` 作为变量名**：PowerShell 大小写不敏感，`$HOME` 是系统内置只读自动变量，`$home = ...` 会静默失败并指向真实用户目录！临时隔离目录变量必须用 `$e2eHome` / `$tmpHome` 等无冲突名称。
-- **严禁在外部脚本手写 `Remove-Item -Recurse -Force` 清理 `DSH_E2E_HOME`**：删目录一律交给库内 `safeRemoveHome`——它先做位置断言（只删系统临时目录下、且带本库前缀的目录）+ 列出目录内容，再删；删不掉打 `[cleanup][FAILED]` 大声报错、绝不静默续跑。`browser`/`http` 走 `startInstance` 自建 home 的清理、`stdio` 走 `cleanupOwnHome`，调用方显式指定的 home 永不删除。
-- **无风险验证**：设 `DSH_E2E_DRY_RUN=1` 后，所有删 home 只打印“将删哪个目录、里面有什么”，一个字节都不删。
+- **严禁在外部脚本手写 `Remove-Item -Recurse -Force` 清理 `DSH_E2E_HOME`**：删目录一律交给库内 `safeRemoveHome`——它先做位置断言（只删系统临时目录下、且带本库前缀的目录）+ 列出目录内容，再删；删不掉打 `[cleanup][FAILED]` 大声报错、绝不静默续跑。`browser`/`http` 走 `startInstance` 自建 home 的清理、`stdio` 走 `cleanupOwnHome`；调用方显式指定的 home 会先校验并登记，本库 sweep 跳过它。
+- **dry-run 验证**：设 `DSH_E2E_DRY_RUN=1` 后，本库支持的 home 清理入口只报告计划、不执行删除；`sweep()` 把计划放进 `wouldRemove`，`removed` 与 `freedBytes` 只统计真实结果，compat 探针也会明确报告保留路径。
 - **静态门禁**：`npm run script:safety` 扫描文档/技能/示例，禁止出现 `Remove-Item` / `rm -rf` / `$home=`，命中直接报错。
 - 不要用 `命令 | Select-Object -Last N` 包长跑进程（如 e2e/服务器）：管道要等 stdout 关闭，子进程句柄不关会让 pwsh 永久挂住。把输出重定向到日志文件，结束后再 tail。
 

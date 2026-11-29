@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer, Server } from 'node:http'
 import { startMockServer } from '../src/index.mjs'
 
 test('mock server: models + chat completion 可响应', async () => {
@@ -46,4 +47,75 @@ test('port:0 连续 4 次启动 → /v1/models 200 → close（WSL2 virtioproxy 
     ports.every((p) => p > 0),
     '每次都应拿到真实可用端口',
   )
+})
+
+test('port:0 probe 释放后竞争者先占口时会重新 probe 并监听成功', async (t) => {
+  const originalListen = Server.prototype.listen
+  let competitor
+  let injected = false
+
+  // 在真实 server 第一次 listen 前，让竞争者确定性占用 probe 刚释放的端口。
+  // 后续 listen 不再拦截，验证实现会重新 probe，而不是碰巧换到了别的端口。
+  t.mock.method(Server.prototype, 'listen', function (port, host, callback) {
+    if (!injected && port !== 0) {
+      injected = true
+      competitor = createServer()
+      originalListen.call(competitor, port, host, () => {
+        originalListen.call(this, port, host, callback)
+      })
+      return this
+    }
+    return originalListen.call(this, port, host, callback)
+  })
+
+  let mock
+  try {
+    mock = await startMockServer({ port: 0 })
+    assert.equal(injected, true, '测试必须真的制造一次 probe 后的端口竞争')
+    assert.ok(competitor.listening, '竞争者必须已经占用第一次 probe 选中的端口')
+    assert.notEqual(mock.port, competitor.address().port, '重试必须改用新的空闲端口')
+    const response = await fetch(mock.url + '/models')
+    assert.equal(response.status, 200)
+  } finally {
+    await mock?.close()
+    if (competitor?.listening) await new Promise((resolve) => competitor.close(resolve))
+  }
+})
+
+test('port:0 连续 5 次真实监听冲突后明确报错，且不遗留监听中的 server', async (t) => {
+  const originalListen = Server.prototype.listen
+  const competitors = []
+  const attemptedServers = new Set()
+
+  t.mock.method(Server.prototype, 'listen', function (port, host, callback) {
+    if (port !== 0) {
+      attemptedServers.add(this)
+      const competitor = createServer()
+      competitors.push(competitor)
+      originalListen.call(competitor, port, host, () => {
+        originalListen.call(this, port, host, callback)
+      })
+      return this
+    }
+    return originalListen.call(this, port, host, callback)
+  })
+
+  try {
+    await assert.rejects(startMockServer({ port: 0 }), (err) => {
+      assert.match(err.message, /连续 5 次.*EADDRINUSE/)
+      assert.equal(err.cause?.code, 'EADDRINUSE')
+      return true
+    })
+    assert.equal(competitors.length, 5, '真实 listen 必须恰好尝试 5 次')
+    assert.ok(
+      [...attemptedServers].every((server) => !server.listening),
+      '失败后真实 server 不得仍处于监听状态',
+    )
+  } finally {
+    await Promise.all(
+      competitors
+        .filter((server) => server.listening)
+        .map((server) => new Promise((resolve) => server.close(resolve))),
+    )
+  }
 })

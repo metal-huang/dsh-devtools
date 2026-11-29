@@ -94,12 +94,13 @@ verdict 来自"探测到的版本"与**本包自己**的 `package.json` 比对�
 
 ### `probeProfile` / `fingerprint` 的输出
 
-`probeProfile` 会建一个临时 `DSH_HOME`（前缀 `dsh-compat-`），在里面创建 `profiles/<name>/`，跑完两条 dump 命令后把 home 删掉——除非 `keepHome: true`。
+`probeProfile` 会建一个临时 `DSH_HOME`（前缀 `dsh-compat-`），在里面创建 `profiles/<name>/`，跑完两条 dump 命令后把 home 删掉——除非 `keepHome: true`。设置 `DSH_E2E_DRY_RUN=1` 时不执行删除：返回的 `home` 是实际保留路径，`dryRun` 为 `true`、`cleanup` 为 `dry-run-kept`，并打印带该路径的 `[cleanup][dry-run]` 日志。
 
 | 字段 | 含义 |
 |---|---|
 | `profile` | 被探测的 profile 名 |
-| `home` | 临时路径，或 `'(temp, removed)'` |
+| `home` | `keepHome`/dry-run 时的实际保留路径，或 `'(temp, removed)'` |
+| `dryRun` / `cleanup` | dry-run 状态 / `removed`、`kept`、`dry-run-kept` 或 `failed`；`failed` 时 `home` 保留真实路径 |
 | `dumpConfig` | `{ supported, exitCode, lines, sha, warnings }` |
 | `dumpSchema` | `{ supported, exitCode, lines, sha }` |
 

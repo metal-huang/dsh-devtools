@@ -23,6 +23,7 @@ export function extractWarnings(r) {
  * @param {string} profile shipped 模板名（web/headless/...）
  */
 export function probeProfile(dshCli, profile = 'web', { keepHome = false } = {}) {
+  const dryRun = process.env.DSH_E2E_DRY_RUN === '1'
   const home = mkdtempSync(join(tmpdir(), 'dsh-compat-'))
   try {
     mkdirSync(join(home, 'profiles', profile), { recursive: true })
@@ -30,9 +31,10 @@ export function probeProfile(dshCli, profile = 'web', { keepHome = false } = {})
   const env = { DSH_HOME: home }
   const dump = runDsh(dshCli, ['--profile', profile, '--dump-config'], { env })
   const schema = runDsh(dshCli, ['--profile', profile, '--dump-config-schema'], { env })
+  const homeResult = finishProbeHome(home, { keepHome, dryRun })
   const out = {
     profile,
-    home: keepHome ? home : '(temp, removed)',
+    ...homeResult,
     dumpConfig: {
       supported: (dump.stdout || '').trim().length > 0,
       exitCode: dump.status,
@@ -48,20 +50,32 @@ export function probeProfile(dshCli, profile = 'web', { keepHome = false } = {})
       sha: sha(schema.stdout || ''),
     },
   }
-  if (!keepHome) removeProbeHome(home)
   return out
 }
 
-/** 本地守卫：只删「系统临时目录下、以本包前缀 dsh-compat- 开头」的探针 home，否则拒绝。 */
+/** 统一返回 home 的真实处置结果；导出仅供同包测试注入守卫失败，包根 API 不变。 */
+export function finishProbeHome(home, { keepHome, dryRun }) {
+  if (keepHome) return { home, dryRun, cleanup: 'kept' }
+  if (dryRun) {
+    console.log(`[cleanup][dry-run] 保留 compat 探针 home（未删除）: ${home}`)
+    return { home, dryRun, cleanup: 'dry-run-kept' }
+  }
+  if (!removeProbeHome(home)) return { home, dryRun, cleanup: 'failed' }
+  return { home: '(temp, removed)', dryRun, cleanup: 'removed' }
+}
+
+/** 本地守卫：只删「系统临时目录下、以本包前缀 dsh-compat- 开头」的探针 home；返回真实删除结果。 */
 function removeProbeHome(home) {
   const abs = resolve(home)
   if (dirname(abs) !== tmpdir() || !basename(abs).startsWith('dsh-compat-')) {
     console.error(`[cleanup][FAILED] 拒绝删除非本包临时目录: ${abs}`)
-    return
+    return false
   }
   try {
     rmSync(abs, { recursive: true, force: true })
+    return true
   } catch (e) {
     console.error(`[cleanup][FAILED] ${abs} 删除失败: ${(e && e.message) || e}`)
+    return false
   }
 }

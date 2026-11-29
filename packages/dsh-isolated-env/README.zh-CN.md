@@ -71,7 +71,7 @@ try {
 | `acquireSlot(opts)` | 抢一个全局并发槽，返回可 await 的 `release()` |
 | `defaultSlots()` | 默认槽容量（按 CPU 折算 2–8；`DSH_E2E_MAX_PARALLEL` 可覆盖） |
 | `sweep(opts)` | 清理本库前缀的残留临时 home |
-| `registerUserHome(home)` | 把 home 标记为用户资产，**任何进程**都不会 sweep 它 |
+| `registerUserHome(home)` | 登记用户资产，本库跨进程 sweep 会跳过它 |
 | `killChild(child)` | 杀子进程（Windows 杀进程树，POSIX 杀进程组） |
 | `killActiveInstances(opts)` | 杀掉本进程起过的所有子进程（`{ keepHomes }`，默认 `false`） |
 | `shouldRemoveHome({ ownHome, keepHome })` | `ownHome && !keepHome`，即删除判定 |
@@ -84,7 +84,7 @@ try {
 | 选项 | 默认 | 说明 |
 |---|---|---|
 | `plugin` | **必填** | 目标插件目录；被 link 的是它 `package.json` 里的 `name` |
-| `home` | 自建临时目录 | 显式 `DSH_HOME`。⚠️ **永不删除**——见下面所有权表 |
+| `home` | 自建临时目录 | 显式 `DSH_HOME`；登记后由本库清理路径跳过 |
 | `profileName` | `'e2e'` | profile 名（也是 `profiles/` 下的目录名） |
 | `port` | 随机 | 固定端口；一般不用设 |
 | `timeoutMs` | `90000` | 等 `dsh web: http://...` 的时长 |
@@ -103,9 +103,9 @@ try {
 |---|---|
 | 你**没有**传 `home`（库自建临时目录） | **删除** |
 | 没传 `home`，但 `keepHome: true` | **保留**，并登记为用户资产 |
-| **你传了 `home`** | **永不删除**——视为用户资产 |
+| **你传了 `home`** | 登记为用户资产，本库清理路径跳过 |
 
-这条"永不删除"**跨进程有效**：路径会登记到 `%TEMP%/dsh-e2e-slots/user-homes.json`（临时文件 + `rename`，避免并发写坏），任何进程的 `sweep()` 都读这个文件。比较前两边都会归一化（Windows 文件系统大小写不敏感，统一转小写）。
+本库的 sweep 保护**跨进程有效**：路径会登记到 `%TEMP%/dsh-e2e-slots/user-homes.json`，每个进程的 `sweep()` 都读这个文件。登记和读取旧登记项时都会经 `realpath` 解析并再次校验；完整路径尚不存在时，解析最近存在的祖先，再拼接多级缺失尾部。因此 junction/符号链接别名保护的是真实目标；若 sweep 候选包含已登记的嵌套 home，也会跳过该候选。同进程登记串行执行；跨进程写入使用带 pid/token、超时和 stale 回收的原子目录锁，再经唯一临时文件 + `rename` 落盘。持久化失败会报给调用方，不再静默吞掉。比较前两边都会归一化（Windows 统一转小写）。
 
 两个容易误解的细节：
 
@@ -123,7 +123,7 @@ try {
 - 死槽自愈：`owner.json` 的 pid 已不存在则回收；`owner.json` 缺失/损坏则在其 mtime 超过 60s 后回收。不会死锁。
 - 所有失败路径——建目录、seed、profile、link、patch、端口、spawn、就绪超时、提前退出——都会释放槽。`killActiveInstances()` 专门用来兜住"`startInstance` 还没返回就收到 SIGINT"这个窗口。
 
-`acquireSlot` 选项：`{ slots = defaultSlots(), timeoutMs = 600000, pollMs = 200, home = null }`。`slots <= 0` 时返回一个空操作的 release。返回的函数上还挂着 `release.slotDir` 和 `release.setHome(home)`。
+`acquireSlot` 选项：`{ slots = defaultSlots(), timeoutMs = 600000, pollMs = 200, home = null }`。`slots <= 0` 时不占 N 槽、并发不限，但仍会创建唯一 `slot-unlimited-*` owner 目录，并通过 `release.setHome(home)` 让 sweep 跳过活跃 home；`release()` 删除该独立目录。两种模式都提供 `release.slotDir` 和 `release.setHome(home)`。
 
 ## 清理残留
 
@@ -145,14 +145,15 @@ npx dsh-isolated-env reset-slots              # 直接删掉槽目录本身
 
 不带参数打印用法并退出 `2`；`--help` / `-h` 打印用法并退出 `0`。
 
-`sweep()` 返回 `{ removed, skipped, skippedReasons, freedBytes }`，跳过原因只有四种：
+`sweep()` 返回 `{ removed, wouldRemove, skipped, skippedReasons, freedBytes, dryRun }`。dry-run 时计划名单放进 `wouldRemove`，`removed` 保持为空、`freedBytes` 保持为 `0`；只有真实删除成功才计入 `removed`/`freedBytes`。跳过原因如下：
 
 | 原因 | 含义 |
 |---|---|
-| `user-home` | 调用方指定的 home——**永不**删除 |
+| `user-home` | 已登记的调用方 home，本库 sweep 跳过 |
 | `in-use` | 本进程有活实例，或任一进程的活槽登记了该 home |
 | `too-new` | 还没到 `olderThanMs` |
 | `error` | `stat` 失败 |
+| `rm-failed` | 受保护删除失败，目录仍在磁盘上 |
 
 它只看以 `OWN_PREFIXES`（`dsh-isolated-env-`、`dsh-e2e-stdio-`）开头的目录名。DSH 自身的 `dsh-acl-*`、`dsh-spill-*`、`dsh-workspace-*`、`dsh-subprocess-*` 一律不碰。
 

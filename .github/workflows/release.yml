@@ -40,7 +40,7 @@ jobs:
         uses: changesets/action@v1
         with:
           publish: npm run publish:packages
-          version: npx changeset version
+          version: npx changeset version && npm install --package-lock-only --ignore-scripts
           commit: 'chore(release): version packages'
           title: 'chore(release): version packages'
         env:

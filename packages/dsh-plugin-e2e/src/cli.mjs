@@ -4,7 +4,13 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { startInstance, killActiveInstances, sweep } from 'dsh-isolated-env'
+import {
+  startInstance,
+  killActiveInstances,
+  sweep,
+  assertSafeHome,
+  registerUserHome,
+} from 'dsh-isolated-env'
 import { runStdioLane } from './stdio.mjs'
 import {
   launchBrowser,
@@ -86,6 +92,19 @@ function makeHelpers(page, p, outDir) {
   }
 }
 
+function assertNoPageErrors(config, pageErrors, consoleErrors) {
+  if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
+    throw new Error(
+      `failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`,
+    )
+  }
+}
+
+function finishSpec(p, config, pageErrors, consoleErrors) {
+  p.emit('spec:done', 'ok', {})
+  assertNoPageErrors(config, pageErrors, consoleErrors)
+}
+
 /**
  * 跑完自动清理残留临时 home（默认开启，可用 DSH_E2E_NO_SWEEP=1 或 --no-sweep 关掉）。
  * olderThanMs 用本次运行开始时间，只清"比本次更早"的残留：不碰自己、也不碰别的在跑实例
@@ -106,6 +125,9 @@ async function finishLane(onDone) {
 
 function reportSweep(r) {
   if (!r) return
+  if (r.wouldRemove?.length) {
+    say(`[sweep][dry-run] 计划清理: ${r.wouldRemove.length} 个（未删除，实际释放 0.0MB）`)
+  }
   if (r.removed.length) {
     const mb = (r.freedBytes / 1024 / 1024).toFixed(1)
     say(`[sweep] 清理残留临时 home: ${r.removed.length} 个，释放 ${mb}MB`)
@@ -120,6 +142,12 @@ function reportSweep(r) {
       .join(' ')
     say(`[sweep] 跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}`)
   }
+}
+
+async function reportKeptInstance(instance) {
+  // 保留分支不调用 instance.stop()，因此必须补登记，避免后续 sweep 把保留现场当残留。
+  if (instance.dshHome) await registerUserHome(instance.dshHome)
+  say('\n[keep-on-failure] 实例保留：' + instance.url)
 }
 
 async function main() {
@@ -194,7 +222,7 @@ async function main() {
     })
   if (lane === 'stdio')
     return runStdioLaneCli({
-      config,
+      config: { ...config, maxParallel },
       plugin,
       specPath,
       outDir,
@@ -276,12 +304,7 @@ async function main() {
       instance,
       mock: browserMock.mock,
     })
-    p.emit('spec:done', 'ok', {})
-    if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
-      throw new Error(
-        `failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`,
-      )
-    }
+    finishSpec(p, config, pageErrors, consoleErrors)
   } catch (e) {
     failed = true
     error = String((e && e.stack) || e)
@@ -308,7 +331,7 @@ async function main() {
         await instance.stop()
         p.emit('instance:stop', 'ok', {})
       } else if (instance) {
-        say('\n[keep-on-failure] 实例保留：' + instance.url)
+        await reportKeptInstance(instance)
       }
     } finally {
       // 资源顺序：先停消费者（browser 已关、instance 已停/或最终 process.exit），最后关 mock。
@@ -517,6 +540,9 @@ async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
     const home = config.home || process.env.DSH_E2E_HOME
     if (!home)
       throw new Error('desktop 通道需要 config.home/DSH_E2E_HOME 指向【已装好本插件】的隔离 home')
+    // desktop 不走 startInstance；显式 home 必须在启动前完成同样的安全校验与跨进程登记。
+    assertSafeHome(home)
+    await registerUserHome(home)
     const { _electron } = await import('playwright-core')
     app = await _electron.launch({
       executablePath: exe,
@@ -534,12 +560,7 @@ async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
     const spec = (await import(pathToFileURL(specPath).href)).default
     p.emit('spec:start', 'ok', {})
     await spec({ page, h, expect, expectClose, emit: p.emit, instance: { url: '(desktop)', home } })
-    p.emit('spec:done', 'ok', {})
-    if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
-      throw new Error(
-        `failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`,
-      )
-    }
+    finishSpec(p, config, pageErrors, consoleErrors)
   } catch (e) {
     failed = true
     error = String((e && e.stack) || e)

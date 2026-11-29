@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const PORT_ZERO_MAX_ATTEMPTS = 5
 
 /**
  * @param {{port?:number,host?:string,sequence?:string[],repeatLast?:boolean,successText?:string,chunkSize?:number,chunkDelayMs?:number,toolName?:string,toolArguments?:string,stallMs?:number}} opts
@@ -139,12 +140,8 @@ export async function startMockServer(opts = {}) {
 
   // WSL2(virtioproxy) 下用 port:0 让真实 server 自己 listen(0) 常出现“listen 成功但 fetch/裸 TCP
   // ECONNREFUSED”；固定端口则正常。兼容做法：先起一个临时 probe server listen(0) 取到端口并关闭，
-  // 再让真实 server 显式 listen 该端口（非 0 端口保持原路径）。
-  const listenPort = port === 0 ? await probeFreePort(host) : port
-  await new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(listenPort, host, resolve)
-  })
+  // 再让真实 server 显式 listen 该端口。若竞争者在 probe 关闭后先占口，仅 port:0 重新 probe 重试。
+  await listenWithPortZeroRetry(server, port, host)
   const actualPort = server.address().port
   return {
     port: actualPort,
@@ -159,6 +156,75 @@ export async function startMockServer(opts = {}) {
         server.closeAllConnections?.()
       }),
   }
+}
+
+/**
+ * port:0 最多尝试 5 次；只有真实 listen 的 EADDRINUSE 会重新 probe。
+ * 固定端口不吞错、不重试。最终失败前关闭可能已部分初始化的真实 server。
+ */
+async function listenWithPortZeroRetry(server, port, host) {
+  const maxAttempts = port === 0 ? PORT_ZERO_MAX_ATTEMPTS : 1
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let listenPort
+    try {
+      listenPort = port === 0 ? await probeFreePort(host) : port
+    } catch (err) {
+      await closePartiallyStartedServer(server)
+      throw err
+    }
+
+    try {
+      await listen(server, listenPort, host)
+      return
+    } catch (err) {
+      const retryable = port === 0 && err?.code === 'EADDRINUSE'
+      if (retryable && attempt < maxAttempts) continue
+
+      await closePartiallyStartedServer(server)
+      if (retryable) {
+        throw new Error(
+          `port:0 连续 ${maxAttempts} 次在真实 listen 时遇到 EADDRINUSE；请重试或检查端口占用`,
+          { cause: err },
+        )
+      }
+      throw err
+    }
+  }
+}
+
+/** 单次 listen 必须清掉临时事件监听器，避免重试累积。 */
+function listen(server, port, host) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      server.off('error', onError)
+      server.off('listening', onListening)
+    }
+    const onError = (err) => {
+      cleanup()
+      reject(err)
+    }
+    const onListening = () => {
+      cleanup()
+      resolve()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    try {
+      server.listen(port, host)
+    } catch (err) {
+      cleanup()
+      reject(err)
+    }
+  })
+}
+
+/** EADDRINUSE 时 server 通常尚未 listening；其它部分初始化场景则确保关闭连接与句柄。 */
+async function closePartiallyStartedServer(server) {
+  if (!server.listening) return
+  await new Promise((resolve) => {
+    server.close(() => resolve())
+    server.closeAllConnections?.()
+  })
 }
 
 /**

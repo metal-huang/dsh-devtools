@@ -94,12 +94,13 @@ Everything below is exported from the package root.
 
 ### `probeProfile` / `fingerprint` output
 
-`probeProfile` creates a temp `DSH_HOME` (prefix `dsh-compat-`), makes `profiles/<name>/` inside it, then runs both dump commands and removes the home unless `keepHome: true`.
+`probeProfile` creates a temp `DSH_HOME` (prefix `dsh-compat-`), makes `profiles/<name>/` inside it, then runs both dump commands and removes the home unless `keepHome: true`. With `DSH_E2E_DRY_RUN=1`, it does not remove the home: the returned `home` is the real retained path, `dryRun` is `true`, `cleanup` is `dry-run-kept`, and a `[cleanup][dry-run]` line reports that path.
 
 | Field | Meaning |
 |---|---|
 | `profile` | The profile name probed |
-| `home` | The temp path, or `'(temp, removed)'` |
+| `home` | The retained temp path for `keepHome`/dry-run, or `'(temp, removed)'` |
+| `dryRun` / `cleanup` | Dry-run state / `removed`, `kept`, `dry-run-kept`, or `failed`; on `failed`, `home` stays the real retained path |
 | `dumpConfig` | `{ supported, exitCode, lines, sha, warnings }` |
 | `dumpSchema` | `{ supported, exitCode, lines, sha }` |
 

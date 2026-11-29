@@ -115,7 +115,7 @@ If the sequence runs out, the last entry repeats — you cannot get an empty beh
 - **`stallMs` defaults to 10 minutes**, longer than most test timeouts. The timer is `unref`'d and cleared when the client disconnects, so a closed request does not keep the process alive.
 - **`toolArguments` is emitted verbatim as a string**, not parsed. Pass `'{"a":1}'`, not an object.
 - **`requests` is the only inspection surface** — it records `{ behavior, model }` per call. There is no body capture, so assert on the DSH side if you need payload details.
-- **`close()` waits for open connections.** It resolves from `server.close()`, which does not finish while a request is still in flight — an unanswered `stall` (default `stallMs` = 10 min) will hold `await mock.close()` open that long. Abort the client request first if you stall on purpose.
+- **`close()` stops listening and actively closes all active connections.** It calls `server.closeAllConnections()` after `server.close()`, so even an unanswered streaming `stall` is terminated and `await mock.close()` does not wait for `stallMs`. You do not need to abort the client request first.
 
 ## License
 

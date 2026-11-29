@@ -34,29 +34,37 @@ test('init --dir 真的写到目标目录（不是 cwd）', { timeout: 30000 }, 
   }
 })
 
-test('keepHome 保留的自建 home 会被登记为用户资产（sweep 不删）', { timeout: 40000 }, async () => {
+test('keepHome 保留的自建 home 会被登记为用户资产（sweep 不删）', { timeout: 40000 }, () => {
   const base = mkdtempSync(join(tmpdir(), 'iso-keep-'))
   try {
-    // 直接调用 registerUserHome 验证登记语义（startInstance 的完整路径需要真 dsh）
-    const { registerUserHome } = await import('../../dsh-isolated-env/src/index.mjs')
-    const fakeHome = join(tmpdir(), 'dsh-isolated-env-KEEPHOME-PROBE')
-    mkdirSync(fakeHome, { recursive: true })
+    // 两个进程共用隔离 TEMP，registry 不触碰真实用户登记文件。
+    const temp = join(base, 'temp')
+    mkdirSync(temp)
+    const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp }
+    delete env.DSH_E2E_HOME
+    delete env.DSH_HOME
+    const fakeHome = join(temp, 'dsh-isolated-env-KEEPHOME-PROBE')
+    mkdirSync(fakeHome)
     writeFileSync(join(fakeHome, 'marker.txt'), 'keep')
-    await registerUserHome(fakeHome)
-    // 另一个进程（干净环境）sweep 也不该删
-    const script =
-      `import { sweep } from ${JSON.stringify(new URL('../../dsh-isolated-env/src/index.mjs', import.meta.url).href)}\n` +
-      `const r = await sweep()\nconsole.log(JSON.stringify(r.removed))\n`
-    const env2 = { ...process.env }
-    delete env2.DSH_E2E_HOME
-    delete env2.DSH_HOME
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    const indexUrl = new URL('../../dsh-isolated-env/src/index.mjs', import.meta.url).href
+    const registerScript =
+      `import { registerUserHome } from ${JSON.stringify(indexUrl)}\n` +
+      `await registerUserHome(${JSON.stringify(fakeHome)})\n`
+    const registered = spawnSync(process.execPath, ['--input-type=module', '-e', registerScript], {
       encoding: 'utf8',
-      env: env2,
+      env,
     })
-    assert.equal(r.status, 0, r.stderr)
+    assert.equal(registered.status, 0, registered.stderr)
+
+    const sweepScript =
+      `import { sweep } from ${JSON.stringify(indexUrl)}\n` +
+      `const r = await sweep()\nconsole.log(JSON.stringify(r.removed))\n`
+    const swept = spawnSync(process.execPath, ['--input-type=module', '-e', sweepScript], {
+      encoding: 'utf8',
+      env,
+    })
+    assert.equal(swept.status, 0, swept.stderr)
     assert.equal(existsSync(join(fakeHome, 'marker.txt')), true, '登记的 home 不得被另一进程删')
-    rmSync(fakeHome, { recursive: true, force: true })
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
