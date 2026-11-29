@@ -61,7 +61,7 @@ export default async function ({ page, h, expect, expectClose, emit, instance, m
 - 扩展/browse 只能 observe、不能 mock 请求 → 用 Playwright（默认 chromium；也可 msedge）。
 - 首次全新 home 可能较慢：用 `home`/`DSH_E2E_HOME` 复用预热 home。
 - **安全红线（PowerShell 严禁 `$home` 变量与手写 `Remove-Item`）**：在 PowerShell 中**严禁使用 `$home` 作为变量名**（`$HOME` 为只读内置自动变量，大小写不敏感，赋值失败后会回落到真实用户目录），也**严禁在外部脚本手写 `Remove-Item -Recurse -Force` 清理 `DSH_E2E_HOME`**；直接不设 `home` 即可让 `browser`/`http`/`stdio` 三通道自动创建并安全清理受 `OWN_PREFIXES` 保护的临时目录（入口已加 `assertSafeHome` 硬拦截；删目录走 `safeRemoveHome`：先断言位置 + 列目录再删，删不掉大声报错不静默；设 `DSH_E2E_DRY_RUN=1` 只打印不删）。
-- **首选现成入口**：直接 `npx dsh-plugin-e2e run`（不设 `home`/`DSH_E2E_HOME`）即可，跑完自动建/清临时目录；禁止手写临时目录变量或 `Remove-Item`（仓库内可直接 `npm run e2e:smoke` 跑通整条链路）。
+- **首选现成入口**：直接 `npx dsh-plugin-e2e run`（不设 `home`/`DSH_E2E_HOME`）即可，跑完自动建/清临时目录；禁止手写临时目录变量或 `Remove-Item`（仓库内可直接 `npm run e2e:smoke` 跑通整条链路）。注意：仓库内的 `e2e:smoke` 是用 scaffold 临时生成插件来验证**工具链闭环**，不是把本仓库发布包当被测插件，也不是本仓库产品功能自测。
 - **临时目录与清理（会删文件）**：不设 `home` 时跑完自动删除自建临时 home；设了 `home`/`DSH_E2E_HOME` 时会校验并跨进程登记，本库 sweep 跳过；`keepHome:true` / `keepOnFailure` 保留的 home 也会登记。`run` 结束默认会自动清理**比本次更早**的残留，只清本库前缀（`dsh-isolated-env-`/`dsh-e2e-stdio-`）。关闭：`--no-sweep` 或 `DSH_E2E_NO_SWEEP=1`。手动清理：`npx dsh-isolated-env clean --dry-run` / `clean` / `slots` / `reset-slots`。`DSH_E2E_DRY_RUN=1` 时只报告 `wouldRemove` 计划，不计成已删除或已释放。
 - **并发上限**：`run` 默认经过全局 N 槽信号量（`%TEMP%/dsh-e2e-slots/`，跨进程/worktree 有效），容量按 CPU 折算 2–8；`--max-parallel N` 或 `DSH_E2E_MAX_PARALLEL` 覆盖，`0` = 不限制。
 - **Node >= 22.15.0**（stdio 解码用到 `node:zlib` 的 zstd API）。

@@ -5,13 +5,35 @@ import test from 'node:test'
 
 const ROOT = join(import.meta.dirname, '../../..')
 const publishScript = readFileSync(join(ROOT, 'scripts/publish-packages.mjs'), 'utf8')
+const versionScript = readFileSync(join(ROOT, 'scripts/version-packages.mjs'), 'utf8')
 const releaseWorkflow = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')
+const ciWorkflow = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')
 
 test('Version Packages 命令在 changeset version 后仅同步 lockfile', () => {
-  assert.match(
-    releaseWorkflow,
-    /^\s*version: npx changeset version && npm install --package-lock-only --ignore-scripts$/m,
+  assert.match(releaseWorkflow, /^\s*version: node scripts\/version-packages\.mjs$/m)
+
+  const changesetVersion = versionScript.indexOf("run('npx', ['changeset', 'version'])")
+  const syncLockfile = versionScript.indexOf(
+    "run('npm', ['install', '--package-lock-only', '--ignore-scripts'])",
   )
+  assert.ok(changesetVersion >= 0, '找不到 changeset version')
+  assert.ok(syncLockfile > changesetVersion, 'lockfile 必须在 changeset version 成功后同步')
+  assert.match(versionScript, /if \(result\.error\)/)
+  assert.match(versionScript, /process\.exit\(1\)/)
+  assert.match(versionScript, /if \(result\.status !== 0\)/)
+  assert.match(versionScript, /process\.exit\(result\.status \?\? 1\)/)
+})
+
+test('CI 使用工作区绝对路径调用 DSH CLI', () => {
+  assert.match(ciWorkflow, /DSH_CLI: \$\{\{ github\.workspace \}\}\/node_modules\/\.bin\/dsh/)
+  assert.doesNotMatch(ciWorkflow, /DSH_CLI: node_modules\/\.bin\/dsh/)
+})
+
+test('CI 使用预装 Chrome，不下载 Playwright 浏览器', () => {
+  assert.match(ciWorkflow, /DSH_E2E_CHANNEL: chrome/)
+  assert.match(ciWorkflow, /- run: google-chrome --version/)
+  assert.doesNotMatch(ciWorkflow, /dsh-plugin-e2e install-browser/)
+  assert.doesNotMatch(ciWorkflow, /DSH_E2E_CHANNEL: chromium/)
 })
 
 test('dry-run 不查询已发布版本，并逐包传入 npm publish --dry-run', () => {

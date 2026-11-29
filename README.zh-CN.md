@@ -82,6 +82,8 @@ npm run publish:dry    # 逐包 npm publish --dry-run
 npm run publish:packages  # 真发布，按依赖序，失败即停
 ```
 
+**`e2e:smoke` 验证的边界**：它用本仓库 `scaffold-kit` 临时生成一个插件，再用本仓库的 E2E/mock 工具驱动真实隔离 DSH 与浏览器。这是**工具链自举闭环**，不是本仓库产品自测——被测插件不是本仓库任何发布包，不能据此宣称本仓库自身产品功能已有 E2E 覆盖。
+
 - `gate/` —— 本仓库自己的门禁（lint / 重复代码 / 格式 / 依赖边 / 消费者冒烟）。
 - `docs/` —— 规范、测试记录、待办。
 - `AGENTS.md` —— 在本仓库工作的 agent 与人的规则。

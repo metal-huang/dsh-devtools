@@ -2,7 +2,8 @@
 
 本仓库（`dsh-devtools`）是 DSH 插件开发/QA 工具箱的 monorepo。以下是所有 agent 与人类的硬规则。
 
-## 自举 E2E（本仓库自己要 e2e 时）——硬规则
+## 工具链自举 E2E（不是本仓库产品自测）——硬规则
+- **先分清边界**：`e2e:smoke` 用本仓库 `scaffold-kit` 临时生成一个插件，再用 `isolated-env` / `llm-mock` / `dsh-plugin-e2e` 跑真实 DSH 与浏览器。它验证的是 **E2E 工具链闭环**；被测插件不是本仓库任何发布包，**不代表本仓库产品功能已有 E2E 覆盖**。
 - 只跑 `npm run e2e:smoke`（scaffold→build→e2e 闭环，全程安全路径、自动建/清临时目录）。
 - **禁止**自己拼 PowerShell / 批处理，**禁止**设 `DSH_E2E_HOME`，**禁止**手写任何 `Remove-Item` 或其它删除。
 - `e2e:smoke` 覆盖不到的场景，改脚本本身去补，不许临场手搓。
