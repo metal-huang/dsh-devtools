@@ -147,3 +147,40 @@ test(
     assert.ok(elapsed < 2000, `close 应在 2s 内完成（先停消费者再关），实际 ${elapsed}ms`)
   },
 )
+
+test(
+  '回归：活跃 stall SSE 未断开时直接 close mock 也会主动终止连接并在 2s 内完成',
+  { timeout: 15000 },
+  async () => {
+    // keep-on-failure 分支不停实例，可能出现“活跃 SSE 仍在”就直接 close mock。
+    // close 必须在 server.close 后主动 closeAllConnections，否则会等 stallMs 卡死。
+    const r = await startBrowserMock({ mock: { sequence: ['stall'] } })
+    let settled = false
+    const inFlight = fetch(r.mockBaseURL + '/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+    })
+      .then((res) => res.text())
+      .then(() => {
+        settled = true
+      })
+      .catch(() => {
+        settled = true
+      })
+    // 等这条 stall 连接抵达 mock（requests 记录出现），不 abort 客户端
+    for (let i = 0; i < 100 && r.mock.requests.length === 0; i++) {
+      await new Promise((x) => setTimeout(x, 20))
+    }
+    assert.equal(r.mock.requests.length, 1, '应已建立一条活跃 stall 的 SSE 连接')
+    assert.equal(r.mock.requests[0].behavior, 'stall')
+
+    const t0 = Date.now()
+    await r.close()
+    const elapsed = Date.now() - t0
+    assert.ok(elapsed < 2000, `不 abort 客户端时 close 也应 2s 内完成，实际 ${elapsed}ms`)
+
+    await inFlight
+    assert.equal(settled, true, '服务端主动终止连接后，客户端的 fetch 应收尾')
+  },
+)

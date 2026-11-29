@@ -146,7 +146,14 @@ export async function startMockServer(opts = {}) {
     port: actualPort,
     url: `http://${host}:${actualPort}/v1`,
     requests,
-    close: () => new Promise((r) => server.close(() => r())),
+    // 关闭时先停止接收新连接，再主动终止所有活跃连接（含 SSE/stall 挂住的），
+    // 否则 server.close 会一直等到活跃连接自行结束（stall 默认 600000ms），导致收尾卡住。
+    // Node >= 18.2 提供 closeAllConnections；本包 engines 要求 >= 22.15。
+    close: () =>
+      new Promise((r) => {
+        server.close(() => r())
+        server.closeAllConnections?.()
+      }),
   }
 }
 
