@@ -74,7 +74,7 @@ npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh 
 
 ```bash
 npm install
-npm run check          # 门禁：preflight + 依赖 + lint + 重复 + 格式 + 测试 + 消费者冒烟
+npm run check          # 门禁：preflight + 依赖 + lint + 重复 + 格式 + 测试 + 发布契约 CLI 逐包自检（selfcheck）+ 消费者冒烟
 npm run selfcheck      # 吃自己的狗粮：对每个包跑 publish-check
 npm run e2e:smoke      # 一键 e2e 冒烟：scaffold→build→e2e 闭环，全程安全路径、自动建/清临时目录
 npm run publish:plan   # 按依赖拓扑序的发布计划（不联网）

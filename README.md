@@ -74,7 +74,7 @@ npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh 
 
 ```bash
 npm install
-npm run check          # gate: preflight + deps + lint + dup + format + tests + consumer smoke
+npm run check          # gate: preflight + deps + lint + dup + format + tests + selfcheck (publish-contract CLI per package) + consumer smoke
 npm run selfcheck      # dogfood: publish-check every package
 npm run e2e:smoke      # one-shot e2e smoke: scaffold -> build -> e2e, safe path, auto create/clean temp homes
 npm run publish:plan   # dependency-ordered publish plan (offline)

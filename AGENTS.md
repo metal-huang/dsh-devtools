@@ -21,7 +21,7 @@
 ## 门禁（自举：用我们自己的工具管自己）
 - `npm run preflight`：跨 OS 原生包自检（防 node_modules 被另一系统污染）。
 - `npm run package:check`：发布契约静态门禁（bin shebang、禁止 `./` bin 路径、exports 双解析、repository/OIDC 元数据、双 README 入包）。
-- `npm run lint` / `dup:check` / `format:check` / `test` / `smoke:consumer`；`npm run check` 一把跑完。
+- `npm run lint` / `dup:check` / `format:check` / `test` / `smoke:consumer`；`npm run check` 一把跑完（含下方 `selfcheck`）。
 - 基线与判定：`gate/lint_baseline.json`、`gate/dup_baseline.json`、`gate/format_baseline.json`；收紧仅向下（`npm run ratchet:tighten`）。
 - `npm run selfcheck`：用 `dsh-plugin-publish-check` 逐包体检（狗粮）。
 - `npm run e2e:smoke`：一键 e2e 冒烟（scaffold→build→e2e 闭环）。全程安全路径：不设 home、临时目录自动建/自动清；禁止手写 home 变量或 `Remove-Item`（会被 `script:safety` 拦截）。

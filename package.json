@@ -18,7 +18,7 @@
     "dup:check": "node gate/dup_check.mjs",
     "test": "node gate/run_tests.mjs",
     "check:fast": "npm run preflight && npm run deps:check && npm run package:check && npm run script:safety && npm run lint && npm run dup:check && npm run format:check",
-    "check": "npm run check:fast && npm test && npm run smoke:consumer",
+    "check": "npm run check:fast && npm test && npm run selfcheck && npm run smoke:consumer",
     "selfcheck": "node gate/selfcheck.mjs",
     "selfcheck:e2e": "node gate/e2e-selfcheck.mjs",
     "e2e:smoke": "node gate/e2e-selfcheck.mjs",
