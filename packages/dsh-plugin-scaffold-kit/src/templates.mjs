@@ -1,3 +1,4 @@
+import { renderPreflightScript } from 'dsh-plugin-gate-kit'
 // 生成新 DSH UI 插件仓库的文件集合（基于官方 decoration 模板的结构）。
 export function scaffoldFiles({ name, id, slot }) {
   const pkg = {
@@ -12,7 +13,11 @@ export function scaffoldFiles({ name, id, slot }) {
     scripts: { build: 'node build.mjs' },
     dsh: {
       bundle: { patch: './cordis.patch.yml' },
-      client: { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-conversation'] },
+      client: {
+        platform: 'web',
+        immediately: true,
+        inject: ['@deepseek-ai/dsh-client-ui-conversation'],
+      },
     },
   }
   return {
@@ -71,40 +76,19 @@ npx dsh-plugin-gate-kit preflight
 npx dsh-plugin-gate-kit init          # 生成 gate/preflight.mjs
 \`\`\`
 `,
-    'e2e.config.mjs': `export default {\n  plugin: '.',\n  spec: 'e2e/smoke.spec.mjs',\n  out: '.tmp/e2e',\n  channel: 'msedge',\n}\n`,
-    'e2e/smoke.spec.mjs': `// 最小冒烟：先能起实例、能截图即可；按你的插件补真实断言。
-export default async function ({ h, expect }) {
+    'e2e.config.mjs': `export default {\n  plugin: '.',\n  spec: 'e2e/smoke.spec.mjs',\n  out: '.tmp/e2e',\n  channel: 'chromium',\n}\n`,
+    'e2e/smoke.spec.mjs': `// 最小但真实的 browser mock 闭环：输入草稿 → Enter 发送 → 断言 mock 回复渲染 + mock 收到请求。
+// CLI 注入 { page, h, expect, mock }；默认 browser lane 会真起自带 dsh-llm-mock（successText 默认“已按指令完成。”）。
+export default async function ({ page, h, expect, mock }) {
+  expect(mock && typeof mock.url === 'string', 'browser lane 应注入真实可用的 mock')
+  await h.typeDraft(page, 'e2e smoke：你好')
+  await page.keyboard.press('Enter')
+  // 通用文本等待：用 mock 的默认 successText，不依赖插件私有选择器。
+  await page.getByText('已按指令完成。').first().waitFor({ state: 'visible', timeout: 30000 })
+  expect(mock.requests.length >= 1, 'mock 应至少收到一次 /v1/chat/completions 请求')
   await h.shot('boot')
-  expect(true, 'boot ok')
 }
 `,
-    'gate/preflight.mjs': `// 平台原生包 preflight：检测 node_modules 是否被另一个 OS 装过（jscpd 等原生包）。
-import { readdirSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-const OS = { win32: 'windows', darwin: 'darwin', linux: 'linux' }[process.platform] || process.platform
-const RE = /^(?:@[^/]+\\/)?[^/]+-(windows|linux|darwin)-(x64|arm64|ia32)(?:-|$)/
-export function checkNative(dir = process.cwd()) {
-  const nm = join(dir, 'node_modules')
-  if (!existsSync(nm)) return []
-  const names = []
-  for (const n of readdirSync(nm)) {
-    if (n.startsWith('@')) { try { for (const s of readdirSync(join(nm, n))) names.push(n + '/' + s) } catch {} }
-    else names.push(n)
-  }
-  const p = []
-  for (const n of names) {
-    const b = n.includes('/') ? n.split('/').pop() : n
-    const m = RE.exec(b)
-    if (m && m[1] !== OS) p.push(n)
-  }
-  return p
-}
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const p = checkNative()
-  if (p.length) { console.error('[preflight] ' + p.join('; ')); process.exit(1) }
-  console.log('[preflight] ok（' + process.platform + '）')
-}
-`,
+    'gate/preflight.mjs': renderPreflightScript(),
   }
 }

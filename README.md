@@ -44,7 +44,7 @@ Writing a DSH plugin is easy until you need to answer: *does it actually work in
 
 - **Node >= 22.15.0** (the session-log decoder uses `node:zlib`'s zstd API, added in v22.15 / v23.8).
 - A DSH runtime for anything that starts an instance: set `DSH_CLI` (or have `dsh` on `PATH`).
-- A browser for the `browser` lane: system Edge (`channel: 'msedge'`) or bundled Chromium (`npx dsh-plugin-e2e install-browser`).
+- A browser for the `browser` lane: bundled Chromium by default (`npx dsh-plugin-e2e install-browser`, `channel: 'chromium'`), or system Edge (`channel: 'msedge'`).
 
 ## Typical workflows
 
@@ -74,12 +74,15 @@ npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh 
 
 ```bash
 npm install
-npm run check          # gate: preflight + deps + lint + dup + format + tests + consumer smoke
+npm run check          # gate: preflight + deps + lint + dup + format + tests + selfcheck (publish-contract CLI per package) + consumer smoke
 npm run selfcheck      # dogfood: publish-check every package
+npm run e2e:smoke      # one-shot e2e smoke: scaffold -> build -> e2e, safe path, auto create/clean temp homes
 npm run publish:plan   # dependency-ordered publish plan (offline)
 npm run publish:dry    # per-package npm publish --dry-run
 npm run publish:packages  # real publish, dependency order, stops on first failure
 ```
+
+**What `e2e:smoke` proves:** it uses this repo's `scaffold-kit` to generate a temporary plugin, then drives a real isolated DSH and browser with this repo's own E2E/mock tools. This is a **toolchain self-check**, not a product self-test: the generated plugin is not one of this repository's published packages, and this command does not establish E2E coverage of the repository's own product behavior.
 
 - `gate/` — this repo's own gate (lint / duplication / format / dependency edges / consumer smoke).
 - `docs/` — specs, test notes, backlog.

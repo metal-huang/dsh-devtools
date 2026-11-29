@@ -30,7 +30,7 @@ doctor: profile=/home/me/.dsh/profiles/web  plugin=dsh-my-plugin
   ✓ dsh-my-plugin 包版本  dsh-my-plugin@0.1.0
   ✓ dsh-my-plugin dsh.bundle  declared
   ✓ dsh-my-plugin cordis patch  ./cordis.patch.yml
-  ✗ dsh-my-plugin client.js 缺失（UI 不显示）   → 在插件目录执行 build
+  ✗ dsh-my-plugin client 产物缺失（UI 不显示）   → 在插件目录执行 build
 
 === 结论: ✗ 1 个问题 ===
 ```
@@ -73,7 +73,7 @@ Every row comes from `runFileChecks(profileDir, { plugin })` in `dsh-plugin-comp
 | package version | the installed `package.json` parses (this row is skipped entirely when the package is not installed) | — |
 | `dsh.bundle` | `dsh.bundle` is set | `⚠ … 无 dsh.bundle` (library package, or wrong shape) |
 | patch file | `dsh.bundle.patch` is a string **and** the file exists inside the package; no row at all when `patch` is not a string | `✗ … cordis patch 文件缺失`, fix hint "check `files` / patch path" |
-| `client.js` | only when the package declares `dsh.bundle` **and** (`dsh.client` or `exports["./client"]` or `exports["."]`); the file must exist | `✗ … client.js 缺失（UI 不显示）`, fix hint "run the build in the plugin directory" |
+| `client.js` | only when the package declares `dsh.bundle` **and** (`dsh.client` or `exports["./client"]`); pass when the artifact exists at the path declared by `exports["./client"]`, otherwise fall back to a root `client.js` (whether the declared path is missing or none is declared) | `✗ … client 产物缺失（UI 不显示）`, fix hint "run the build in the plugin directory" |
 
 The `client.js` check is skipped entirely for packages without `dsh.bundle`, so plain libraries do not get a false "missing client".
 

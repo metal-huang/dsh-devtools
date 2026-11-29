@@ -12,6 +12,7 @@ export default [
   {
     ignores: [
       '**/node_modules/**',
+      '.agents/worktrees/**',
       '.tmp/**',
       'gate/reports/**',
       'coverage/**',
@@ -45,7 +46,34 @@ export default [
       'no-useless-escape': 'off',
       'no-control-regex': 'off',
       'no-case-declarations': 'off',
+      // 删除只准走受审的安全实现：禁止在别处手写 rm / rmSync / rmdir / unlink。
+      // 允许清单见下方 cost：只有「安全删除实现本体 / 独立包探针 / 测试夹具」可以关掉本规则。
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'CallExpression[callee.name=/^(rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync)$/]',
+          message:
+            '禁止手写删除（rm/rmSync/rmdir/unlink 等）。请改用 dsh-isolated-env 的 safeRemoveHome / removeTempLink；确需例外必须进 eslint.config.mjs 的 rm 允许清单并写明原因。',
+        },
+        {
+          selector:
+            'CallExpression[callee.property.name=/^(rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync)$/]',
+          message:
+            '禁止手写删除（fs.rm / fs.rmSync 等）。请改用 dsh-isolated-env 的 safeRemoveHome / removeTempLink。',
+        },
+      ],
     },
+  },
+  {
+    // rm 允许清单（仅这三类，新增必须在这里写明原因）：
+    // ① 安全删除实现本体；② dsh-plugin-compat 独立包的探针临时 home（该文件内已加本地路径守卫）；
+    // ③ 测试文件清各自的临时夹具。
+    files: [
+      'packages/dsh-isolated-env/src/index.mjs',
+      'packages/dsh-plugin-compat/src/capabilities.mjs',
+      'packages/*/test/**/*.mjs',
+    ],
+    rules: { 'no-restricted-syntax': 'off' },
   },
   {
     files: ['packages/**/*.mjs', 'gate/**/*.mjs', 'scripts/**/*.mjs', 'packages/*/test/**/*.mjs'],

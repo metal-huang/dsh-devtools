@@ -4,7 +4,13 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { startInstance, killActiveInstances, sweep } from 'dsh-isolated-env'
+import {
+  startInstance,
+  killActiveInstances,
+  sweep,
+  assertSafeHome,
+  registerUserHome,
+} from 'dsh-isolated-env'
 import { runStdioLane } from './stdio.mjs'
 import {
   launchBrowser,
@@ -21,10 +27,11 @@ import {
   goldenAria,
 } from './browser.mjs'
 import { createPerception } from './perception.mjs'
+import { startBrowserMock } from './browser-mock.mjs'
 import { expect, expectClose } from './index.mjs'
 
 const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
-  run --config <e2e.config.mjs> [--channel msedge|chromium] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
+  run --config <e2e.config.mjs> [--channel chromium|chrome|msedge] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
   install-browser                 安装 Playwright chromium
   print-skill                     打印插件作者用 skill
   install-skill --dir <目标目录>   把 skill 安装到项目
@@ -85,6 +92,19 @@ function makeHelpers(page, p, outDir) {
   }
 }
 
+function assertNoPageErrors(config, pageErrors, consoleErrors) {
+  if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
+    throw new Error(
+      `failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`,
+    )
+  }
+}
+
+function finishSpec(p, config, pageErrors, consoleErrors) {
+  p.emit('spec:done', 'ok', {})
+  assertNoPageErrors(config, pageErrors, consoleErrors)
+}
+
 /**
  * 跑完自动清理残留临时 home（默认开启，可用 DSH_E2E_NO_SWEEP=1 或 --no-sweep 关掉）。
  * olderThanMs 用本次运行开始时间，只清"比本次更早"的残留：不碰自己、也不碰别的在跑实例
@@ -105,6 +125,9 @@ async function finishLane(onDone) {
 
 function reportSweep(r) {
   if (!r) return
+  if (r.wouldRemove?.length) {
+    say(`[sweep][dry-run] 计划清理: ${r.wouldRemove.length} 个（未删除，实际释放 0.0MB）`)
+  }
   if (r.removed.length) {
     const mb = (r.freedBytes / 1024 / 1024).toFixed(1)
     say(`[sweep] 清理残留临时 home: ${r.removed.length} 个，释放 ${mb}MB`)
@@ -119,6 +142,12 @@ function reportSweep(r) {
       .join(' ')
     say(`[sweep] 跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}`)
   }
+}
+
+async function reportKeptInstance(instance) {
+  // 保留分支不调用 instance.stop()，因此必须补登记，避免后续 sweep 把保留现场当残留。
+  if (instance.dshHome) await registerUserHome(instance.dshHome)
+  say('\n[keep-on-failure] 实例保留：' + instance.url)
 }
 
 async function main() {
@@ -193,7 +222,7 @@ async function main() {
     })
   if (lane === 'stdio')
     return runStdioLaneCli({
-      config,
+      config: { ...config, maxParallel },
       plugin,
       specPath,
       outDir,
@@ -211,16 +240,18 @@ async function main() {
   const p = createPerception(outDir)
   let instance
   let browserBox
+  let browserMock
   let failed = false
   let error
   const pageErrors = []
   const consoleErrors = []
-  // SIGINT/SIGTERM 也回收实例（finally 在默认信号终止时不会执行）。
+  // SIGINT/SIGTERM 也回收实例与 mock（finally 在默认信号终止时不会执行）。
   const onSignal = async (sig) => {
     try {
       // 先杀"启动在途"的子进程（instance 还没赋值时也能回收），再 stop 已就绪实例。
       await killActiveInstances()
       if (instance) await instance.stop()
+      if (browserMock) await browserMock.close()
     } catch {}
     process.exit(sig === 'SIGINT' ? 130 : 143)
   }
@@ -229,6 +260,10 @@ async function main() {
 
   try {
     p.emit('config', 'ok', { plugin, spec: specPath, out: outDir })
+    // browser lane 默认真起自带 mock（config.mock === false 时不起），把 url 注入实例当模型。
+    browserMock = await startBrowserMock(config)
+    if (browserMock.mock)
+      p.emit('mock', 'ok', { url: browserMock.mockBaseURL, port: browserMock.mock.port })
     instance = await startInstance({
       plugin,
       home: config.home || process.env.DSH_E2E_HOME,
@@ -236,6 +271,7 @@ async function main() {
       extraPatch: config.extraPatch,
       dshCli: config.dshCli,
       maxParallel,
+      mockBaseURL: browserMock.mockBaseURL,
     })
     p.emit('instance', 'ok', { url: instance.url, port: instance.port })
 
@@ -259,13 +295,16 @@ async function main() {
     const spec = specMod.default
     const h = makeHelpers(page, p, outDir)
     p.emit('spec:start', 'ok', {})
-    await spec({ page, h, expect, expectClose, emit: p.emit, instance })
-    p.emit('spec:done', 'ok', {})
-    if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
-      throw new Error(
-        `failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`,
-      )
-    }
+    await spec({
+      page,
+      h,
+      expect,
+      expectClose,
+      emit: p.emit,
+      instance,
+      mock: browserMock.mock,
+    })
+    finishSpec(p, config, pageErrors, consoleErrors)
   } catch (e) {
     failed = true
     error = String((e && e.stack) || e)
@@ -287,11 +326,17 @@ async function main() {
       }
     } catch {}
     const keep = args['keep-on-failure'] || config.keepOnFailure
-    if (instance && !(failed && keep)) {
-      await instance.stop()
-      p.emit('instance:stop', 'ok', {})
-    } else if (instance) {
-      say('\n[keep-on-failure] 实例保留：' + instance.url)
+    try {
+      if (instance && !(failed && keep)) {
+        await instance.stop()
+        p.emit('instance:stop', 'ok', {})
+      } else if (instance) {
+        await reportKeptInstance(instance)
+      }
+    } finally {
+      // 资源顺序：先停消费者（browser 已关、instance 已停/或最终 process.exit），最后关 mock。
+      // mock server.close 会等活跃连接；若先关 mock，stall 的 SSE 连接会让收尾卡到 stallMs。
+      if (browserMock) await browserMock.close()
     }
     const summary = {
       lane: 'browser',
@@ -301,6 +346,7 @@ async function main() {
       spec: specPath,
       outDir,
       url: instance?.url,
+      mockUrl: browserMock?.mockBaseURL,
       trace: traceMode,
       pageErrors,
       consoleErrors,
@@ -347,13 +393,18 @@ export default {
   plugin: '.',
   spec: 'e2e/e2e.spec.mjs',
   out: '.tmp/e2e',
-  channel: 'msedge',
+  channel: 'chromium',
 }
 `
-  const spec = `// 示例 spec：由 dsh-plugin-e2e 注入 { page, h, expect, expectClose }。
-export default async function ({ page, h, expect }) {
+  const spec = `// 示例 spec：由 dsh-plugin-e2e 注入 { page, h, expect, expectClose, mock }。
+// browser lane 默认真起自带 dsh-llm-mock（successText 默认“已按指令完成。”），这里给一条真实闭环示例。
+export default async function ({ page, h, expect, mock }) {
+  expect(mock && typeof mock.url === 'string', 'browser lane 应注入真实可用的 mock')
+  await h.typeDraft(page, 'e2e 示例：你好')
+  await page.keyboard.press('Enter')
+  await page.getByText('已按指令完成。').first().waitFor({ state: 'visible', timeout: 30000 })
+  expect(mock.requests.length >= 1, 'mock 应至少收到一次 /v1/chat/completions 请求')
   await h.shot('home')
-  expect(true, '跑通了')
 }
 `
   const created = []
@@ -489,6 +540,9 @@ async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
     const home = config.home || process.env.DSH_E2E_HOME
     if (!home)
       throw new Error('desktop 通道需要 config.home/DSH_E2E_HOME 指向【已装好本插件】的隔离 home')
+    // desktop 不走 startInstance；显式 home 必须在启动前完成同样的安全校验与跨进程登记。
+    assertSafeHome(home)
+    await registerUserHome(home)
     const { _electron } = await import('playwright-core')
     app = await _electron.launch({
       executablePath: exe,
@@ -506,12 +560,7 @@ async function runDesktopLane({ config, plugin, specPath, outDir, onDone }) {
     const spec = (await import(pathToFileURL(specPath).href)).default
     p.emit('spec:start', 'ok', {})
     await spec({ page, h, expect, expectClose, emit: p.emit, instance: { url: '(desktop)', home } })
-    p.emit('spec:done', 'ok', {})
-    if (config.failOnPageError && (pageErrors.length > 0 || consoleErrors.length > 0)) {
-      throw new Error(
-        `failOnPageError：pageerror=${pageErrors.length}，console.error=${consoleErrors.length}`,
-      )
-    }
+    finishSpec(p, config, pageErrors, consoleErrors)
   } catch (e) {
     failed = true
     error = String((e && e.stack) || e)

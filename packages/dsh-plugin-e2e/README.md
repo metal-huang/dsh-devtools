@@ -31,12 +31,12 @@ export default {
   plugin: '.',                       // target plugin dir (has package.json + dsh.bundle)
   spec: 'e2e/preview-dock.spec.mjs',
   out: '.tmp/e2e',                   // screenshots / trace / events
-  channel: 'msedge',                 // 'msedge' (system Edge) | 'chromium' (needs install-browser)
+  channel: 'chromium',               // 'chromium' (bundled, needs install-browser; default) | 'msedge' (system Edge)
   // lane: 'browser',                // 'browser' (default) | 'http' | 'stdio' | 'desktop'
   // trace: 'on-failure',            // 'always' | 'off'
   // failOnPageError: false,         // true: pageerror / console.error fails the run
   // dshCli: 'C:/path/to/dsh.cmd',   // default: DSH_CLI, else dsh/dsh.cmd on PATH
-  // home: '/abs/path',              // ⚠️ explicit DSH_HOME; when set it is NEVER deleted
+  // home: '/abs/path',              // explicit DSH_HOME; registered and skipped by this library's sweep
   // maxParallel: 4,                 // concurrency slots; 0 = unlimited (default: CPU-derived 2–8)
   // keepHome: false,                // keep the self-created temp home (debugging)
   // keepOnFailure: false,           // keep the instance on failure, URL in summary.url
@@ -51,16 +51,16 @@ export default {
 | `spec` | `e2e/spec.mjs` | Spec file |
 | `out` | `.tmp/e2e` | Where screenshots / trace / events go |
 | `lane` | `'browser'` | `browser` / `http` / `stdio` / `desktop` |
-| `channel` | — | `msedge` (system Edge) / `chromium` (needs `install-browser`) |
+| `channel` | `chromium` | `chromium` (bundled, needs `install-browser`) / `chrome` (system Chrome, used by GitHub CI) / `msedge` (system Edge) |
 | `headless` | `true` | Recommended explicit `true`: a visible browser burns CPU and steals focus |
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` fails on pageerror / console.error |
 | `dshCli` | `DSH_CLI` or PATH | dsh executable |
-| `home` | self-created temp dir | ⚠️ explicit `DSH_HOME`; **never deleted once set** |
+| `home` | self-created temp dir | Explicit `DSH_HOME`; registered and skipped by this library's cleanup |
 | `maxParallel` | CPU-derived | Concurrency slots, `0` = unlimited |
 | `keepHome` | `false` | Keep the **self-created** temp home |
-| `keepOnFailure` | `false` | Keep the instance on failure |
-| `mock` | — | `{ sequence, successText, toolName, toolArguments }` (http/stdio lanes) |
+| `keepOnFailure` | `false` | Keep the instance on failure and register its home for later sweep protection |
+| `mock` | started by default in `browser` | `{ sequence, successText, toolName, toolArguments }`; the `browser` lane starts the bundled `dsh-llm-mock` with these (also used by `http`/`stdio`). Set `false` to disable the mock in the `browser` lane (dead port: composer unlocked only) |
 | `desktopExe` | `DSH_DESKTOP_EXE` | Packaged DSH executable for the `desktop` lane |
 
 ## ⚠️ Temp directories and cleanup (this deletes files — read this)
@@ -71,10 +71,10 @@ export default {
 |---|---|
 | No `home` (self-created temp dir) | **Deleted** after the run (success or failure) |
 | No `home` + `keepHome: true` | Kept |
-| Failed + `keepOnFailure: true` | Kept (for manual inspection) |
-| **`home` set (or env `DSH_E2E_HOME`)** | **Never deleted** — treated as user asset, holds across processes |
+| Failed + `keepOnFailure: true` | Kept and registered for manual inspection |
+| **`home` set (or env `DSH_E2E_HOME`)** | Skipped by this library's cleanup/sweep and registered across processes |
 
-Auto-cleanup only targets leftovers **older than this run**, and only its own prefixes (`dsh-isolated-env-` / `dsh-e2e-stdio-`) — it never touches DSH's own `dsh-acl-*` etc. Turn it off:
+Auto-cleanup only targets leftovers **older than this run**, and only its own prefixes (`dsh-isolated-env-` / `dsh-e2e-stdio-`); DSH's own `dsh-acl-*` etc. are outside that candidate set. With `DSH_E2E_DRY_RUN=1`, the CLI reports the `wouldRemove` plan without deleting or claiming bytes were freed. Turn auto-cleanup off:
 
 ```bash
 npx dsh-plugin-e2e run --no-sweep          # this run only
@@ -99,7 +99,7 @@ DSH_E2E_MAX_PARALLEL=3 npx dsh-plugin-e2e run
 npx dsh-plugin-e2e run --max-parallel 0    # 0 = unlimited (use with care)
 ```
 
-When full it queues (default 600 s timeout); slots held by dead processes are reclaimed automatically, so it cannot deadlock.
+When full it queues (default 600 s timeout); slots held by dead processes are reclaimed automatically, and a wait can still end with an explicit timeout error.
 
 ## Writing a spec
 
@@ -119,6 +119,8 @@ export default async function ({ page, h, expect, expectClose }) {
 
 > `import { defineSpec } from 'dsh-plugin-e2e'` also works (identity function, purely for readability).
 
+In the `browser` lane the context also carries `mock` — the real `dsh-llm-mock` instance (`{ url, port, requests, close }`), or `null` when `mock: false`. Type text with `h.typeDraft(page, text)`, send with `page.keyboard.press('Enter')`, then assert on `mock.requests` and the rendered reply.
+
 ### `h` helpers
 
 `enableSetting` / `mockPost` / `typeDraft` / `clickAttr` / `click(sel)` / `waitFor(sel)` / `smoke(attr)` / `rects` / `shot(name)` / `golden(name)` / `aria(name)` / `dismissOnboarding`
@@ -132,7 +134,7 @@ Note the argument shapes: `enableSetting(page, key, value)`, `mockPost(page, pat
 
 | Lane | What it does |
 |---|---|
-| `browser` (default) | Real Playwright GUI; includes `golden` pixel comparison (**tolerance-based**: 0.2% by default + stabilization) and `aria` snapshot assertions |
+| `browser` (default) | Real Playwright GUI driven by a real scripted `dsh-llm-mock` (started by default); includes `golden` pixel comparison (**tolerance-based**: 0.2% by default + stabilization) and `aria` snapshot assertions |
 | `http` | Headless: bundled mock as the model, POST directly to the plugin's host routes (no browser, sub-second) |
 | `stdio` | Shipped `sdk` profile driven over stdio JSON-RPC; evidence from the event stream and on-disk session logs |
 | `desktop` (experimental) | Playwright `_electron` launches a packaged DSH desktop; needs `desktopExe` + an isolated home with the plugin installed |
@@ -149,7 +151,7 @@ Note the argument shapes: `enableSetting(page, key, value)`, `mockPost(page, pat
 
 ## Boundaries
 
-Does not vendor the harness, does not depend on the DSH source tree, dev-dependency only. Each run gets its own `DSH_HOME` + random port, so projects and parallel runs don't interfere. The mock provider only unlocks the composer — real business requests are intercepted by your spec's `mockPost`.
+Does not vendor the harness, does not depend on the DSH source tree, dev-dependency only. Each run gets its own `DSH_HOME` + random port, so projects and parallel runs don't interfere. The `browser` lane starts a real scripted `dsh-llm-mock` by default (configurable via `mock`), so the model actually replies; set `mock: false` to fall back to the dead-port mock that only unlocks the composer.
 
 ## License
 

@@ -1,14 +1,18 @@
 // 行为通道（stdio）：用 shipped `sdk` profile 的 stdio JSON-RPC 驱动真实 harness；
 // 模型指向自带 mock server；证据从 **JSON-RPC 事件流** 取（会话日志是 zstd 压缩的，不直接读）。
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
-import { realpathSync, symlinkSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { realpathSync, symlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { startMockServer } from 'dsh-llm-mock'
 import { decodeZstdFrames } from 'dsh-session-assert'
 import {
   DEFAULT_DSH_CLI,
+  assertSafeHome,
+  shouldRemoveHome,
+  safeRemoveHome,
+  createTempHome,
+  removeTempLink,
   mockPatch,
   killChild,
   acquireSlot,
@@ -61,7 +65,7 @@ function projectKey(cwd) {
 
 /** 会话日志是多帧 zstd 串联；用 dsh-session-assert 的按帧结构解码（按魔数切会因负载内嵌魔数截断）。 */
 
-/** 读盘会话日志（自动解压 .zstd），返回合并文本与断言用布尔。 */
+/** 读盘会话日志（自动解压 .zstd），返回合并文本。 */
 async function readSessionLog(home, cwd, sessionId) {
   const dir = join(home, 'sessions', projectKey(cwd), encodeSegment(sessionId))
   const files = await readdir(dir).catch(() => [])
@@ -75,14 +79,7 @@ async function readSessionLog(home, cwd, sessionId) {
       text += buf.toString('utf8')
     }
   }
-  return {
-    dir,
-    files,
-    hasTurnEnd: text.includes('turn/end'),
-    hasAssistant: text.includes('assistant/message'),
-    hasUser: text.includes('user/message'),
-    text,
-  }
+  return { dir, files, text }
 }
 
 async function linkPlugin(profDir, pluginDir) {
@@ -90,7 +87,7 @@ async function linkPlugin(profDir, pluginDir) {
   const real = realpathSync(pluginDir)
   const linkPath = join(profDir, 'node_modules', ...pkg.name.split('/'))
   await mkdir(dirname(linkPath), { recursive: true })
-  rmSync(linkPath, { recursive: true, force: true })
+  await removeTempLink(linkPath)
   symlinkSync(real, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
   const pj = JSON.parse(await readFile(join(profDir, 'package.json'), 'utf8'))
   pj.dependencies = pj.dependencies || {}
@@ -184,10 +181,11 @@ export async function runStdioLane({
 }) {
   const dshCli = config.dshCli || DEFAULT_DSH_CLI
   const userHome = config.home || process.env.DSH_E2E_HOME
-  // stdio 车道也要过全局并发闸门（否则不受 CPU 峰值修复约束），
-  // 且自建 home 落在 OWN_PREFIXES 内——必须登记为用户资产，否则另一个进程的 sweep 会删掉正在用的它。
+  if (userHome) assertSafeHome(userHome)
+  // stdio 车道也要过全局并发闸门（否则不受 CPU 峰值修复约束）
   const releaseSlot = await acquireSlot({
-    slots: Number(config.maxParallel) || undefined,
+    // 0 是有意义的“不限制”，不能经 Number(...) || undefined 回落成默认容量。
+    slots: config.maxParallel,
     home: userHome || null,
   })
   let slotReleased = false
@@ -208,6 +206,7 @@ export async function runStdioLane({
       expectClose,
       userHome,
       dshCli,
+      releaseSlot,
     })
   } finally {
     await release()
@@ -225,10 +224,21 @@ async function runStdioLaneBody({
   expectClose,
   userHome,
   dshCli,
+  releaseSlot,
 }) {
-  const home = userHome || (await mkdtemp(join(tmpdir(), 'dsh-e2e-stdio-')))
+  const ownHome = !userHome
+  const keepHome = Boolean(config.keepHome)
+  const home = userHome || (await createTempHome('stdio'))
+  // 自建 home 一落地就绑定到本槽；在 mock/profile/spec 任一步耗时期间，其它进程的 sweep 都能识别它。
+  await releaseSlot.setHome(home)
+  assertSafeHome(home)
   await mkdir(home, { recursive: true })
-  await registerUserHome(home) // 无论自建还是指定，都登记：stdio 的 home 在跑期间不得被清
+  if (userHome || keepHome) await registerUserHome(home)
+  const cleanupOwnHome = async () => {
+    if (!shouldRemoveHome({ ownHome, keepHome })) return
+    // 安全删除：位置断言 + 列目录 + 不静默续跑，全部由 safeRemoveHome 负责。
+    await safeRemoveHome(home, { reason: 'stdio-cleanup' })
+  }
   const prof = join(home, 'profiles', 'e2e-sdk')
   const env = {
     ...process.env,
@@ -239,73 +249,72 @@ async function runStdioLaneBody({
     DEEPSEEK_API_KEY: 'mock-key',
   }
 
-  const mock = await startMockServer({
-    port: 0,
-    sequence: config.mock?.sequence,
-    successText: config.mock?.successText,
-    toolName: config.mock?.toolName,
-    toolArguments: config.mock?.toolArguments,
-  })
-  env.DEEPSEEK_BASE_URL = mock.url
-  emit('mock', 'ok', { url: mock.url })
-
-  if (!(await readFile(join(prof, 'package.json'), 'utf8').catch(() => null))) {
-    const made = await run(
-      dshCli,
-      ['--profile', 'e2e-sdk', '--from-default-profile', 'sdk', '--dump-config'],
-      { env, cwd: home },
-    )
-    if (made.code !== 0) throw new Error('创建 sdk profile 失败: ' + made.out.slice(-1000))
-  }
-  await linkPlugin(prof, plugin)
-  await writeFile(join(prof, 'cordis.patch.yml'), mockPatch(mock.url))
-
-  const work = join(home, 'work')
-  await mkdir(work, { recursive: true })
+  let mock
   let sdk
   try {
+    mock = await startMockServer({
+      port: 0,
+      sequence: config.mock?.sequence,
+      successText: config.mock?.successText,
+      toolName: config.mock?.toolName,
+      toolArguments: config.mock?.toolArguments,
+    })
+    env.DEEPSEEK_BASE_URL = mock.url
+    emit('mock', 'ok', { url: mock.url })
+
+    if (!(await readFile(join(prof, 'package.json'), 'utf8').catch(() => null))) {
+      const made = await run(
+        dshCli,
+        ['--profile', 'e2e-sdk', '--from-default-profile', 'sdk', '--dump-config'],
+        { env, cwd: home },
+      )
+      if (made.code !== 0) throw new Error('创建 sdk profile 失败: ' + made.out.slice(-1000))
+    }
+    await linkPlugin(prof, plugin)
+    await writeFile(join(prof, 'cordis.patch.yml'), mockPatch(mock.url))
+
+    const work = join(home, 'work')
+    await mkdir(work, { recursive: true })
     sdk = await startSdk({ dshCli, env, cwd: work })
-  } catch (e) {
-    await mock.close().catch(() => {})
-    throw e
-  }
-  emit('sdk:start', 'ok', { profile: 'e2e-sdk' })
+    emit('sdk:start', 'ok', { profile: 'e2e-sdk' })
 
-  let sessionSeq = 0
-  const h = {
-    async prompt(text, opts = {}) {
-      const sessionId = opts.sessionId || 'sess-e2e-' + process.pid + '-' + ++sessionSeq
-      const before = sdk.notifs.length
-      const pr = await sdk.request('session/prompt', {
-        sessionId,
-        cwd: work,
-        contentBlocks: [{ type: 'text', text }],
-      })
-      if (pr.error) throw new Error('prompt 失败: ' + JSON.stringify(pr.error))
-      // 等到出现 turn/end
-      const deadline = Date.now() + (opts.timeoutMs || 60000)
-      let turnEnd = false
-      while (Date.now() < deadline) {
-        const slice = sdk.notifs.slice(before)
-        if (slice.some((n) => JSON.stringify(n).includes('turn/end'))) {
-          turnEnd = true
-          break
+    let sessionSeq = 0
+    const h = {
+      async prompt(text, opts = {}) {
+        const sessionId = opts.sessionId || 'sess-e2e-' + process.pid + '-' + ++sessionSeq
+        const before = sdk.notifs.length
+        const pr = await sdk.request('session/prompt', {
+          sessionId,
+          cwd: work,
+          contentBlocks: [{ type: 'text', text }],
+        })
+        if (pr.error) throw new Error('prompt 失败: ' + JSON.stringify(pr.error))
+        // 等到出现 turn/end：只看结构化事件类型、且只认本 session 的通知，避免用户文本或别的会话造成假完成。
+        const typeOf = (n) =>
+          n?.type ?? n?.params?.event?.type ?? n?.params?.type ?? n?.event?.type ?? null
+        const sidOf = (n) => n?.params?.sessionId ?? n?.sessionId ?? n?.params?.session?.id ?? null
+        const deadline = Date.now() + (opts.timeoutMs || 60000)
+        let turnEnd = false
+        while (Date.now() < deadline) {
+          const slice = sdk.notifs.slice(before)
+          if (slice.some((n) => typeOf(n) === 'turn/end' && sidOf(n) === sessionId)) {
+            turnEnd = true
+            break
+          }
+          await sleep(200)
         }
-        await sleep(200)
-      }
-      return {
-        sessionId,
-        turnEnd,
-        events: sdk.notifs.slice(before),
-        mockRequests: mock.requests.length,
-        messageId: pr.result?.messageId,
-      }
-    },
-    // 读盘会话日志（解压 zstd）当证据
-    readLog: (sessionId) => readSessionLog(home, work, sessionId),
-  }
+        return {
+          sessionId,
+          turnEnd,
+          events: sdk.notifs.slice(before),
+          mockRequests: mock.requests.length,
+          messageId: pr.result?.messageId,
+        }
+      },
+      // 读盘会话日志（解压 zstd）当证据
+      readLog: (sessionId) => readSessionLog(home, work, sessionId),
+    }
 
-  try {
     await sleep(1200)
     const init = await sdk.request('initialize', {
       provider: 'mock',
@@ -327,8 +336,9 @@ async function runStdioLaneBody({
     })
     emit('spec:done', 'ok', {})
   } finally {
-    await sdk.close()
-    await mock.close().catch(() => {})
+    if (sdk) await sdk.close().catch(() => {})
+    if (mock) await mock.close().catch(() => {})
+    await cleanupOwnHome()
   }
 }
 

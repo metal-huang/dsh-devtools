@@ -44,7 +44,7 @@ npx dsh-plugin-e2e run         # 隔离 dsh web + mock 模型 + Playwright
 
 - **Node >= 22.15.0**（会话日志解码用到 `node:zlib` 的 zstd API，该 API 自 v22.15 / v23.8 起提供）。
 - 任何要起实例的功能都需要 DSH 运行时：设置 `DSH_CLI`（或让 `dsh` 在 `PATH` 上）。
-- `browser` 通道需要浏览器：系统 Edge（`channel: 'msedge'`）或自带 Chromium（`npx dsh-plugin-e2e install-browser`）。
+- `browser` 通道需要浏览器：默认自带 Chromium（`npx dsh-plugin-e2e install-browser`，`channel: 'chromium'`），或用系统 Edge（`channel: 'msedge'`）。
 
 ## 典型用法
 
@@ -74,12 +74,15 @@ npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh 
 
 ```bash
 npm install
-npm run check          # 门禁：preflight + 依赖 + lint + 重复 + 格式 + 测试 + 消费者冒烟
+npm run check          # 门禁：preflight + 依赖 + lint + 重复 + 格式 + 测试 + 发布契约 CLI 逐包自检（selfcheck）+ 消费者冒烟
 npm run selfcheck      # 吃自己的狗粮：对每个包跑 publish-check
+npm run e2e:smoke      # 一键 e2e 冒烟：scaffold→build→e2e 闭环，全程安全路径、自动建/清临时目录
 npm run publish:plan   # 按依赖拓扑序的发布计划（不联网）
 npm run publish:dry    # 逐包 npm publish --dry-run
 npm run publish:packages  # 真发布，按依赖序，失败即停
 ```
+
+**`e2e:smoke` 验证的边界**：它用本仓库 `scaffold-kit` 临时生成一个插件，再用本仓库的 E2E/mock 工具驱动真实隔离 DSH 与浏览器。这是**工具链自举闭环**，不是本仓库产品自测——被测插件不是本仓库任何发布包，不能据此宣称本仓库自身产品功能已有 E2E 覆盖。
 
 - `gate/` —— 本仓库自己的门禁（lint / 重复代码 / 格式 / 依赖边 / 消费者冒烟）。
 - `docs/` —— 规范、测试记录、待办。

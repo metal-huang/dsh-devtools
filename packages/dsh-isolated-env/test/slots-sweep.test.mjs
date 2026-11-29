@@ -1,17 +1,17 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  mkdtempSync,
-  rmSync,
-  existsSync,
-  mkdirSync,
-  writeFileSync,
-  readdirSync,
-  chmodSync,
-} from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acquireSlot, sweep, defaultSlots, OWN_PREFIXES } from '../src/index.mjs'
+import {
+  isolateProcessTemp,
+  runNodeScript,
+  writeFakeDshShim,
+} from '../../../gate/test-fixtures.mjs'
+
+after(isolateProcessTemp('iso-slots-test-'))
+const { acquireSlot, sweep, defaultSlots, OWN_PREFIXES, registerUserHome } =
+  await import('../src/index.mjs')
 
 test('并发槽：容量受限、释放后可复用、超时报错', { timeout: 20000 }, async () => {
   const r1 = await acquireSlot({ slots: 1 })
@@ -43,7 +43,10 @@ test('sweep：只清本库前缀，不动其它 dsh-* 目录；dryRun 不删', {
   const other = mkdtempSync(join(tmpdir(), 'dsh-acl-'))
   try {
     const dry = await sweep({ dryRun: true })
-    assert.ok(dry.removed.includes(mine.split(/[\\/]/).pop()), 'dryRun 应报告将删除')
+    const name = mine.split(/[\\/]/).pop()
+    assert.ok(dry.wouldRemove.includes(name), 'dryRun 应在 wouldRemove 报告计划删除')
+    assert.ok(!dry.removed.includes(name), 'dryRun 不得把计划伪装成 removed')
+    assert.equal(dry.freedBytes, 0, 'dryRun 没有真实释放，freedBytes 必须为 0')
     assert.equal(existsSync(mine), true, 'dryRun 不能真删')
     const real = await sweep()
     assert.equal(existsSync(mine), false, '实跑应删除本库前缀目录')
@@ -65,26 +68,39 @@ test('defaultSlots 可被环境变量覆盖', () => {
   else process.env.DSH_E2E_MAX_PARALLEL = prev
 })
 
-test(
-  'sweep 绝不删调用方指定的 home（DSH_E2E_HOME 落在本库前缀下也不删）',
-  { timeout: 20000 },
-  async () => {
-    const userHome = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
-    const prev = process.env.DSH_E2E_HOME
-    process.env.DSH_E2E_HOME = userHome
-    try {
-      const r = await sweep()
-      assert.equal(existsSync(userHome), true, 'DSH_E2E_HOME 属用户资产，不能被当残留删掉')
-      assert.ok(!r.removed.includes(userHome.split(/[\\/]/).pop()), '不应报告删除用户 home')
-      const name = userHome.split(/[\\/]/).pop()
-      assert.equal(r.skippedReasons[name], 'user-home', '跳过原因应标为 user-home')
-    } finally {
-      if (prev === undefined) delete process.env.DSH_E2E_HOME
-      else process.env.DSH_E2E_HOME = prev
-      rmSync(userHome, { recursive: true, force: true })
-    }
-  },
-)
+test('slots:0 的独立 owner 同样让干净进程 sweep 跳过活跃 home', { timeout: 20000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  writeFileSync(join(home, 'marker.txt'), 'unlimited-active')
+  const release = await acquireSlot({ slots: 0 })
+  try {
+    assert.match(release.slotDir, /slot-unlimited-/, '不限并发也必须有可追踪的唯一 owner')
+    await release.setHome(home)
+    const script =
+      `import { sweep } from ${JSON.stringify(new URL('../src/index.mjs', import.meta.url).href)}\n` +
+      `console.log(JSON.stringify(await sweep()))\n`
+    const { stdout } = await runNodeScript(script, process.env)
+    const result = JSON.parse(stdout.trim().split('\n').pop())
+    assert.equal(result.skippedReasons[home.split(/[\\/]/).pop()], 'in-use')
+    assert.equal(existsSync(join(home, 'marker.txt')), true)
+  } finally {
+    await release()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('sweep 跳过已登记的调用方 home（落在本库前缀下也不删）', { timeout: 20000 }, async () => {
+  const userHome = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  try {
+    await registerUserHome(userHome)
+    const r = await sweep()
+    assert.equal(existsSync(userHome), true, '登记的调用方 home 不能被当残留删掉')
+    assert.ok(!r.removed.includes(userHome.split(/[\\/]/).pop()), '不应报告删除用户 home')
+    const name = userHome.split(/[\\/]/).pop()
+    assert.equal(r.skippedReasons[name], 'user-home', '跳过原因应标为 user-home')
+  } finally {
+    rmSync(userHome, { recursive: true, force: true })
+  }
+})
 
 test('用户 home 保护跨进程生效（另一个进程 sweep 也不删）', { timeout: 30000 }, async () => {
   const { spawnSync } = await import('node:child_process')
@@ -95,17 +111,20 @@ test('用户 home 保护跨进程生效（另一个进程 sweep 也不删）', {
       `import { sweep } from ${JSON.stringify(new URL('../src/index.mjs', import.meta.url).href)}\n` +
       `const r = await sweep()\n` +
       `console.log(JSON.stringify({ removed: r.removed, reasons: r.skippedReasons }))\n`
-    // 进程 A：带 DSH_E2E_HOME（登记用户资产）
-    const a = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    // 进程 A 只登记，不 sweep；进程 B 用同一隔离 TEMP 的干净环境执行 sweep。
+    const registerScript =
+      `import { registerUserHome } from ${JSON.stringify(new URL('../src/index.mjs', import.meta.url).href)}\n` +
+      `await registerUserHome(${JSON.stringify(userHome)})\n`
+    const cleanEnv = { ...process.env }
+    delete cleanEnv.DSH_E2E_HOME
+    delete cleanEnv.DSH_HOME
+    const a = spawnSync(process.execPath, ['--input-type=module', '-e', registerScript], {
       encoding: 'utf8',
-      env: { ...process.env, DSH_E2E_HOME: userHome },
+      env: cleanEnv,
     })
     assert.equal(a.status, 0, a.stderr)
     assert.equal(existsSync(join(userHome, 'marker.txt')), true, '进程 A 不应删用户 home')
-    // 进程 B：干净环境（不带 DSH_E2E_HOME）——仍必须保护
-    const env2 = { ...process.env }
-    delete env2.DSH_E2E_HOME
-    delete env2.DSH_HOME
+    const env2 = { ...cleanEnv }
     const b = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       encoding: 'utf8',
       env: env2,
@@ -128,7 +147,7 @@ test('准备阶段失败（linkPlugin 抛错）也必须释放槽并清自建 ho
   const base = mkdtempSync(join(tmpdir(), 'iso-prep-'))
   try {
     // 假 dsh：dump-config 成功建 profile
-    const fakeJs = join(base, 'fake.mjs')
+    const fakeJs = join(base, 'fake-dsh.mjs')
     writeFileSync(
       fakeJs,
       `import { mkdirSync, writeFileSync } from 'node:fs'
@@ -143,15 +162,7 @@ if (a.includes('--dump-config')) {
 setInterval(() => {}, 1000)
 `,
     )
-    let dshCli
-    if (process.platform === 'win32') {
-      dshCli = join(base, 'fake.cmd')
-      writeFileSync(dshCli, '@echo off\r\nnode "%~dp0fake.mjs" %*\r\n')
-    } else {
-      dshCli = join(base, 'fake.sh')
-      writeFileSync(dshCli, '#!/bin/sh\nexec node "$(dirname "$0")/fake.mjs" "$@"\n')
-      chmodSync(dshCli, 0o755)
-    }
+    const dshCli = writeFakeDshShim(base)
     // 插件目录缺 package.json -> linkPlugin 读文件抛错（准备阶段失败）
     const badPlugin = join(base, 'bad-plugin')
     mkdirSync(badPlugin, { recursive: true })

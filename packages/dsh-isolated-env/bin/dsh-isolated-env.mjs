@@ -2,8 +2,8 @@
 // dsh-isolated-env CLI：清理残留临时 home / 查看并发槽状态。
 //   dsh-isolated-env clean [--older-than <分钟>] [--dry-run]
 //   dsh-isolated-env slots
-import { sweep, defaultSlots, OWN_PREFIXES } from '../src/index.mjs'
-import { readdir, rm, stat } from 'node:fs/promises'
+import { sweep, defaultSlots, OWN_PREFIXES, resetSlots } from '../src/index.mjs'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -12,7 +12,7 @@ const USAGE = `用法:
   dsh-isolated-env slots                                     显示全局并发槽占用
   dsh-isolated-env reset-slots                               槽被残留文件卡住时重置
 环境变量: DSH_E2E_MAX_PARALLEL 覆盖默认槽位（0 = 不限制）
-说明: 调用方指定的 home（DSH_E2E_HOME / opts.home）会被登记为用户资产，clean 永不删除。`
+说明: 调用方指定的 home（DSH_E2E_HOME / opts.home）会被登记为用户资产，本库 clean 会跳过。`
 
 const args = process.argv.slice(2)
 if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
@@ -39,13 +39,16 @@ if (sub === 'clean') {
   const detail = Object.entries(byReason)
     .map(([k, v]) => `${k}=${v}`)
     .join(' ')
+  const planned = r.wouldRemove || []
   console.log(
-    `已${dryRun ? '将' : ''}清理: ${r.removed.length} 个，跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}，释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`,
+    r.dryRun
+      ? `计划清理: ${planned.length} 个（dry-run，未删除），跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}，实际释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`
+      : `已清理: ${r.removed.length} 个，跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}，释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`,
   )
   console.log(
-    '  跳过原因: user-home=调用方指定(DSH_E2E_HOME 等，永不删) / in-use=正在运行 / too-new=未到 --older-than / error=读取失败',
+    '  跳过原因: user-home=调用方指定并已登记 / in-use=正在运行 / too-new=未到 --older-than / error=读取失败',
   )
-  for (const n of r.removed) console.log('  - ' + n)
+  for (const n of r.dryRun ? planned : r.removed) console.log('  - ' + n)
   process.exit(0)
 }
 
@@ -63,14 +66,8 @@ if (sub === 'slots') {
 
 if (sub === 'reset-slots') {
   // 槽文件残留（持有者被强杀且 pid 复用）时的显式重置；仅清槽目录，不碰 home。
-  const dir = join(tmpdir(), 'dsh-e2e-slots')
-  try {
-    await stat(dir)
-    await rm(dir, { recursive: true, force: true })
-    console.log('已重置并发槽目录: ' + dir)
-  } catch {
-    console.log('无槽目录（无需重置）')
-  }
+  const r = await resetSlots()
+  console.log(r.existed ? '已重置并发槽目录: ' + r.dir : '无槽目录（无需重置）')
   process.exit(0)
 }
 
