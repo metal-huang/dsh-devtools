@@ -13,8 +13,11 @@ import {
   rm,
   readdir,
   stat,
+  lstat,
   rename,
   realpath,
+  unlink,
+  rmdir,
 } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
@@ -105,13 +108,21 @@ const activeChildren = new Map()
 export async function killActiveInstances({ keepHomes = false } = {}) {
   const entries = [...activeChildren.entries()]
   activeChildren.clear()
+  const results = []
   for (const [child, meta] of entries) {
-    await killChild(child)
-    if (!keepHomes) await cleanupAfterChild(child, meta.home, meta.own, meta.keepHome)
+    try {
+      await killChild(child)
+      if (keepHomes) results.push({ removed: false, skipped: true, reason: 'keep-homes' })
+      else results.push(await cleanupAfterChild(child, meta.home, meta.own, meta.keepHome))
+    } catch (e) {
+      // 单项失败必须可见，但不能中断后续 child 的 kill/cleanup。
+      results.push({ removed: false, error: String((e && e.message) || e) })
+    }
   }
+  return results
 }
 
-/** 销毁流、按所有权删 home（失败路径与 stop 共用，避免重复实现）。 */
+/** 销毁流、按所有权删 home（失败路径与 stop 共用），并返回 safeRemoveHome 风格结果。 */
 async function cleanupAfterChild(child, dshHome, ownHome, keepHome) {
   try {
     child.stdout?.destroy()
@@ -121,12 +132,30 @@ async function cleanupAfterChild(child, dshHome, ownHome, keepHome) {
   if (keepHome) {
     // 保留 = 用户要留：登记为用户资产，避免下一次 sweep（任何进程）把它当残留删掉。
     await registerUserHome(dshHome)
-    return
+    return { removed: false, skipped: true, reason: 'keep-home' }
   }
   if (shouldRemoveHome({ ownHome, keepHome })) {
-    // 安全删除：先位置断言 + 列目录，再删；失败大声报错但不中断（见 safeRemoveHome）。
-    await safeRemoveHome(dshHome, { reason: 'instance-child-cleanup' })
+    // 安全删除：先位置断言 + 列目录，再删；失败结果原样交给调用方。
+    return safeRemoveHome(dshHome, { reason: 'instance-child-cleanup' })
   }
+  return { removed: false, skipped: true, reason: 'user-home' }
+}
+
+/** 启动原错误不能被清理/释放异常覆盖；所有后续异常汇总，并且无论如何尝试释放槽。 */
+async function throwStartFailure(error, cleanup, release) {
+  const errors = [error]
+  try {
+    await cleanup()
+  } catch (cleanupError) {
+    errors.push(cleanupError)
+  }
+  try {
+    await release()
+  } catch (releaseError) {
+    errors.push(releaseError)
+  }
+  if (errors.length === 1) throw error
+  throw new AggregateError(errors, String((error && error.message) || error), { cause: error })
 }
 
 // ---- 全局并发闸门（N 槽信号量）与 sweep ----
@@ -158,38 +187,129 @@ const activeReleases = new Set()
 /** 调用方显式指定的 home（DSH_E2E_HOME / opts.home）：属用户资产，sweep 永不删除。 */
 const userProvidedHomes = new Set()
 
-/** 回收一个"看起来被占但持有者已死/过期"的槽；安全失败。 */
-async function reclaimStaleSlot(dir) {
+const SLOT_ORPHAN_AGE_MS = 60000
+
+function validOwnerPid(owner) {
+  return Boolean(owner && Number.isFinite(owner.pid) && owner.pid > 0)
+}
+
+function validTokenOwner(owner) {
+  return Boolean(validOwnerPid(owner) && typeof owner.token === 'string' && owner.token)
+}
+
+async function readOwner(dir) {
+  return JSON.parse(await readFile(join(dir, 'owner.json'), 'utf8'))
+}
+
+/** 读取并核对目录代际；null token 拒绝任何可解析的活 PID，含无 token 旧格式。 */
+async function matchesOwnerGeneration(dir, expectedToken) {
+  let owner = null
   try {
-    const owner = JSON.parse(await readFile(join(dir, 'owner.json'), 'utf8'))
-    if (!pidAlive(owner.pid)) await rm(dir, { recursive: true, force: true })
-    return
-  } catch {}
-  // owner.json 还没写完或已损坏：按年龄回收，避免死槽
+    owner = await readOwner(dir)
+  } catch (e) {
+    // 只有 null-token stale 回收可把 ENOENT 视为已经消失；其它文件系统读错误一律 fail closed。
+    if (!(e instanceof SyntaxError)) {
+      return expectedToken === null && Boolean(e && e.code === 'ENOENT')
+    }
+    // JSON 损坏不是读失败：保留既有语义，由外层按无效 owner + 年龄处理。
+  }
+  if (expectedToken === null) return !(validOwnerPid(owner) && pidAlive(owner.pid))
+  return validTokenOwner(owner) && owner.token === expectedToken
+}
+
+/** Windows 瞬时占用时有限重试；成功 rename 才返回 true。 */
+async function renameDirectoryAside(dir, aside) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      await rename(dir, aside)
+      return true
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return false
+      // Windows 下其它进程瞬时读取 owner.json 可能让 rename 返回 EPERM/EBUSY。
+      if (!e || !['EPERM', 'EBUSY'].includes(e.code) || attempt === 39) throw e
+      await new Promise((r) => setTimeout(r, 25))
+    }
+  }
+  return false
+}
+
+/**
+ * 槽与 registry 锁共用唯一的回收实现。先在原路径核对代际，再原子 rename 到唯一旁路；
+ * 只有旁路目录会被递归删除，旧操作绝不能对换主后的原路径执行 rm。
+ * expectedToken 为 null 时只用于回收仍无有效 owner 的目录；若已出现新 owner 则放弃。
+ */
+async function moveOwnedDirectoryAside(dir, kind, expectedToken) {
+  if (!(await matchesOwnerGeneration(dir, expectedToken))) return false
+  const aside = `${dir}.${kind}-${process.pid}-${randomUUID()}`
+  if (!(await renameDirectoryAside(dir, aside))) return false
+  await rm(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 })
+  return true
+}
+
+/** 回收一个"看起来被占"的槽。有效活 PID 永不被年龄驱逐；缺/坏 owner 只按年龄恢复。 */
+async function reclaimStaleSlot(dir) {
+  let owner
+  try {
+    owner = await readOwner(dir)
+  } catch (e) {
+    if (e && e.code === 'ENOENT' && !(await stat(dir).catch(() => null))) return false
+    owner = null
+  }
+  if (validOwnerPid(owner)) {
+    if (pidAlive(owner.pid)) return false
+    const token = validTokenOwner(owner) ? owner.token : null
+    return moveOwnedDirectoryAside(dir, 'stale', token)
+  }
   try {
     const st = await stat(dir)
-    if (Date.now() - st.mtimeMs > 60000) await rm(dir, { recursive: true, force: true })
-  } catch {}
+    if (Date.now() - st.mtimeMs <= SLOT_ORPHAN_AGE_MS) return false
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return false
+    throw e
+  }
+  return moveOwnedDirectoryAside(dir, 'stale', null)
 }
 
 /** 普通槽与 unlimited 槽共用的 owner/release；唯一目录都让 liveSlotHomes 能发现活跃 home。 */
 async function createOwnedSlot(dir, home) {
-  await writeFile(
-    join(dir, 'owner.json'),
-    JSON.stringify({ pid: process.pid, at: Date.now(), home }),
-  )
+  const token = randomUUID()
+  try {
+    await writeFile(
+      join(dir, 'owner.json'),
+      JSON.stringify({ pid: process.pid, at: Date.now(), home, token }),
+      { flag: 'wx' },
+    )
+  } catch (e) {
+    // 创建失败也只能清理这一代；目录若已换主，moveOwnedDirectoryAside 会拒绝。
+    await moveOwnedDirectoryAside(dir, 'create-failed', token)
+      .then((done) => done || moveOwnedDirectoryAside(dir, 'create-failed', null))
+      .catch(() => {})
+    throw e
+  }
   const release = async () => {
     activeReleases.delete(release)
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    await moveOwnedDirectoryAside(dir, 'released', token)
   }
   // 只改本槽的 setHome，避免同进程多实例串写别人的槽。
   release.slotDir = dir
   release.setHome = async (h) => {
     const ownerFile = join(dir, 'owner.json')
-    const o = JSON.parse(await readFile(ownerFile, 'utf8'))
+    const owner = await readOwner(dir)
+    if (!validTokenOwner(owner) || owner.token !== token) {
+      throw new Error(`拒绝更新已换主的并发槽：${dir}`)
+    }
     const tmp = join(dir, `owner-${process.pid}-${randomUUID()}.tmp`)
-    await writeFile(tmp, JSON.stringify({ ...o, home: h }))
-    await rename(tmp, ownerFile)
+    try {
+      await writeFile(tmp, JSON.stringify({ ...owner, home: h }), { flag: 'wx' })
+      const current = await readOwner(dir)
+      if (!validTokenOwner(current) || current.token !== token) {
+        throw new Error(`拒绝更新已换主的并发槽：${dir}`)
+      }
+      await rename(tmp, ownerFile)
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {})
+      throw e
+    }
   }
   activeReleases.add(release)
   return release
@@ -209,12 +329,7 @@ export async function acquireSlot({
   await mkdir(SLOT_DIR, { recursive: true })
   if (!slots || slots <= 0) {
     const dir = await mkdtemp(join(SLOT_DIR, 'slot-unlimited-'))
-    try {
-      return await createOwnedSlot(dir, home)
-    } catch (e) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {})
-      throw e
-    }
+    return createOwnedSlot(dir, home)
   }
   const deadline = Date.now() + timeoutMs
   for (;;) {
@@ -222,10 +337,13 @@ export async function acquireSlot({
       const dir = join(SLOT_DIR, 'slot-' + i)
       try {
         await mkdir(dir) // 原子：抢到即独占
-        return await createOwnedSlot(dir, home)
-      } catch {
-        await reclaimStaleSlot(dir) // 已被占：持有者已死/过期则回收
+      } catch (e) {
+        if (!e || e.code !== 'EEXIST') throw e
+        await reclaimStaleSlot(dir) // 已被占：只回收确认死 PID 或超龄无/坏 owner
+        continue
       }
+      // owner 写入失败由 createOwnedSlot 按本代 token 清理，不能误当 EEXIST 去抢别人的槽。
+      return createOwnedSlot(dir, home)
     }
     if (Date.now() > deadline)
       throw new Error(
@@ -254,20 +372,59 @@ async function updateSlotHome(release, home) {
   return out
 }
 
-/** 重置并发槽目录（仅供 CLI reset-slots）：断言只删系统临时目录下的 dsh-e2e-slots，非预期路径拒删。 */
+async function readResetSlotState(abs, name) {
+  const dir = join(abs, name)
+  let owner = null
+  try {
+    owner = await readOwner(dir)
+  } catch {}
+  return { name, dir, owner, live: validOwnerPid(owner) && pidAlive(owner.pid) }
+}
+
+async function reclaimResetSlot(state) {
+  if (validOwnerPid(state.owner)) {
+    const token = validTokenOwner(state.owner) ? state.owner.token : null
+    return moveOwnedDirectoryAside(state.dir, 'reset-stale', token)
+  }
+  const st = await stat(state.dir).catch((e) => {
+    if (e && e.code === 'ENOENT') return null
+    throw e
+  })
+  if (!st || Date.now() - st.mtimeMs <= SLOT_ORPHAN_AGE_MS) return false
+  return moveOwnedDirectoryAside(state.dir, 'reset-stale', null)
+}
+
+/** 只重置 slot-*；绝不删除 SLOT_DIR、用户登记、registry 锁或其临时文件。 */
 export async function resetSlots() {
   const abs = resolve(SLOT_DIR)
   if (normHome(dirname(abs)) !== normHome(tmpdir()) || basename(abs) !== 'dsh-e2e-slots') {
     throw new Error(`拒绝重置：非预期并发槽目录 → ${abs}`)
   }
-  let existed = true
+  let names
   try {
-    await stat(abs)
-  } catch {
-    existed = false
+    names = (await readdir(abs)).filter((name) => name.startsWith('slot-'))
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      return { existed: false, dir: abs, scanned: 0, reclaimed: 0, retained: 0 }
+    }
+    throw e
   }
-  if (existed) await rm(abs, { recursive: true, force: true })
-  return { existed, dir: abs }
+  const states = []
+  for (const name of names) states.push(await readResetSlotState(abs, name))
+  const live = states.filter((state) => state.live)
+  if (live.length) {
+    throw new Error(
+      `拒绝重置：仍有活 PID 并发槽（${live.map((state) => `${state.name}:pid=${state.owner.pid}`).join(', ')}）`,
+    )
+  }
+
+  let reclaimed = 0
+  let retained = 0
+  for (const state of states) {
+    if (await reclaimResetSlot(state)) reclaimed += 1
+    else retained += 1
+  }
+  return { existed: true, dir: abs, scanned: states.length, reclaimed, retained }
 }
 
 /** 我们自己的临时目录前缀（sweep 只清这些，绝不碰 DSH 自身的 dsh-acl/dsh-spill 等）。 */
@@ -283,19 +440,29 @@ function containsHome(homes, key) {
 
 /**
  * 判定一个临时目录该不该跳过；返回原因字符串，或 null 表示可删。
- * @returns {'user-home'|'in-use'|'too-new'|null}
+ * @returns {'user-home'|'in-use'|'too-new'|'git-repository'|'missing-owner-marker'|'invalid-owner-marker'|'error'|null}
  */
-async function skipReason(dir, { userHomes, activeHomes, olderThanMs }) {
+async function skipReason(
+  dir,
+  { userHomes, activeHomes, olderThanMs, allowLegacyUnowned = false },
+) {
   // 两边都归一化再比：Windows 路径大小写不敏感，登记时已归一化，这里必须同样处理。
   const key = normHome(dir)
   if (containsHome(userHomes, key)) return 'user-home'
   if (containsHome(activeHomes, key)) return 'in-use'
+  let entries
   try {
     const st = await stat(dir)
-    if (Date.now() - st.mtimeMs < olderThanMs) return 'too-new'
+    // 0 表示不做年龄筛选；文件系统 mtime 可能略晚于 Date.now()，不能因此误判 too-new。
+    if (olderThanMs > 0 && Date.now() - st.mtimeMs < olderThanMs) return 'too-new'
+    entries = await readdir(dir)
   } catch {
     return 'error'
   }
+  if (entries.includes('.git')) return 'git-repository'
+  const marker = await homeOwnerMarkerState(dir)
+  if (marker === 'invalid') return 'invalid-owner-marker'
+  if (marker === 'missing' && !allowLegacyUnowned) return 'missing-owner-marker'
   return null
 }
 
@@ -404,15 +571,75 @@ export function assertDeletableHome(dir) {
   return abs
 }
 
+const HOME_OWNER_MARKER = '.dsh-isolated-env-owner.json'
+const HOME_OWNER_FORMAT_VERSION = 1
+let homeOwnerPackagePromise
+
+/** 包元数据在同一进程只读一次；并发 createTempHome 也共享同一个 Promise。 */
+function loadHomeOwnerPackage() {
+  if (!homeOwnerPackagePromise) {
+    homeOwnerPackagePromise = readFile(new URL('../package.json', import.meta.url), 'utf8').then(
+      (raw) => JSON.parse(raw),
+    )
+  }
+  return homeOwnerPackagePromise
+}
+
+/** 新库创建 home 时写入的所有权凭据；版本从包自身 package.json 读取，避免随发布漂移。 */
+async function writeHomeOwnerMarker(dir) {
+  const pkg = await loadHomeOwnerPackage()
+  const marker = {
+    formatVersion: HOME_OWNER_FORMAT_VERSION,
+    uuid: randomUUID(),
+    createdAt: new Date().toISOString(),
+    packageName: pkg.name,
+    packageVersion: pkg.version,
+  }
+  await writeFile(join(dir, HOME_OWNER_MARKER), JSON.stringify(marker, null, 2), { flag: 'wx' })
+}
+
+/** missing 可由显式 legacy 入口处理；invalid 永远失败关闭，不能把坏 marker 当作无主旧目录。 */
+async function homeOwnerMarkerState(dir) {
+  let raw
+  try {
+    raw = await readFile(join(dir, HOME_OWNER_MARKER), 'utf8')
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return 'missing'
+    return 'invalid'
+  }
+  try {
+    const marker = JSON.parse(raw)
+    const valid = Boolean(
+      marker &&
+      marker.formatVersion === HOME_OWNER_FORMAT_VERSION &&
+      typeof marker.uuid === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        marker.uuid,
+      ) &&
+      typeof marker.createdAt === 'string' &&
+      Number.isFinite(Date.parse(marker.createdAt)) &&
+      marker.packageName === TMP_HOME_PACKAGE &&
+      typeof marker.packageVersion === 'string' &&
+      marker.packageVersion,
+    )
+    return valid ? 'valid' : 'invalid'
+  } catch {
+    return 'invalid'
+  }
+}
+
 /**
- * 安全删除一个隔离 home：先位置断言，再列出目录内容，最后才删。
- * - 断言失败：抛错（fail-loud），不删。
- * - 目录含 .git：视作误指向，抛错，不删。
+ * 安全删除一个隔离 home：先位置断言，再列出目录与验证所有权 marker，最后才删。
+ * - 默认只删有效 marker；allowLegacyUnowned:true 仅放行无 marker 的旧目录，坏 marker 仍拒绝。
+ * - 断言失败：抛错（fail-loud），不删；目录含 .git 同样拒绝。
  * - dry-run（DSH_E2E_DRY_RUN=1 或 dryRun:true）：只打印将删内容，不删。
  * - 真删失败：打 [cleanup][FAILED] 大声报错并返回失败，不静默吞、不中断流程。
  * @returns {Promise<{removed:boolean, skipped?:boolean, dryRun?:boolean, entries?:string[], error?:string}>}
  */
-export async function safeRemoveHome(dir, { reason = 'cleanup', dryRun } = {}) {
+export async function safeRemoveHome(
+  dir,
+  { reason = 'cleanup', dryRun, allowLegacyUnowned = false } = {},
+) {
   const abs = assertDeletableHome(dir)
   const useDry = dryRun === undefined ? isDryRunEnabled() : Boolean(dryRun)
   let entries
@@ -426,6 +653,15 @@ export async function safeRemoveHome(dir, { reason = 'cleanup', dryRun } = {}) {
   const names = entries.map((d) => d.name)
   if (names.includes('.git')) {
     throw new Error(`拒绝删除：目录含 .git（疑似非临时目录）→ ${abs}`)
+  }
+  const markerState = await homeOwnerMarkerState(abs)
+  if (markerState === 'invalid') {
+    throw new Error(`拒绝删除：home 所有权 marker 损坏或不受支持 → ${abs}`)
+  }
+  if (markerState === 'missing' && !allowLegacyUnowned) {
+    throw new Error(
+      `拒绝删除：home 缺少 ${HOME_OWNER_MARKER}；旧目录只能经显式 legacy 清理 → ${abs}`,
+    )
   }
   if (useDry) {
     console.log(
@@ -483,26 +719,61 @@ export async function createTempHome(kind) {
     )
   }
   const dir = await mkdtemp(join(tmpdir(), prefix))
-  assertDeletableHome(dir) // 创建即校验：位置/名字必须满足可删条件
-  return dir
+  try {
+    assertDeletableHome(dir) // 创建即校验：位置/名字必须满足可删条件
+    await writeHomeOwnerMarker(dir)
+    return dir
+  } catch (e) {
+    // 目录刚由本函数独占创建；marker 写失败时仍须回滚，不把半成品留给默认 sweep。
+    await rmTreeWithRetry(dir)
+    throw e
+  }
 }
 
 /**
- * 删除临时 profile 内的一个链接/占位节点（重新 link 前用；不是 home，也不走 safeRemoveHome）。
- * 安全边界：只允许删除位于系统临时目录之内的路径，否则抛错。
+ * 删除 profile 内的一个链接/旧空占位目录。只允许 unlink 已确认的 symlink/junction；
+ * 普通文件和非空真实目录拒绝，旧空目录只 rmdir，绝不 recursive。
+ * 第二参可传已校验的 profile/home 根；目标必须严格位于其内。缺省仍限系统 tmpdir。
  */
-export async function removeTempLink(linkPath) {
+export async function removeTempLink(linkPath, allowedRoot = tmpdir()) {
   if (!linkPath) return
   const abs = resolve(String(linkPath))
-  if (!isSameOrAncestor(normHome(tmpdir()), normHome(abs))) {
-    throw new Error(`拒绝删除链接：不在系统临时目录内 → ${abs}`)
+  const root = resolve(String(allowedRoot))
+  if (normHome(abs) === normHome(root)) {
+    throw new Error(`拒绝删除链接：目标不能是允许的根目录本身 → ${abs}`)
   }
-  await rm(abs, { recursive: true, force: true })
+  if (!isSameOrAncestor(normHome(root), normHome(abs))) {
+    throw new Error(`拒绝删除链接：不在允许的 profile/home 根内（${root}）→ ${abs}`)
+  }
+  let info
+  try {
+    info = await lstat(abs)
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return
+    throw e
+  }
+
+  // 只解析父目录，不解析目标 symlink 本身；同时拦住经由 symlink 祖先逃出根的路径。
+  const [realRoot, realParent] = await Promise.all([realpath(root), realpath(dirname(abs))])
+  if (!isSameOrAncestor(normHome(realRoot), normHome(realParent))) {
+    throw new Error(`拒绝删除链接：真实父目录越过允许的根（${realRoot}）→ ${realParent}`)
+  }
+  if (info.isSymbolicLink()) {
+    await unlink(abs)
+    return
+  }
+  if (info.isDirectory()) {
+    const entries = await readdir(abs)
+    if (entries.length) throw new Error(`拒绝删除链接：目标是非空真实目录 → ${abs}`)
+    await rmdir(abs)
+    return
+  }
+  throw new Error(`拒绝删除链接：目标不是 symlink/junction 或旧空占位目录 → ${abs}`)
 }
 
-/** 登记与读取共用同一 canonical 规则；旧 registry 中的 junction 别名也解析成真实目标。 */
-async function canonicalHomeKey(home) {
-  const safe = assertSafeHome(home)
+/** 默认登记/读取仍执行高危断言；protectOnly 仅解析 realpath/缺失尾部，不改变登记语义。 */
+async function canonicalHomeKey(home, { protectOnly = false } = {}) {
+  const safe = protectOnly ? resolve(home) : assertSafeHome(home)
   const missingTail = []
   let cursor = safe
   let canonical
@@ -520,7 +791,7 @@ async function canonicalHomeKey(home) {
     }
   }
   for (const part of missingTail.reverse()) canonical = join(canonical, part)
-  assertSafeHome(canonical)
+  if (!protectOnly) assertSafeHome(canonical)
   return normHome(canonical)
 }
 
@@ -543,43 +814,26 @@ const REGISTRY_LOCK_TIMEOUT_MS = 10000
 const REGISTRY_LOCK_STALE_MS = 30000
 let userHomeWriteQueue = Promise.resolve()
 
-/** 把 stale/已释放的锁原子移到唯一旁路目录，避免误删随后抢到同一路径的新锁。 */
-async function moveRegistryLockAside(kind) {
-  const aside = `${REGISTRY_LOCK_DIR}.${kind}-${process.pid}-${randomUUID()}`
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    try {
-      await rename(REGISTRY_LOCK_DIR, aside)
-      break
-    } catch (e) {
-      if (e && e.code === 'ENOENT') return
-      // Windows 下其它进程瞬时读取 owner.json 可能让目录 rename 返回 EPERM/EBUSY；有限重试后仍抛错。
-      if (!e || !['EPERM', 'EBUSY'].includes(e.code) || attempt === 39) throw e
-      await new Promise((r) => setTimeout(r, 25))
-    }
-  }
-  await rm(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 })
-}
-
-/** 死进程/超时锁可回收；owner 尚未写完或损坏时只按目录年龄回收。 */
+/** 有效活 PID 永不因年龄被抢；死 PID 立即回收，缺/坏 owner 只按目录年龄恢复。 */
 async function reclaimStaleRegistryLock() {
-  let owner
+  let owner = null
   try {
-    owner = JSON.parse(await readFile(join(REGISTRY_LOCK_DIR, 'owner.json'), 'utf8'))
-  } catch {
-    try {
-      const st = await stat(REGISTRY_LOCK_DIR)
-      if (Date.now() - st.mtimeMs <= REGISTRY_LOCK_STALE_MS) return
-    } catch (e) {
-      if (e && e.code === 'ENOENT') return
-      throw e
-    }
-    await moveRegistryLockAside('stale')
+    owner = await readOwner(REGISTRY_LOCK_DIR)
+  } catch {}
+  if (validOwnerPid(owner)) {
+    if (pidAlive(owner.pid)) return
+    const token = validTokenOwner(owner) ? owner.token : null
+    await moveOwnedDirectoryAside(REGISTRY_LOCK_DIR, 'stale', token)
     return
   }
-  const age = Date.now() - Number(owner.at)
-  if (!pidAlive(owner.pid) || (Number.isFinite(age) && age > REGISTRY_LOCK_STALE_MS)) {
-    await moveRegistryLockAside('stale')
+  try {
+    const st = await stat(REGISTRY_LOCK_DIR)
+    if (Date.now() - st.mtimeMs <= REGISTRY_LOCK_STALE_MS) return
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return
+    throw e
   }
+  await moveOwnedDirectoryAside(REGISTRY_LOCK_DIR, 'stale', null)
 }
 
 /** 跨进程原子锁：mkdir 抢锁，owner 记录 pid/token，超时抛错，释放时只动自己的锁。 */
@@ -606,18 +860,13 @@ async function acquireRegistryLock() {
         { flag: 'wx' },
       )
     } catch (e) {
-      await rm(REGISTRY_LOCK_DIR, { recursive: true, force: true }).catch(() => {})
+      await moveOwnedDirectoryAside(REGISTRY_LOCK_DIR, 'create-failed', token)
+        .then((done) => done || moveOwnedDirectoryAside(REGISTRY_LOCK_DIR, 'create-failed', null))
+        .catch(() => {})
       throw e
     }
     return async () => {
-      let owner
-      try {
-        owner = JSON.parse(await readFile(join(REGISTRY_LOCK_DIR, 'owner.json'), 'utf8'))
-      } catch (e) {
-        if (e && e.code === 'ENOENT') return
-        throw e
-      }
-      if (owner.token === token) await moveRegistryLockAside('released')
+      await moveOwnedDirectoryAside(REGISTRY_LOCK_DIR, 'released', token)
     }
   }
 }
@@ -655,73 +904,112 @@ export async function registerUserHome(home) {
   return writing
 }
 
+/** 汇总本进程、跨进程登记与当前环境变量指向的用户资产。 */
+async function collectSweepUserHomes() {
+  const userHomes = new Set(userProvidedHomes)
+  for (const h of await readUserHomes()) userHomes.add(h)
+  for (const v of [process.env.DSH_E2E_HOME, process.env.DSH_HOME]) {
+    if (!v) continue
+    userHomes.add(normHome(v))
+    // 高危路径仍跳过登记；其它登记/写盘故障必须中止 sweep，不能假装保护已持久化。
+    try {
+      await registerUserHome(v)
+    } catch (e) {
+      if (!String(e && e.message).includes('拒绝使用')) throw e
+    }
+  }
+  return userHomes
+}
+
+/** 处理一个候选并直接累加结果，保持 dryRun/removed/freedBytes 的真实语义。 */
+async function processSweepCandidate(
+  dir,
+  name,
+  result,
+  { userHomes, activeHomes, olderThanMs, allowLegacyUnowned },
+) {
+  const reason = await skipReason(dir, {
+    userHomes,
+    activeHomes,
+    olderThanMs,
+    allowLegacyUnowned,
+  })
+  if (reason) {
+    result.skipped.push(name)
+    result.skippedReasons[name] = reason
+    return
+  }
+  if (result.dryRun) {
+    const planned = await safeRemoveHome(dir, {
+      reason: 'sweep',
+      dryRun: true,
+      allowLegacyUnowned,
+    })
+    if (!planned.skipped) result.wouldRemove.push(name)
+    return
+  }
+  const size = await dirSize(dir)
+  if (!(await removeSweepTarget(dir, allowLegacyUnowned))) {
+    result.skipped.push(name)
+    result.skippedReasons[name] = 'rm-failed'
+    return
+  }
+  result.removed.push(name)
+  result.freedBytes += size
+}
+
 /**
  * 清理残留临时 home：按前缀 + 年龄，跳过正在使用的。
  * 注意：调用方显式指定的 home（如 DSH_E2E_HOME）也可能落在这些前缀下——它不是"残留"，
  * 属用户资产，一律跳过（原因记为 'user-home'），绝不删。该判定**跨进程**有效：
  * 登记在 %TEMP%/dsh-e2e-slots/user-homes.json，任何进程的 sweep 都会读到。
  * dry-run 时 removed/freedBytes 只描述真实结果，计划删除的名单放在 wouldRemove。
+ * protectedHomes 仅保护本次 sweep，经 realpath/缺失尾部解析后加入本地跳过集合，不写全局登记。
  * @returns {{removed:string[], wouldRemove:string[], skipped:string[], skippedReasons:Object, freedBytes:number, dryRun:boolean}}
  */
-export async function sweep({ prefixes = OWN_PREFIXES, olderThanMs = 0, dryRun = false } = {}) {
-  const useDryRun = Boolean(dryRun) || isDryRunEnabled()
+export async function sweep({
+  prefixes = OWN_PREFIXES,
+  olderThanMs = 0,
+  dryRun = false,
+  allowLegacyUnowned = false,
+  protectedHomes = [],
+} = {}) {
+  const result = {
+    removed: [],
+    wouldRemove: [],
+    skipped: [],
+    skippedReasons: {},
+    freedBytes: 0,
+    dryRun: Boolean(dryRun) || isDryRunEnabled(),
+  }
   const activeHomes = new Set([...activeChildren.values()].map((m) => m.home))
   for (const h of await liveSlotHomes()) activeHomes.add(h)
-  // 用户资产：本进程登记过的 + 全局登记文件里的 + 当前环境变量指向的（并顺手持久化）。
-  const userHomes = new Set(userProvidedHomes)
-  for (const h of await readUserHomes()) userHomes.add(h)
-  for (const v of [process.env.DSH_E2E_HOME, process.env.DSH_HOME]) {
-    if (v) {
-      userHomes.add(normHome(v))
-      // 高危路径仍跳过登记；其它登记/写盘故障必须中止 sweep，不能假装保护已持久化。
-      try {
-        await registerUserHome(v)
-      } catch (e) {
-        if (!String(e && e.message).includes('拒绝使用')) throw e
-      }
-    }
+  const userHomes = await collectSweepUserHomes()
+  for (const home of protectedHomes) {
+    userHomes.add(await canonicalHomeKey(home, { protectOnly: true }))
   }
   const base = tmpdir()
-  const removed = []
-  const wouldRemove = []
-  const skipped = []
-  const skippedReasons = {}
-  let freedBytes = 0
-  let names = []
+  let names
   try {
     names = await readdir(base)
   } catch {
-    return { removed, wouldRemove, skipped, skippedReasons, freedBytes, dryRun: useDryRun }
+    return result
   }
   for (const name of names) {
     if (!prefixes.some((p) => name.startsWith(p))) continue
-    const dir = join(base, name)
-    const reason = await skipReason(dir, { userHomes, activeHomes, olderThanMs })
-    if (reason) {
-      skipped.push(name)
-      skippedReasons[name] = reason
-      continue
-    }
-    if (useDryRun) {
-      const planned = await safeRemoveHome(dir, { reason: 'sweep', dryRun: true })
-      if (!planned.skipped) wouldRemove.push(name)
-      continue
-    }
-    const size = await dirSize(dir)
-    if (!(await removeSweepTarget(dir))) {
-      skipped.push(name)
-      skippedReasons[name] = 'rm-failed'
-      continue
-    }
-    removed.push(name)
-    freedBytes += size
+    await processSweepCandidate(join(base, name), name, result, {
+      userHomes,
+      activeHomes,
+      olderThanMs,
+      allowLegacyUnowned,
+    })
   }
-  return { removed, wouldRemove, skipped, skippedReasons, freedBytes, dryRun: useDryRun }
+  return result
 }
 
 /** sweep 里真删一个候选目录；只有真实 removed 才算处理成功。 */
-async function removeSweepTarget(dir) {
-  const r = await safeRemoveHome(dir, { reason: 'sweep' })
+async function removeSweepTarget(dir, allowLegacyUnowned) {
+  const r = await safeRemoveHome(dir, { reason: 'sweep', allowLegacyUnowned })
   return r.removed
 }
 
@@ -806,9 +1094,7 @@ async function linkPlugin(profDir, pluginDir) {
   const real = realpathSync(pluginDir)
   const linkPath = join(profDir, 'node_modules', ...name.split('/'))
   await mkdir(dirname(linkPath), { recursive: true })
-  try {
-    await rm(linkPath, { force: true })
-  } catch {}
+  await removeTempLink(linkPath, profDir)
   const { symlinkSync } = await import('node:fs')
   symlinkSync(real, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
 
@@ -916,9 +1202,7 @@ export async function startInstance(opts) {
     // 4) 预留端口（失败也要释放槽）。
     port = opts.port || (await freePort())
   } catch (e) {
-    await cleanupHome()
-    await release()
-    throw e
+    await throwStartFailure(e, cleanupHome, release)
   }
 
   const env = baseEnv(dshHome)
@@ -967,16 +1251,23 @@ export async function startInstance(opts) {
     // 启动失败（超时/error/早退）必须回收已起来的子进程与自建 home，否则漏孤儿实例（CPU 泄漏根因）。
     activeChildren.delete(child)
     await killChild(child)
-    await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
-    await release()
-    throw e
+    await throwStartFailure(
+      e,
+      () => cleanupAfterChild(child, dshHome, ownHome, opts.keepHome),
+      release,
+    )
   }
 
   const stop = async () => {
     activeChildren.delete(child)
     await killChild(child)
-    await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
-    await release()
+    let cleanup
+    try {
+      cleanup = await cleanupAfterChild(child, dshHome, ownHome, opts.keepHome)
+    } finally {
+      await release()
+    }
+    return cleanup
   }
 
   return { url, dshHome, port, stop, log: () => log }
