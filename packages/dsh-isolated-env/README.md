@@ -175,6 +175,8 @@ No arguments prints the usage and exits `2`; `--help` / `-h` prints it and exits
 
 It only ever looks at names starting with `OWN_PREFIXES`. Prefix matching alone is not deletion authority: a valid ownership marker or explicit legacy opt-in is also required. DSH's own `dsh-acl-*`, `dsh-spill-*`, `dsh-workspace-*`, `dsh-subprocess-*` directories are never touched. Programmatic legacy sweep uses `sweep({ allowLegacyUnowned: true, olderThanMs })`; it is off by default.
 
+`sweep({ protectedHomes: [...] })` protects the specified real directories for that call only and never writes them to the registry. It can locally protect a plugin directory that equals, or is an ancestor of, the current working directory; the CLI passes the plugin directory itself. Callers should likewise pass the exact directory that needs protection, not deliberately choose a higher ancestor or filesystem root. An unnecessarily broad path can make a large set of candidates skip cleanup; this fails safe, but can leave leftovers behind.
+
 ## Requirements
 
 | Requirement | Value |

@@ -59,6 +59,33 @@ async function waitForFile(path, timeoutMs = 10000) {
   }
 }
 
+function createOwnedTempDir(f) {
+  const script =
+    `import { createTempHome } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
+    `console.log(await createTempHome('web'))\n`
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: f.env,
+    encoding: 'utf8',
+  })
+  assert.equal(result.status, 0, result.stderr)
+  return result.stdout.trim().split('\n').pop()
+}
+
+function sweepInCleanProcess(f, protectedHomes = []) {
+  const options = protectedHomes.length
+    ? `{ protectedHomes: ${JSON.stringify(protectedHomes)} }`
+    : ''
+  const script =
+    `import { sweep } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
+    `console.log(JSON.stringify(await sweep(${options})))\n`
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: f.env,
+    encoding: 'utf8',
+  })
+  assert.equal(result.status, 0, result.stderr)
+  return JSON.parse(result.stdout.trim().split('\n').pop())
+}
+
 test('desktop 显式 home 在 Electron 启动前完成安全校验与登记', { timeout: 40000 }, () => {
   const f = makeFixture('e2e-desktop-home-')
   try {
@@ -81,6 +108,66 @@ test('desktop 显式 home 在 Electron 启动前完成安全校验与登记', { 
   }
 })
 
+function assertPluginProtectedOnlyForSweep(mode) {
+  const f = makeFixture(`e2e-plugin-${mode}-`)
+  try {
+    const plugin = createOwnedTempDir(f)
+    writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@local/current-plugin' }))
+    const runCwd = mode === 'cwd' ? plugin : join(plugin, 'nested-cwd')
+    if (mode === 'ancestor') mkdirSync(runCwd)
+    const outDir = join(runCwd, 'lane-out')
+    const configPath = join(runCwd, 'e2e.config.mjs')
+    writeFileSync(
+      configPath,
+      `export default ${JSON.stringify({
+        lane: 'desktop',
+        plugin: mode === 'cwd' ? '.' : '..',
+        desktopExe: join(f.base, 'missing-electron.exe'),
+        spec: f.specPath,
+        out: outDir,
+      })}\n`,
+    )
+    const result = spawnSync(process.execPath, [E2E_BIN, 'run', '--config', configPath], {
+      cwd: runCwd,
+      env: f.env,
+      encoding: 'utf8',
+      timeout: 30000,
+    })
+    const output = result.stdout + result.stderr
+    assert.equal(result.status, 1, output)
+    assert.match(output, /desktop 通道需要 config\.home\/DSH_E2E_HOME/, '应进入 desktop 参数校验')
+    assert.doesNotMatch(output, /高危路径|process\.cwd/)
+    assert.equal(JSON.parse(readFileSync(join(outDir, 'summary.json'), 'utf8')).lane, 'desktop')
+
+    const registryPath = join(f.temp, 'dsh-e2e-slots', 'user-homes.json')
+    const entries = existsSync(registryPath) ? registryEntries(f) : []
+    assert.equal(
+      entries.includes(normalizeHomePath(realpathSync(plugin))),
+      false,
+      '本次 sweep 保护不得永久登记 plugin',
+    )
+    assert.equal(existsSync(join(plugin, '.dsh-isolated-env-owner.json')), true)
+    assert.equal(existsSync(join(plugin, 'package.json')), true)
+
+    const report = sweepInCleanProcess(f, [plugin])
+    const name = plugin.split(/[\\/]/).pop()
+    assert.equal(report.skippedReasons[name], 'user-home')
+    assert.equal(report.removed.includes(name), false)
+    assert.equal(existsSync(join(plugin, '.dsh-isolated-env-owner.json')), true)
+    assert.equal(existsSync(join(plugin, 'package.json')), true)
+  } finally {
+    rmSync(f.base, { recursive: true, force: true })
+  }
+}
+
+test('cwd===plugin 可进入 lane，plugin 仅受本次 sweep 保护且不写 registry', () => {
+  assertPluginProtectedOnlyForSweep('cwd')
+})
+
+test('plugin 为 cwd 祖先也可进入 lane，仅受本次 sweep 保护且不写 registry', () => {
+  assertPluginProtectedOnlyForSweep('ancestor')
+})
+
 test(
   'keepOnFailure 保留分支登记 instance.dshHome，后续干净进程 sweep 保留现场',
   { timeout: 40000 },
@@ -90,19 +177,7 @@ test(
     const exitedFile = join(f.base, 'fake-dsh-exited')
     const observedHome = join(f.base, 'observed-home.txt')
     try {
-      const createLeftoverScript =
-        `import { createTempHome } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
-        `console.log(await createTempHome('web'))\n`
-      const createdLeftover = spawnSync(
-        process.execPath,
-        ['--input-type=module', '-e', createLeftoverScript],
-        {
-          env: f.env,
-          encoding: 'utf8',
-        },
-      )
-      assert.equal(createdLeftover.status, 0, createdLeftover.stderr)
-      const leftover = createdLeftover.stdout.trim().split('\n').pop()
+      const leftover = createOwnedTempDir(f)
       writeFileSync(join(leftover, 'marker.txt'), 'dry-run')
       const fakeJs = join(f.base, 'fake-dsh.mjs')
       writeFileSync(
@@ -151,16 +226,8 @@ while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTim
 
       writeFileSync(stopFile, 'stop')
       await waitForFile(exitedFile)
-      const sweepScript =
-        `import { sweep } from ${JSON.stringify(ISOLATED_ENV_URL)}\n` +
-        `console.log(JSON.stringify(await sweep()))\n`
-      const swept = spawnSync(process.execPath, ['--input-type=module', '-e', sweepScript], {
-        env: f.env,
-        encoding: 'utf8',
-      })
-      assert.equal(swept.status, 0, swept.stderr)
+      const report = sweepInCleanProcess(f)
       assert.equal(existsSync(join(home, 'marker.txt')), true, '另一进程 sweep 不得删除保留现场')
-      const report = JSON.parse(swept.stdout.trim().split('\n').pop())
       assert.equal(report.skippedReasons[home.split(/[\\/]/).pop()], 'user-home')
     } finally {
       if (!existsSync(stopFile)) writeFileSync(stopFile, 'stop')

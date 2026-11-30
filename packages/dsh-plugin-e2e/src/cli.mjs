@@ -128,9 +128,9 @@ async function exitAfterFinalize(finalize, signals, failed) {
  * olderThanMs 用本次运行开始时间，只清"比本次更早"的残留：不碰自己、也不碰别的在跑实例
  * （跨进程保护另有 owner.json 的 home 登记兜底）。
  */
-async function autoSweep(args, startedAt) {
+async function autoSweep(args, startedAt, protectedHomes = []) {
   if (args['no-sweep'] || process.env.DSH_E2E_NO_SWEEP === '1') return null
-  return sweep({ olderThanMs: Math.max(0, Date.now() - startedAt) })
+  return sweep({ olderThanMs: Math.max(0, Date.now() - startedAt), protectedHomes })
 }
 
 async function reportKeptInstance(instance) {
@@ -207,7 +207,7 @@ async function main() {
       plugin,
       specPath,
       outDir,
-      onDone: () => autoSweep(args, startedAt),
+      onDone: () => autoSweep(args, startedAt, [plugin]),
     })
   if (lane === 'stdio')
     return runStdioLaneCli({
@@ -215,7 +215,7 @@ async function main() {
       plugin,
       specPath,
       outDir,
-      onDone: () => autoSweep(args, startedAt),
+      onDone: () => autoSweep(args, startedAt, [plugin]),
     })
   if (lane === 'desktop')
     return runDesktopLane({
@@ -223,7 +223,7 @@ async function main() {
       plugin,
       specPath,
       outDir,
-      onDone: () => autoSweep(args, startedAt),
+      onDone: () => autoSweep(args, startedAt, [plugin]),
     })
 
   const p = createPerception(outDir)
@@ -239,7 +239,7 @@ async function main() {
   const finalize = createLaneFinalizer({
     cleanup,
     p,
-    onDone: () => autoSweep(args, startedAt),
+    onDone: () => autoSweep(args, startedAt, [plugin]),
     label: 'dsh-e2e',
     clean: async (signal) => {
       await cleanup.run('browser.trace', async () => {

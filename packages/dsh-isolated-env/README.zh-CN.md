@@ -175,6 +175,8 @@ npx dsh-isolated-env reset-slots                           # 只回收死槽/符
 
 它只看以 `OWN_PREFIXES` 开头的目录名。前缀相同不等于有权删除，还必须有有效 ownership marker 或显式 legacy opt-in。DSH 自身的 `dsh-acl-*`、`dsh-spill-*`、`dsh-workspace-*`、`dsh-subprocess-*` 一律不碰。编程接口用 `sweep({ allowLegacyUnowned: true, olderThanMs })` 显式清理旧目录，默认关闭。
 
+`sweep({ protectedHomes: [...] })` 只在本次调用中保护指定的真实目录，不写入 registry。plugin 目录即使是当前工作目录或其祖先，也可用它在本次 sweep 中局部跳过；CLI 传的是 plugin 目录本身。调用方同样应传需要保护的目录本身，不要故意传更上层的祖先或根目录。过宽的路径会让大范围候选被跳过；这是 fail-safe，但可能导致残留得不到清理。
+
 ## 前置要求
 
 | 要求 | 值 |

@@ -52,6 +52,7 @@ export declare function sweep(o?: {
   olderThanMs?: number
   dryRun?: boolean
   allowLegacyUnowned?: boolean
+  protectedHomes?: string[]
 }): Promise<{
   removed: string[]
   wouldRemove: string[]

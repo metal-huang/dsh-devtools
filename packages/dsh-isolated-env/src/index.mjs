@@ -771,9 +771,9 @@ export async function removeTempLink(linkPath, allowedRoot = tmpdir()) {
   throw new Error(`拒绝删除链接：目标不是 symlink/junction 或旧空占位目录 → ${abs}`)
 }
 
-/** 登记与读取共用同一 canonical 规则；旧 registry 中的 junction 别名也解析成真实目标。 */
-async function canonicalHomeKey(home) {
-  const safe = assertSafeHome(home)
+/** 默认登记/读取仍执行高危断言；protectOnly 仅解析 realpath/缺失尾部，不改变登记语义。 */
+async function canonicalHomeKey(home, { protectOnly = false } = {}) {
+  const safe = protectOnly ? resolve(home) : assertSafeHome(home)
   const missingTail = []
   let cursor = safe
   let canonical
@@ -791,7 +791,7 @@ async function canonicalHomeKey(home) {
     }
   }
   for (const part of missingTail.reverse()) canonical = join(canonical, part)
-  assertSafeHome(canonical)
+  if (!protectOnly) assertSafeHome(canonical)
   return normHome(canonical)
 }
 
@@ -964,6 +964,7 @@ async function processSweepCandidate(
  * 属用户资产，一律跳过（原因记为 'user-home'），绝不删。该判定**跨进程**有效：
  * 登记在 %TEMP%/dsh-e2e-slots/user-homes.json，任何进程的 sweep 都会读到。
  * dry-run 时 removed/freedBytes 只描述真实结果，计划删除的名单放在 wouldRemove。
+ * protectedHomes 仅保护本次 sweep，经 realpath/缺失尾部解析后加入本地跳过集合，不写全局登记。
  * @returns {{removed:string[], wouldRemove:string[], skipped:string[], skippedReasons:Object, freedBytes:number, dryRun:boolean}}
  */
 export async function sweep({
@@ -971,6 +972,7 @@ export async function sweep({
   olderThanMs = 0,
   dryRun = false,
   allowLegacyUnowned = false,
+  protectedHomes = [],
 } = {}) {
   const result = {
     removed: [],
@@ -983,6 +985,9 @@ export async function sweep({
   const activeHomes = new Set([...activeChildren.values()].map((m) => m.home))
   for (const h of await liveSlotHomes()) activeHomes.add(h)
   const userHomes = await collectSweepUserHomes()
+  for (const home of protectedHomes) {
+    userHomes.add(await canonicalHomeKey(home, { protectOnly: true }))
+  }
   const base = tmpdir()
   let names
   try {

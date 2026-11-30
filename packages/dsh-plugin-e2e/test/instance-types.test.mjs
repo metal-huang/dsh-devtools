@@ -26,6 +26,7 @@ test('instance.d.ts 暴露槽、home、安全清理参数与直接清理结果',
   assert.match(declarations, /dryRun: boolean/)
   assert.match(declarations, /export type HomeCleanupResult = \{/)
   assert.match(declarations, /allowLegacyUnowned\?: boolean/)
+  assert.match(declarations, /protectedHomes\?: string\[\]/)
   assert.match(declarations, /removeTempLink\(linkPath: string, allowedRoot\?: string\)/)
   assert.match(declarations, /Promise<HomeCleanupResult\[\]>/)
   assert.match(declarations, /stop: \(\) => Promise<HomeCleanupResult>/)
