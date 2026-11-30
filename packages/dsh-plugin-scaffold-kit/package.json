@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-scaffold-kit",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": false,
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "dsh-plugin-gate-kit": "^0.1.3"
+    "dsh-plugin-gate-kit": "^0.1.4"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.5",
