@@ -61,6 +61,14 @@ function pidAlive(pid) {
   }
 }
 
+async function waitForFile(path, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs
+  while (!existsSync(path)) {
+    if (Date.now() >= deadline) throw new Error('等待 fake dsh 真正退出超时: ' + path)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
 async function waitForPidExit(pidFile, timeoutMs = 5000) {
   assert.equal(existsSync(pidFile), true, 'fake dsh 应写入 pid 文件')
   const pid = Number(readFileSync(pidFile, 'utf8'))
@@ -190,6 +198,7 @@ test(
     const f = makeFixture('e2e-keep-on-failure-')
     const stopFile = join(f.base, 'stop-fake-dsh')
     const pidFile = join(f.base, 'fake-dsh.pid')
+    const exitedFile = join(f.base, 'fake-dsh-exited')
     const observedHome = join(f.base, 'observed-home.txt')
     try {
       const leftover = createOwnedTempDir(f)
@@ -208,6 +217,7 @@ if (process.argv.includes('--dump-config')) {
   writeFileSync(join(profile, 'package.json'), '{"name":"e2e","dsh":{"profile":{"bundles":[]}}}')
   process.exit(0)
 }
+process.on('exit', () => writeFileSync(${JSON.stringify(exitedFile)}, 'exited'))
 writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
 console.log('dsh web: http://127.0.0.1:9/?token=test')
 while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTimeout(r, 50))
@@ -240,13 +250,17 @@ while (!existsSync(${JSON.stringify(stopFile)})) await new Promise((r) => setTim
       )
 
       writeFileSync(stopFile, 'stop')
+      await waitForFile(exitedFile)
       await waitForPidExit(pidFile)
       const report = sweepInCleanProcess(f)
       assert.equal(existsSync(join(home, 'marker.txt')), true, '另一进程 sweep 不得删除保留现场')
       assert.equal(report.skippedReasons[home.split(/[\\/]/).pop()], 'user-home')
     } finally {
       if (!existsSync(stopFile)) writeFileSync(stopFile, 'stop')
-      if (existsSync(observedHome)) await waitForPidExit(pidFile)
+      if (existsSync(observedHome)) {
+        await waitForFile(exitedFile)
+        await waitForPidExit(pidFile)
+      }
       rmSync(f.base, { recursive: true, force: true })
     }
   },
