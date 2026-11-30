@@ -8,6 +8,7 @@ const publishScript = readFileSync(join(ROOT, 'scripts/publish-packages.mjs'), '
 const versionScript = readFileSync(join(ROOT, 'scripts/version-packages.mjs'), 'utf8')
 const releaseWorkflow = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')
 const ciWorkflow = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')
+const e2eCli = readFileSync(join(ROOT, 'packages/dsh-plugin-e2e/src/cli.mjs'), 'utf8')
 
 test('Version Packages 命令在 changeset version 后仅同步 lockfile', () => {
   assert.match(releaseWorkflow, /^\s*version: node scripts\/version-packages\.mjs$/m)
@@ -34,6 +35,10 @@ test('CI 使用预装 Chrome，不下载 Playwright 浏览器', () => {
   assert.match(ciWorkflow, /- run: google-chrome --version/)
   assert.doesNotMatch(ciWorkflow, /dsh-plugin-e2e install-browser/)
   assert.doesNotMatch(ciWorkflow, /DSH_E2E_CHANNEL: chromium/)
+})
+
+test('CLI 帮助列出已用于 CI 的 Chrome 通道', () => {
+  assert.ok(e2eCli.includes('[--channel chromium|chrome|msedge]'))
 })
 
 test('dry-run 不查询已发布版本，并逐包传入 npm publish --dry-run', () => {

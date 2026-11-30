@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 export async function launchBrowser(opts = {}) {
   const launch = { headless: opts.headless !== false, chromiumSandbox: false }
-  // channel 未给 / 'chromium' / 'bundled' → 用 Playwright 自带 chromium（Linux/CI）；'msedge' → 系统 Edge。
+  // 未给 / 'chromium' / 'bundled' → Playwright 自带 chromium；'chrome' / 'msedge' 等 → 系统浏览器（CI 用预装 Chrome）。
   if (opts.channel && opts.channel !== 'chromium' && opts.channel !== 'bundled') launch.channel = opts.channel
   const browser = await chromium.launch(launch)
   const context = await browser.newContext({ viewport: opts.viewport || { width: 1440, height: 900 } })

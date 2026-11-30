@@ -38,7 +38,7 @@ import {
 } from './lifecycle.mjs'
 
 const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
-  run --config <e2e.config.mjs> [--channel msedge|chromium] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
+  run --config <e2e.config.mjs> [--channel chromium|chrome|msedge] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
   install-browser                 安装 Playwright chromium
   print-skill                     打印插件作者用 skill
   install-skill --dir <目标目录>   把 skill 安装到项目

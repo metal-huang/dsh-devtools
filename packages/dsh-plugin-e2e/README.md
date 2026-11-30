@@ -51,7 +51,7 @@ export default {
 | `spec` | `e2e/spec.mjs` | Spec file |
 | `out` | `.tmp/e2e` | Where screenshots / trace / events go |
 | `lane` | `'browser'` | `browser` / `http` / `stdio` / `desktop` |
-| `channel` | `chromium` | `chromium` (bundled, needs `install-browser`) / `msedge` (system Edge) |
+| `channel` | `chromium` | `chromium` (bundled, needs `install-browser`) / `chrome` (system Chrome, used by GitHub CI) / `msedge` (system Edge) |
 | `headless` | `true` | Recommended explicit `true`: a visible browser burns CPU and steals focus |
 | `trace` | `'on-failure'` | `always` / `off` |
 | `failOnPageError` | `false` | `true` fails on pageerror / console.error |
