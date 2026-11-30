@@ -50,7 +50,7 @@ try {
 In order, and every step is undone on failure:
 
 1. Acquires a **global concurrency slot** (see below) — before creating anything, so a queue timeout never leaves an orphan home.
-2. Creates the home: `mkdtemp(%TEMP%/dsh-isolated-env-tmptest-<kind>-*)` (`<kind>` such as `web`/`stdio`), or uses your `home` verbatim.
+2. Creates the home: `mkdtemp(%TEMP%/dsh-isolated-env-tmptest-<kind>-*)` (`<kind>` such as `web`/`stdio`) and writes `.dsh-isolated-env-owner.json` (format version, random UUID, creation time, package name/version), or uses your `home` verbatim.
 3. Seeds a default workspace (`<home>/storages/workspace.json`) — a fresh home has none, and without one the composer stays disabled.
 4. Generates the profile from the shipped template: `dsh --profile <name> --from-default-profile web --dump-config`. **Skipped** when `<home>/profiles/<name>/package.json` already exists, so a pre-warmed home is reused.
 5. Wires your plugin: a `junction` (Windows) / `dir` symlink (POSIX) into `<profile>/node_modules/<pkg.name>`, plus `dependencies` and `dsh.profile.bundles` in the profile's `package.json`.
@@ -63,19 +63,23 @@ All of these are real named exports of the package root (`./src/index.mjs`).
 
 | Export | Purpose |
 |---|---|
-| `startInstance(opts)` | Start one instance; resolves to `{ url, dshHome, port, stop, log }` |
+| `startInstance(opts)` | Start one instance; resolves to `{ url, dshHome, port, stop, log }`; `stop()` returns a cleanup result |
 | `freePort()` | Reserve a loopback port, release it, and return it; skip Fetch bad ports (at most 5 probes) |
 | `seedWorkspace(home)` | Write a default `workspace.json` (no-op if one exists) |
 | `mockPatch(baseURL)` | The `cordis.patch.yml` text for the mock provider |
 | `DEFAULT_DSH_CLI` | `DSH_CLI` env, else `dsh.cmd` on Windows / `dsh` elsewhere |
 | `acquireSlot(opts)` | Take one global concurrency slot; resolves to an async `release()` |
 | `defaultSlots()` | Default slot capacity (CPU-derived 2–8; `DSH_E2E_MAX_PARALLEL` overrides) |
-| `sweep(opts)` | Remove leftover temp homes matching this library's prefixes |
+| `resetSlots()` | Reclaim only dead/eligible orphan `slot-*` entries; return `{ existed, dir, scanned, reclaimed, retained }` |
+| `createTempHome(kind)` | Create a temporary home and its ownership marker |
+| `safeRemoveHome(dir, opts)` | Remove a marked home; legacy directories require explicit `allowLegacyUnowned: true` |
+| `removeTempLink(linkPath, allowedRoot?)` | Unlink a confirmed symlink/junction (or `rmdir` an empty placeholder) strictly inside the root |
+| `sweep(opts)` | Remove marked leftover temp homes matching this library's prefixes |
 | `registerUserHome(home)` | Register a user asset that this library's cross-process sweep skips |
 | `killChild(child)` | Kill a child (process tree on Windows, process group on POSIX) |
-| `killActiveInstances(opts)` | Kill every child this process started (`{ keepHomes }`, default `false`) |
+| `killActiveInstances(opts)` | Kill every child this process started; return one cleanup result per child |
 | `shouldRemoveHome({ ownHome, keepHome })` | `ownHome && !keepHome` — the deletion predicate |
-| `OWN_PREFIXES` | `['dsh-isolated-env-', 'dsh-e2e-stdio-']` |
+| `OWN_PREFIXES` | The two library-owned temporary-home prefixes |
 
 ## `startInstance` options
 
@@ -105,6 +109,10 @@ This library deletes directories. Read this table before passing `home`:
 | You did not pass `home`, but `keepHome: true` | **Kept**, and registered as a user asset |
 | **You passed `home`** | Registered as a user asset and skipped by this library's cleanup |
 
+Every home returned by `createTempHome()` carries `.dsh-isolated-env-owner.json`. `safeRemoveHome()` and the default sweep require a valid marker, so a matching name alone never authorizes deletion. A missing marker requires the explicit legacy option; a corrupt/unsupported marker always fails closed and is never treated as legacy. Registered, active, and `.git`-containing directories remain protected in legacy mode too, and legacy discovery never registers them as permanent user assets.
+
+`stop()` returns the direct `safeRemoveHome()`-style result: `{ removed: true, ... }` after deletion, `{ removed: false, skipped: true, reason }` for a kept/user home, or `{ removed: false, error }` after a guarded removal failure. It releases its slot in `finally`, even when cleanup throws. `killActiveInstances()` returns an array of these results; one child's cleanup error is recorded in its item and does not stop later children. Startup failures still throw the original error, aggregate any cleanup/release errors, and attempt slot release.
+
 This library's sweep protection holds **across processes**: the path is registered in `%TEMP%/dsh-e2e-slots/user-homes.json`, and every `sweep()` reads that file. Paths are canonicalized with `realpath` and checked again, both when registering and when reading older registry entries. If the full path does not exist, the nearest existing ancestor is resolved and the missing tail is reattached, including multiple missing levels. A junction/symlink alias therefore protects its real target, and sweep also skips a candidate that contains a registered home. Same-process registrations are serialized; cross-process writes use an atomic lock directory with pid/token ownership, timeout and stale recovery, plus a unique temp file and `rename`. Persistence failures are reported to the caller instead of being silently ignored. Paths are normalized (lowercased on Windows) before comparison.
 
 Two precision notes:
@@ -112,16 +120,19 @@ Two precision notes:
 - `startInstance` itself only reads `opts.home`. It does **not** read the `DSH_E2E_HOME` environment variable — that variable is consumed by callers such as `dsh-plugin-e2e`, which pass it in as `home`.
 - `sweep()` additionally treats the current `DSH_E2E_HOME` **and** `DSH_HOME` values as user assets and persists them on the spot, so an env-var home is protected even if it sits under this library's own prefixes.
 
+Plugin relinking uses `removeTempLink(linkPath, profileRoot)`: it calls `lstat` first, only unlinks a confirmed symlink/junction, rejects ordinary files and non-empty real directories, and uses `rmdir` only for an empty legacy placeholder. The target must be strictly inside `allowedRoot` (the system temp root by default), never the root itself. Both web and stdio wiring pass their validated profile root, so a caller-provided stdio home outside the system temp directory works without weakening the default boundary.
+
 ## Global concurrency gate
 
 Parallel or repeated runs saturate the machine (the CPU-spike root cause), so `startInstance` always goes through a machine-wide N-slot semaphore.
 
 - Slot directory: `%TEMP%/dsh-e2e-slots/`, one `slot-<n>/` each. A slot is taken by `mkdir`, which is atomic — that is what makes it work **across processes, worktrees and projects**.
-- Each slot holds `owner.json` = `{ pid, at, home }`. `home` lets a sweeping process in *another* process recognize "this slot is using that home, don't delete it".
+- Each slot holds `owner.json` = `{ pid, at, home, token }`. `home` lets a sweeping process in *another* process recognize "this slot is using that home, don't delete it"; the random token is the slot generation.
 - Capacity: `DSH_E2E_MAX_PARALLEL` if set to a finite non-negative number (so `0` = unlimited), else `max(2, min(8, floor(cpus / 2)))`.
 - Full means queueing (poll every 200 ms) until `slotTimeoutMs`, then a thrown error naming the timeout and the env var.
-- Dead slots self-heal: if `owner.json`'s pid is gone the directory is reclaimed; if `owner.json` is missing/corrupt it is reclaimed once its mtime is older than 60 s. It cannot deadlock.
-- Every failure path — mkdir, seed, profile, link, patch, port, spawn, readiness timeout, early exit — releases the slot. `killActiveInstances()` exists for the window where `startInstance` has not returned yet and a SIGINT arrives.
+- Dead slots self-heal: if a valid owner's pid is gone the directory is reclaimed; a valid live pid is never stolen merely because its timestamp is old. A missing/corrupt owner is reclaimed only once its directory mtime is older than 60 s. The registry lock follows the same live-pid rule.
+- Release, `setHome`, stale reclaim and creation-failure cleanup check the generation token. Removal first renames the owned directory to a unique aside path and recursively deletes only that aside path, so an old operation cannot remove the new owner at the original slot path. The registry lock uses the same helper.
+- Every failure path — mkdir, seed, profile, link, patch, port, spawn, readiness timeout, early exit — attempts to release the slot even if cleanup also fails. `killActiveInstances()` exists for the window where `startInstance` has not returned yet and a SIGINT arrives.
 
 `acquireSlot` options: `{ slots = defaultSlots(), timeoutMs = 600000, pollMs = 200, home = null }`. With `slots <= 0`, concurrency is unlimited and no N-slot is occupied, but the call still creates a unique `slot-unlimited-*` owner directory with `release.setHome(home)` so sweep can protect the active home; `release()` removes that unique directory. Both modes expose `release.slotDir` and `release.setHome(home)`.
 
@@ -130,20 +141,24 @@ Parallel or repeated runs saturate the machine (the CPU-spike root cause), so `s
 If the process is force-killed (`kill -9`, IDE stop, reboot), `stop()` never runs and a temp home is left behind.
 
 ```bash
-npx dsh-isolated-env clean --dry-run          # preview (start here)
-npx dsh-isolated-env clean                    # actually remove
-npx dsh-isolated-env clean --older-than 60    # only what is at least 60 minutes old
-npx dsh-isolated-env slots                    # slot usage / capacity
-npx dsh-isolated-env reset-slots              # delete the slot directory itself
+npx dsh-isolated-env clean --dry-run                       # preview marked homes
+npx dsh-isolated-env clean                                 # remove marked homes
+npx dsh-isolated-env clean --older-than 60                 # only marked homes at least 60 minutes old
+npx dsh-isolated-env clean --legacy --dry-run              # also preview unmarked legacy homes
+npx dsh-isolated-env clean --legacy --yes --older-than 60  # confirmed legacy removal; age must be > 0
+npx dsh-isolated-env slots                                 # slot usage / capacity
+npx dsh-isolated-env reset-slots                           # reclaim only dead/eligible orphan slots
 ```
 
 | Subcommand | Effect |
 |---|---|
-| `clean [--older-than <minutes>] [--dry-run]` | `sweep()` with that age threshold (`0` if omitted) |
+| `clean [--older-than <minutes>] [--dry-run]` | `sweep()` for valid-marker homes with that age threshold (`0` if omitted) |
+| `clean --legacy --dry-run` | Preview eligible unmarked legacy directories too; corrupt markers remain skipped |
+| `clean --legacy --yes --older-than <minutes>` | Actually remove legacy directories; requires both confirmation and a positive age |
 | `slots` | Prints `used / capacity` (capacity shows `不限` when unlimited) |
-| `reset-slots` | Removes `%TEMP%/dsh-e2e-slots/` — for when a reused pid wedges a slot. Touches no home. |
+| `reset-slots` | Refuses if any slot has a live pid; otherwise reclaims dead slots and age-eligible missing/corrupt owners. Never removes the slot root, `user-homes.json`, registry lock, or registry temp files. |
 
-No arguments prints the usage and exits `2`; `--help` / `-h` prints it and exits `0`.
+No arguments prints the usage and exits `2`; `--help` / `-h` prints it and exits `0`. `clean` exits non-zero when any candidate reports `rm-failed` or `error`; expected skips, dry-run plans, and missing paths are not failures.
 
 `sweep()` returns `{ removed, wouldRemove, skipped, skippedReasons, freedBytes, dryRun }`. On a dry run, planned names go into `wouldRemove`, `removed` stays empty, and `freedBytes` stays `0`; only a real successful deletion changes `removed`/`freedBytes`. Skip reasons are:
 
@@ -152,10 +167,15 @@ No arguments prints the usage and exits `2`; `--help` / `-h` prints it and exits
 | `user-home` | A registered caller-provided home, skipped by this library's sweep |
 | `in-use` | A live instance in this process, or a home registered by a live slot in any process |
 | `too-new` | Younger than `olderThanMs` |
-| `error` | `stat` failed |
-| `rm-failed` | The guarded removal failed; the path remains on disk |
+| `git-repository` | Contains `.git`; never removed by sweep, including legacy mode |
+| `missing-owner-marker` | No ownership marker; retained unless legacy mode was explicitly enabled |
+| `invalid-owner-marker` | Corrupt/unsupported marker; always retained |
+| `error` | `stat`/directory inspection failed; makes the CLI exit non-zero |
+| `rm-failed` | The guarded removal failed; the path remains on disk and the CLI exits non-zero |
 
-It only ever looks at names starting with `OWN_PREFIXES` (`dsh-isolated-env-`, `dsh-e2e-stdio-`). DSH's own `dsh-acl-*`, `dsh-spill-*`, `dsh-workspace-*`, `dsh-subprocess-*` directories are never touched.
+It only ever looks at names starting with `OWN_PREFIXES`. Prefix matching alone is not deletion authority: a valid ownership marker or explicit legacy opt-in is also required. DSH's own `dsh-acl-*`, `dsh-spill-*`, `dsh-workspace-*`, `dsh-subprocess-*` directories are never touched. Programmatic legacy sweep uses `sweep({ allowLegacyUnowned: true, olderThanMs })`; it is off by default.
+
+`sweep({ protectedHomes: [...] })` protects the specified real directories for that call only and never writes them to the registry. It can locally protect a plugin directory that equals, or is an ancestor of, the current working directory; the CLI passes the plugin directory itself. Callers should likewise pass the exact directory that needs protection, not deliberately choose a higher ancestor or filesystem root. An unnecessarily broad path can make a large set of candidates skip cleanup; this fails safe, but can leave leftovers behind.
 
 ## Requirements
 

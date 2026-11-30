@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // dsh-isolated-env CLI：清理残留临时 home / 查看并发槽状态。
-//   dsh-isolated-env clean [--older-than <分钟>] [--dry-run]
+//   dsh-isolated-env clean [--older-than <分钟>] [--dry-run] [--legacy --yes]
 //   dsh-isolated-env slots
 import { sweep, defaultSlots, OWN_PREFIXES, resetSlots } from '../src/index.mjs'
 import { readdir } from 'node:fs/promises'
@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const USAGE = `用法:
-  dsh-isolated-env clean [--older-than <分钟>] [--dry-run]   清理残留临时 home（只清本库前缀；建议先 --dry-run）
+  dsh-isolated-env clean [--older-than <分钟>] [--dry-run]   清理有有效 marker 的残留临时 home
+  dsh-isolated-env clean --legacy --dry-run                  预览无 marker 的旧目录（坏 marker 仍保留）
+  dsh-isolated-env clean --legacy --yes --older-than <分钟>  真删旧目录；分钟数必须 >0
   dsh-isolated-env slots                                     显示全局并发槽占用
   dsh-isolated-env reset-slots                               槽被残留文件卡住时重置
 环境变量: DSH_E2E_MAX_PARALLEL 覆盖默认槽位（0 = 不限制）
@@ -32,7 +34,13 @@ if (sub === 'clean') {
     process.exit(2)
   }
   const dryRun = args.includes('--dry-run')
-  const r = await sweep({ olderThanMs: min * 60000, dryRun })
+  const legacy = args.includes('--legacy')
+  const yes = args.includes('--yes')
+  if (legacy && !dryRun && (!yes || min <= 0)) {
+    console.error('legacy 真删必须同时指定 --yes 和 --older-than <大于 0 的分钟数>\n' + USAGE)
+    process.exit(2)
+  }
+  const r = await sweep({ olderThanMs: min * 60000, dryRun, allowLegacyUnowned: legacy })
   console.log(`前缀: ${OWN_PREFIXES.join(', ')}`)
   const reasons = r.skippedReasons || {}
   const byReason = Object.values(reasons).reduce((a, k) => ((a[k] = (a[k] || 0) + 1), a), {})
@@ -46,10 +54,13 @@ if (sub === 'clean') {
       : `已清理: ${r.removed.length} 个，跳过: ${r.skipped.length} 个${detail ? '（' + detail + '）' : ''}，释放 ${(r.freedBytes / 1024 / 1024).toFixed(1)}MB`,
   )
   console.log(
-    '  跳过原因: user-home=调用方指定并已登记 / in-use=正在运行 / too-new=未到 --older-than / error=读取失败',
+    '  跳过原因: user-home=已登记 / in-use=正在运行 / too-new=未到年龄 / git-repository=含 .git / missing-owner-marker=无 marker / invalid-owner-marker=坏 marker / rm-failed=删除失败 / error=读取失败',
   )
   for (const n of r.dryRun ? planned : r.removed) console.log('  - ' + n)
-  process.exit(0)
+  const failed = Object.values(reasons).some(
+    (reason) => reason === 'rm-failed' || reason === 'error',
+  )
+  process.exit(failed ? 1 : 0)
 }
 
 if (sub === 'slots') {
@@ -65,9 +76,13 @@ if (sub === 'slots') {
 }
 
 if (sub === 'reset-slots') {
-  // 槽文件残留（持有者被强杀且 pid 复用）时的显式重置；仅清槽目录，不碰 home。
+  // 只处理 slot-*；有活 PID 会拒绝，登记文件与 registry 锁原样保留。
   const r = await resetSlots()
-  console.log(r.existed ? '已重置并发槽目录: ' + r.dir : '无槽目录（无需重置）')
+  console.log(
+    r.existed
+      ? `已处理并发槽: ${r.dir}（扫描 ${r.scanned}，回收 ${r.reclaimed}，保留 ${r.retained}）`
+      : '无槽目录（无需重置）',
+  )
   process.exit(0)
 }
 

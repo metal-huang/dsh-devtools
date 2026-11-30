@@ -135,10 +135,15 @@ test('junction 登记与旧 registry 预置别名都在读取时保护真实目�
   }
 })
 
-test('clean --dry-run 展示 wouldRemove 计划，不冒充已删或已释放', { timeout: 30000 }, () => {
+test('clean --dry-run 展示 wouldRemove 计划，不冒充已删或已释放', { timeout: 30000 }, async () => {
   const f = createIsolatedTemp('iso-clean-dry-run-')
   try {
-    const candidate = mkdtempSync(join(f.temp, OWN_PREFIXES[0] + 'dry-run-'))
+    const made = await runNodeScript(
+      `import { createTempHome } from ${JSON.stringify(INDEX_URL)}\n` +
+        `console.log(await createTempHome('dryrun'))\n`,
+      f.env,
+    )
+    const candidate = made.stdout.trim().split('\n').pop()
     writeFileSync(join(candidate, 'marker.txt'), 'keep')
     const result = spawnSync(process.execPath, [CLEAN_BIN, 'clean', '--dry-run'], {
       env: f.env,

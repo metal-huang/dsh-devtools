@@ -10,7 +10,7 @@ import {
 } from '../../../gate/test-fixtures.mjs'
 
 after(isolateProcessTemp('iso-slots-test-'))
-const { acquireSlot, sweep, defaultSlots, OWN_PREFIXES, registerUserHome } =
+const { acquireSlot, sweep, defaultSlots, registerUserHome, createTempHome } =
   await import('../src/index.mjs')
 
 test('并发槽：容量受限、释放后可复用、超时报错', { timeout: 20000 }, async () => {
@@ -32,6 +32,7 @@ test('并发槽：持有者已死则回收死槽', { timeout: 20000 }, async () 
   const dir = join(tmpdir(), 'dsh-e2e-slots', 'slot-0')
   mkdirSync(dir, { recursive: true })
   // 写一个不可能存活的 pid，模拟被强杀的持有者
+  // 升级前 owner 没有 token；合法死 PID 仍应立即回收。
   await writeFile(join(dir, 'owner.json'), JSON.stringify({ pid: 999999, at: Date.now() }))
   const release = await acquireSlot({ slots: 1, timeoutMs: 3000, pollMs: 50 })
   assert.equal(typeof release, 'function', '死槽应被回收后抢到')
@@ -39,7 +40,7 @@ test('并发槽：持有者已死则回收死槽', { timeout: 20000 }, async () 
 })
 
 test('sweep：只清本库前缀，不动其它 dsh-* 目录；dryRun 不删', { timeout: 20000 }, async () => {
-  const mine = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  const mine = await createTempHome('sweep')
   const other = mkdtempSync(join(tmpdir(), 'dsh-acl-'))
   try {
     const dry = await sweep({ dryRun: true })
@@ -69,7 +70,7 @@ test('defaultSlots 可被环境变量覆盖', () => {
 })
 
 test('slots:0 的独立 owner 同样让干净进程 sweep 跳过活跃 home', { timeout: 20000 }, async () => {
-  const home = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  const home = await createTempHome('active')
   writeFileSync(join(home, 'marker.txt'), 'unlimited-active')
   const release = await acquireSlot({ slots: 0 })
   try {
@@ -89,7 +90,7 @@ test('slots:0 的独立 owner 同样让干净进程 sweep 跳过活跃 home', { 
 })
 
 test('sweep 跳过已登记的调用方 home（落在本库前缀下也不删）', { timeout: 20000 }, async () => {
-  const userHome = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  const userHome = await createTempHome('user')
   try {
     await registerUserHome(userHome)
     const r = await sweep()
@@ -104,7 +105,7 @@ test('sweep 跳过已登记的调用方 home（落在本库前缀下也不删）
 
 test('用户 home 保护跨进程生效（另一个进程 sweep 也不删）', { timeout: 30000 }, async () => {
   const { spawnSync } = await import('node:child_process')
-  const userHome = mkdtempSync(join(tmpdir(), OWN_PREFIXES[0]))
+  const userHome = await createTempHome('user')
   writeFileSync(join(userHome, 'marker.txt'), 'keep')
   try {
     const script =
