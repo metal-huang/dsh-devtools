@@ -1,5 +1,12 @@
 # dsh-plugin-diagnose
 
+## 0.2.11
+
+### Patch Changes
+
+- Updated dependencies [e8190af]
+  - dsh-plugin-compat@0.2.11
+
 ## 0.2.10
 
 ### Patch Changes
