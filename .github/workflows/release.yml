@@ -45,4 +45,6 @@ jobs:
           title: 'chore(release): version packages'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # changesets 生成的 CHANGELOG 空行可能带行尾空格；只跳过机器人版本提交的 husky，人工提交仍走门禁。
+          HUSKY: 0
           # 不需要 NPM_TOKEN：npm CLI 自动检测 OIDC 环境并优先使用它
