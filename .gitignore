@@ -7,5 +7,7 @@ coverage/
 # 决策/路线图等规划文档暂不入库（保留本地）
 docs/prd/
 docs/spec/
+# 独立 Git 仓库：Backlog 有自己的提交与版本管理，不进入主仓库
+/docs/backlog/
 # 沙箱 ACL 诊断报告（本地产物，不入库）
 .acl-diagnostics/
