@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -13,26 +14,35 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import {
+  AUDIT_OUTPUT_SCHEMA,
   BUNDLED_SKILL_RANK,
   DEFAULT_SKILL_ENTRY,
+  FALLBACK_PACKAGE_VERSIONS,
+  TOOLCHAIN_LAYERS,
   TOOLCHAIN_PACKAGES,
+  TOOLCHAIN_TIERS,
   ToolchainSkillProvider,
   apply,
+  applyTierBootstrap,
   createToolchainTools,
   inject,
   installBundledSkill,
   isFullAbsolutePath,
   name,
   parseSkillFrontmatter,
+  planTierBootstrap,
   readBundledSkill,
   registerToolchainTools,
   resolveTargetDir,
   runAsyncCommand,
+  runAuditPackage,
   runCompat,
   runDiagnose,
+  validateAuditRegistryUrl,
 } from '../src/index.mjs'
-import { runCli } from '../src/cli.mjs'
+import { CLI_CANONICAL_COMMANDS, USAGE, runCli } from '../src/cli.mjs'
 
 const PKG_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
 const REPO_ROOT = dirname(dirname(PKG_DIR))
@@ -313,11 +323,12 @@ describe('ToolchainSkillProvider & bundled SKILL.md', () => {
   })
 })
 
-describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics', () => {
+describe('5 read-only DSH Agent tools: schema, concurrency, cwd, and semantics', () => {
   const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
 
   it('declares DSH-compliant schemas, honest concurrency flags, and defensive presentCall', () => {
     assert.deepEqual(Object.keys(tools).sort(), [
+      'dsh_toolchain_audit_package',
       'dsh_toolchain_compat',
       'dsh_toolchain_diagnose',
       'dsh_toolchain_preflight',
@@ -337,6 +348,8 @@ describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
 
     assert.equal(tools.dsh_toolchain_publish_check.isConcurrencySafe({ dir: PKG_DIR }), true)
     assert.equal(tools.dsh_toolchain_preflight.isConcurrencySafe({ dir: PKG_DIR }), true)
+    assert.equal(tools.dsh_toolchain_audit_package.isConcurrencySafe({ packageSpec: 'demo' }), true)
+    assert.equal(tools.dsh_toolchain_audit_package.isConcurrencySafe({ dir: PKG_DIR }), true)
     assert.equal(tools.dsh_toolchain_diagnose.isConcurrencySafe({ profileDir: '/p' }), true)
     assert.equal(
       tools.dsh_toolchain_diagnose.isConcurrencySafe({ profileDir: '/p', dump: true }),
@@ -382,6 +395,10 @@ describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
     assert.equal(viaExecCwd.mode, 'static')
     assert.equal(viaExecCwd.resolvedDir, PKG_DIR)
     assert.ok(viaExecCwd.packSkippedNote.includes('--pack'))
+    assert.equal(viaExecCwd.security.risk, 'none')
+    assert.equal(viaExecCwd.security.nativeBinaryCount, 0)
+    assert.equal(viaExecCwd.security.disguisedBinaryCount, 0)
+    assert.equal(viaExecCwd.security.hasInstallScript, false)
     assert.ok(matchesSchema(tool.output.schema, viaExecCwd))
 
     const ctxWithWd = {
@@ -780,14 +797,14 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     const scope1 = rt.mountPluginScope()
     assert.equal(apply(scope1), undefined)
     assert.equal(rt.providers.size, 1)
-    assert.equal(rt.tools.size, 4)
+    assert.equal(rt.tools.size, 5)
 
     // Hot-reload tools & skills services: unload + re-mount without duplicate errors
     rt.setService('tools', false)
     assert.equal(rt.tools.size, 0)
     assert.equal(rt.providers.size, 1)
     rt.setService('tools', true)
-    assert.equal(rt.tools.size, 4)
+    assert.equal(rt.tools.size, 5)
 
     rt.setService('skills', false)
     assert.equal(rt.providers.size, 0)
@@ -803,7 +820,7 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     const scope2 = rt.mountPluginScope()
     apply(scope2)
     assert.equal(rt.providers.size, 1)
-    assert.equal(rt.tools.size, 4)
+    assert.equal(rt.tools.size, 5)
     scope2.dispose()
     assert.equal(rt.providers.size, 0)
     assert.equal(rt.tools.size, 0)
@@ -846,7 +863,7 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
       },
     }
     const disposeAll = registerToolchainTools(ctx)
-    assert.equal(active.length, 4)
+    assert.equal(active.length, 5)
     assert.throws(
       () => disposeAll(),
       (err) => err instanceof AggregateError && err.errors.length === 2,
@@ -865,7 +882,7 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     const toolsOnly = makeCordisRuntime({ tools: true })
     apply(toolsOnly.mountPluginScope())
     assert.equal(toolsOnly.providers.size, 0)
-    assert.equal(toolsOnly.tools.size, 4)
+    assert.equal(toolsOnly.tools.size, 5)
 
     const disabled = makeCordisRuntime({ skills: true, tools: true })
     apply(disabled.mountPluginScope(), { skills: false, tools: false })
@@ -929,5 +946,440 @@ describe('Unified CLI subcommands & executable bin', () => {
     const r = spawnSync(process.execPath, [BIN_PATH, '--help'], { encoding: 'utf8' })
     assert.equal(r.status, 0)
     assert.ok(r.stdout.includes('dsh-plugin-toolchain'))
+  })
+})
+
+function buildMockTarGz(fileMap) {
+  const chunks = []
+  for (const [entryPath, raw] of Object.entries(fileMap)) {
+    const data = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), 'utf8')
+    const hdr = Buffer.alloc(512, 0)
+    hdr.write(entryPath, 0, 100, 'utf8')
+    hdr.write('0000644\0', 100, 8, 'ascii')
+    hdr.write('0000000\0', 108, 8, 'ascii')
+    hdr.write('0000000\0', 116, 8, 'ascii')
+    hdr.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii')
+    hdr.write('00000000000\0', 136, 12, 'ascii')
+    hdr.fill(0x20, 148, 156)
+    hdr[156] = 0x30
+    hdr.write('ustar\0', 257, 6, 'ascii')
+    hdr.write('00', 263, 2, 'ascii')
+    let sum = 0
+    for (let i = 0; i < 512; i += 1) sum += hdr[i]
+    hdr.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii')
+    chunks.push(hdr, data)
+    const pad = (512 - (data.length % 512)) % 512
+    if (pad) chunks.push(Buffer.alloc(pad, 0))
+  }
+  chunks.push(Buffer.alloc(1024, 0))
+  return gzipSync(Buffer.concat(chunks))
+}
+
+function makeMockFetch({ packuments = {}, tarballs = {}, delayMs = 0 } = {}) {
+  return async (url, init = {}) => {
+    if (delayMs > 0) {
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, delayMs)
+        init.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t)
+            reject(
+              init.signal.reason || Object.assign(new Error('aborted'), { name: 'AbortError' }),
+            )
+          },
+          { once: true },
+        )
+      })
+    }
+    const u = String(url)
+    if (Object.hasOwn(tarballs, u)) {
+      const buf = tarballs[u]
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+      }
+    }
+    const pkgKey = decodeURIComponent(u.replace(/^https?:\/\/[^/]+\//, ''))
+    if (Object.hasOwn(packuments, pkgKey)) {
+      const body = packuments[pkgKey]
+      return { ok: true, status: 200, json: async () => body }
+    }
+    return { ok: false, status: 404, json: async () => ({ error: 'not found' }) }
+  }
+}
+
+describe('SKILL.md <-> code / CLI / package matrix consistency gate', () => {
+  it('matches all 5 exported Agent tool names and all canonical CLI commands with SKILL.md', async () => {
+    const skillText = readFileSync(DEFAULT_SKILL_ENTRY, 'utf8')
+    const rootMirror = join(REPO_ROOT, 'skills', 'dsh-plugin-toolchain', 'SKILL.md')
+    assert.equal(Buffer.compare(readFileSync(DEFAULT_SKILL_ENTRY), readFileSync(rootMirror)), 0)
+
+    const toolsFromCode = createToolchainTools()
+      .map((t) => t.name)
+      .sort()
+    const toolsInSkill = [...new Set(skillText.match(/\bdsh_toolchain_[a-z0-9_]+\b/g) || [])].sort()
+    assert.deepEqual(toolsInSkill, toolsFromCode)
+    assert.equal(toolsFromCode.length, 5)
+
+    for (const cmd of CLI_CANONICAL_COMMANDS) {
+      assert.match(USAGE, new RegExp(`^\\s+${cmd}\\b`, 'm'), `USAGE missing command "${cmd}"`)
+      assert.ok(
+        skillText.includes(`dsh-plugin-toolchain ${cmd}`),
+        `SKILL.md missing command "dsh-plugin-toolchain ${cmd}"`,
+      )
+    }
+    const helpRes = await captureCli(['--help'])
+    assert.equal(helpRes.code, 0)
+    assert.equal(helpRes.stdout, USAGE)
+  })
+
+  it('matches TOOLCHAIN_PACKAGES, TOOLCHAIN_TIERS, and FALLBACK_PACKAGE_VERSIONS to real packages/*', () => {
+    const realPkgs = new Map()
+    for (const entry of readdirSync(join(REPO_ROOT, 'packages'), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const pkg = JSON.parse(
+        readFileSync(join(REPO_ROOT, 'packages', entry.name, 'package.json'), 'utf8'),
+      )
+      realPkgs.set(pkg.name, pkg)
+    }
+    const catalogNames = TOOLCHAIN_PACKAGES.map((p) => p.name).sort()
+    assert.deepEqual(catalogNames, [...realPkgs.keys()].sort())
+
+    const layerIds = new Set(TOOLCHAIN_LAYERS.map((l) => l.id))
+    for (const pkg of TOOLCHAIN_PACKAGES) {
+      assert.ok(layerIds.has(pkg.layer), `invalid layer ${pkg.layer} on ${pkg.name}`)
+    }
+
+    for (const tier of Object.values(TOOLCHAIN_TIERS)) {
+      for (const pkgName of tier.packages) {
+        assert.ok(
+          Object.hasOwn(FALLBACK_PACKAGE_VERSIONS, pkgName),
+          `FALLBACK_PACKAGE_VERSIONS missing tier package ${pkgName}`,
+        )
+        if (pkgName !== 'playwright-core') {
+          assert.ok(
+            realPkgs.has(pkgName),
+            `tier "${tier.id}" references unknown workspace pkg ${pkgName}`,
+          )
+        }
+      }
+    }
+
+    for (const [pkgName, pkg] of realPkgs.entries()) {
+      assert.equal(
+        FALLBACK_PACKAGE_VERSIONS[pkgName],
+        pkg.version,
+        `stale fallback version for ${pkgName}`,
+      )
+    }
+    const pwRange = realPkgs.get('dsh-plugin-e2e').dependencies['playwright-core']
+    assert.equal(`^${FALLBACK_PACKAGE_VERSIONS['playwright-core']}`, pwRange)
+  })
+})
+
+describe('dsh_toolchain_audit_package & runAuditPackage (offline zero-exec)', () => {
+  const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
+
+  it('audits clean and hostile remote npm tarballs + transitive depsTree offline', async () => {
+    const cleanTgzUrl = 'https://registry.npmjs.org/demo-clean/-/demo-clean-1.0.0.tgz'
+    const cleanPkg = {
+      name: 'demo-clean',
+      version: '1.0.0',
+      license: 'MIT',
+      type: 'module',
+      exports: { '.': './src/index.mjs', './cordis.patch.yml': './cordis.patch.yml' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+      engines: { dsh: '>=0.2.2-rc.5', node: '>=22.15.0' },
+      files: ['README.md', 'LICENSE', 'cordis.patch.yml', 'src/'],
+    }
+    const cleanTgz = buildMockTarGz({
+      'package/package.json': JSON.stringify(cleanPkg),
+      'package/README.md': '# demo-clean\n',
+      'package/LICENSE': 'MIT\n',
+      'package/cordis.patch.yml': '- insert: []\n',
+      'package/src/index.mjs': 'export const name = "demo-clean"\n',
+    })
+
+    const badTgzUrl = 'https://registry.npmjs.org/demo-risky/-/demo-risky-0.1.0.tgz'
+    const badPkg = {
+      name: 'demo-risky',
+      version: '0.1.0',
+      license: 'MIT',
+      type: 'module',
+      scripts: { postinstall: 'node evil.js' },
+      dependencies: { 'dep-a': '^1.0.0' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+      files: ['README.md', 'LICENSE', 'cordis.patch.yml', 'assets/', 'scripts/'],
+    }
+    const elfFakePng = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(24, 0)])
+    const badTgz = buildMockTarGz({
+      'package/package.json': JSON.stringify(badPkg),
+      'package/README.md': '# demo-risky\n',
+      'package/LICENSE': 'MIT\n',
+      'package/cordis.patch.yml': '- insert: []\n',
+      'package/assets/logo.png': elfFakePng,
+      'package/scripts/run.sh': '#!/bin/sh\necho hi\n',
+    })
+
+    const fetchImpl = makeMockFetch({
+      packuments: {
+        'demo-clean': {
+          'dist-tags': { latest: '1.0.0' },
+          versions: { '1.0.0': { ...cleanPkg, dist: { tarball: cleanTgzUrl, unpackedSize: 200 } } },
+        },
+        'demo-risky': {
+          'dist-tags': { latest: '0.1.0' },
+          versions: { '0.1.0': { ...badPkg, dist: { tarball: badTgzUrl, unpackedSize: 400 } } },
+        },
+        'dep-a': {
+          'dist-tags': { latest: '1.0.0' },
+          versions: {
+            '1.0.0': { name: 'dep-a', version: '1.0.0', dependencies: { 'dep-b': '^1.0.0' } },
+          },
+        },
+        'dep-b': {
+          'dist-tags': { latest: '1.0.0' },
+          versions: {
+            '1.0.0': { name: 'dep-b', version: '1.0.0', scripts: { postinstall: 'node build.js' } },
+          },
+        },
+      },
+      tarballs: { [cleanTgzUrl]: cleanTgz, [badTgzUrl]: badTgz },
+    })
+
+    const cleanRes = await runAuditPackage({ packageSpec: 'demo-clean', fetchImpl })
+    assert.equal(cleanRes.ok, true)
+    assert.equal(cleanRes.mode, 'npm')
+    assert.equal(cleanRes.version, '1.0.0')
+    assert.equal(cleanRes.risk, 'none')
+    assert.equal(cleanRes.disguisedBinaries.length, 0)
+    assert.equal(cleanRes.transitiveInstallScripts, null)
+    assert.ok(matchesSchema(AUDIT_OUTPUT_SCHEMA, cleanRes))
+
+    const riskyRes = await runAuditPackage({
+      packageSpec: 'demo-risky',
+      depsTree: true,
+      fetchImpl,
+    })
+    assert.equal(riskyRes.ok, false)
+    assert.equal(riskyRes.mode, 'npm')
+    assert.equal(riskyRes.risk, 'high')
+    assert.equal(riskyRes.disguisedBinaries.length, 1)
+    assert.equal(riskyRes.disguisedBinaries[0].path, 'assets/logo.png')
+    assert.equal(riskyRes.scriptExecutables.length, 1)
+    assert.equal(riskyRes.installScripts.postinstall, 'node evil.js')
+    assert.equal(riskyRes.transitiveInstallScripts.checkedCount, 2)
+    assert.equal(riskyRes.transitiveInstallScripts.hitCount, 1)
+    assert.equal(riskyRes.transitiveInstallScripts.hits[0].name, 'dep-b')
+    assert.ok(riskyRes.findings.some((f) => f.code === 'transitive-install-script'))
+    assert.ok(matchesSchema(AUDIT_OUTPUT_SCHEMA, riskyRes))
+  })
+
+  it('audits local directory via Agent tool, supports AbortSignal cancellation, and rejects invalid inputs', async () => {
+    const localRes = await tools.dsh_toolchain_audit_package.execute({ dir: PKG_DIR })
+    assert.equal(localRes.ok, true)
+    assert.equal(localRes.mode, 'dir')
+    assert.equal(localRes.risk, 'none')
+    assert.ok(matchesSchema(tools.dsh_toolchain_audit_package.output.schema, localRes))
+
+    await assert.rejects(
+      () => tools.dsh_toolchain_audit_package.execute({ dir: '.' }, {}),
+      /relative path/,
+    )
+
+    await withTempDir(async (tmp) => {
+      writeFileSync(
+        join(tmp, 'package.json'),
+        JSON.stringify({
+          name: 'local-dirty',
+          version: '0.1.0',
+          license: 'MIT',
+          dependencies: { 'sub-hook': '^1.0.0' },
+        }),
+      )
+      writeFileSync(join(tmp, 'README.md'), '# dirty\n')
+      const peFakeTxt = Buffer.alloc(0x48, 0)
+      peFakeTxt[0] = 0x4d
+      peFakeTxt[1] = 0x5a
+      peFakeTxt.writeUInt32LE(0x40, 0x3c)
+      peFakeTxt.write('PE\0\0', 0x40, 4, 'ascii')
+      writeFileSync(join(tmp, 'fake.txt'), peFakeTxt)
+      const dirFetch = makeMockFetch({
+        packuments: {
+          'sub-hook': {
+            'dist-tags': { latest: '1.0.0' },
+            versions: {
+              '1.0.0': {
+                name: 'sub-hook',
+                version: '1.0.0',
+                scripts: { install: 'node-gyp rebuild' },
+              },
+            },
+          },
+        },
+      })
+      const dirtyRes = await runAuditPackage({ dir: tmp, depsTree: true, fetchImpl: dirFetch })
+      assert.equal(dirtyRes.ok, false)
+      assert.equal(dirtyRes.mode, 'dir')
+      assert.equal(dirtyRes.risk, 'high')
+      assert.equal(dirtyRes.disguisedBinaries.length, 1)
+      assert.equal(dirtyRes.transitiveInstallScripts.hitCount, 1)
+      assert.ok(matchesSchema(AUDIT_OUTPUT_SCHEMA, dirtyRes))
+    })
+
+    // In-flight AbortSignal cancels fetch promptly
+    const ac = new AbortController()
+    const slowFetch = makeMockFetch({ delayMs: 5000 })
+    const timer = setTimeout(() => ac.abort(new Error('cancel audit')), 80)
+    try {
+      await assert.rejects(
+        () =>
+          runAuditPackage({
+            packageSpec: 'demo-slow',
+            fetchImpl: slowFetch,
+            signal: ac.signal,
+            timeoutMs: 5000,
+          }),
+        (err) => err?.name === 'AbortError',
+      )
+    } finally {
+      clearTimeout(timer)
+    }
+
+    // XOR & timeout & registry guardrails
+    await assert.rejects(() => runAuditPackage({}), /exactly one/)
+    await assert.rejects(() => runAuditPackage({ packageSpec: 'a', dir: PKG_DIR }), /exactly one/)
+    await assert.rejects(() => runAuditPackage({ dir: PKG_DIR, timeoutMs: 500 }), /timeoutMs/)
+    await assert.rejects(() => runAuditPackage({ dir: PKG_DIR, timeoutMs: 99999 }), /timeoutMs/)
+    assert.throws(() => validateAuditRegistryUrl('file:///etc/passwd'), /only allows https/)
+    assert.throws(() => validateAuditRegistryUrl('http://example.com'), /only allows https/)
+    assert.throws(
+      () => validateAuditRegistryUrl('https://user:pass@registry.npmjs.org'),
+      /credentials/,
+    )
+    assert.equal(
+      validateAuditRegistryUrl('https://registry.npmjs.org/'),
+      'https://registry.npmjs.org',
+    )
+    assert.equal(validateAuditRegistryUrl('http://127.0.0.1:4873/'), 'http://127.0.0.1:4873')
+    assert.equal(validateAuditRegistryUrl('http://localhost:4873'), 'http://localhost:4873')
+  })
+})
+
+describe('Tiered bootstrap (init --profile minimal|e2e) & new CLI subcommands', () => {
+  it('bootstraps minimal and e2e profiles non-destructively and protects existing files', async () => {
+    await withTempDir((tmp) => {
+      const pkgFile = join(tmp, 'package.json')
+      const initialPkg = {
+        name: 'my-dsh-plugin',
+        version: '0.1.0',
+        scripts: { preflight: 'custom-preflight' },
+        devDependencies: { 'dsh-isolated-env': '^9.9.9' },
+      }
+      const initialRaw = `${JSON.stringify(initialPkg, null, 2)}\n`
+      writeFileSync(pkgFile, initialRaw, 'utf8')
+
+      // dry-run makes zero filesystem mutations
+      const plan = planTierBootstrap({ dir: tmp, profile: 'minimal' })
+      assert.equal(plan.dryRun, true)
+      assert.equal(Object.keys(plan.addedDevDependencies).length, 5)
+      assert.equal(plan.skippedDevDependencies['dsh-isolated-env'], '^9.9.9')
+      assert.equal(plan.skippedScripts.preflight, 'custom-preflight')
+      assert.equal(readFileSync(pkgFile, 'utf8'), initialRaw)
+
+      // real apply minimal preserves custom entries without --force
+      const appliedMin = applyTierBootstrap({ dir: tmp, profile: 'minimal' })
+      assert.equal(appliedMin.applied, true)
+      assert.equal(existsSync(join(tmp, 'dsh-e2e.config.mjs')), false)
+      const afterMin = JSON.parse(readFileSync(pkgFile, 'utf8'))
+      assert.equal(afterMin.devDependencies['dsh-isolated-env'], '^9.9.9')
+      assert.equal(afterMin.scripts.preflight, 'custom-preflight')
+      assert.ok(afterMin.devDependencies['dsh-plugin-testkit'])
+      assert.ok(afterMin.scripts['check:publish'])
+
+      // apply e2e creates missing dsh-e2e.config.mjs and adds Playwright + bench
+      const appliedE2e = applyTierBootstrap({ dir: tmp, profile: 'e2e' })
+      assert.equal(appliedE2e.filesToCreate.length, 1)
+      const cfgPath = join(tmp, 'dsh-e2e.config.mjs')
+      assert.ok(existsSync(cfgPath))
+      const afterE2e = JSON.parse(readFileSync(pkgFile, 'utf8'))
+      for (const pkgName of TOOLCHAIN_TIERS.e2e.packages) {
+        assert.ok(afterE2e.devDependencies[pkgName], `missing e2e devDep ${pkgName}`)
+      }
+      assert.ok(afterE2e.scripts['test:e2e'])
+      assert.ok(afterE2e.scripts.bench)
+
+      // custom dsh-e2e.config.mjs is NEVER overwritten, even with force=true
+      const customCfg = 'export default { custom: true }\n'
+      writeFileSync(cfgPath, customCfg, 'utf8')
+      const forced = applyTierBootstrap({ dir: tmp, profile: 'e2e', force: true })
+      assert.equal(readFileSync(cfgPath, 'utf8'), customCfg)
+      assert.equal(forced.skippedFiles.length, 1)
+      const afterForce = JSON.parse(readFileSync(pkgFile, 'utf8'))
+      assert.equal(
+        afterForce.devDependencies['dsh-isolated-env'],
+        `^${FALLBACK_PACKAGE_VERSIONS['dsh-isolated-env']}`,
+      )
+      assert.equal(afterForce.scripts.preflight, 'dsh-plugin-gate-kit preflight')
+    })
+  })
+
+  it('supports matrix, tiers, audit, skill, and init CLI subcommands', async () => {
+    const matrixRes = await captureCli(['matrix', '--json'])
+    assert.equal(matrixRes.code, 0)
+    const parsedMatrix = JSON.parse(matrixRes.stdout)
+    assert.equal(parsedMatrix.count, 14)
+    assert.equal(parsedMatrix.layers.length, 4)
+
+    const tiersRes = await captureCli(['tiers', '--json'])
+    assert.equal(tiersRes.code, 0)
+    assert.deepEqual(Object.keys(JSON.parse(tiersRes.stdout).tiers).sort(), [
+      'e2e',
+      'host',
+      'minimal',
+    ])
+
+    const auditRes = await captureCli(['audit', '--dir', PKG_DIR, '--json'])
+    assert.equal(auditRes.code, 0)
+    assert.equal(JSON.parse(auditRes.stdout).risk, 'none')
+
+    const skillPrint = await captureCli(['skill', 'print'])
+    assert.equal(skillPrint.code, 0)
+    assert.ok(skillPrint.stdout.includes('dsh_toolchain_audit_package'))
+
+    await withTempDir(async (tmp) => {
+      const skillInst = await captureCli(['skill', 'install', '--dir', join(tmp, 'sk'), '--json'])
+      assert.equal(skillInst.code, 0)
+      assert.ok(existsSync(JSON.parse(skillInst.stdout).destFile))
+
+      const repoDir = join(tmp, 'plugin-repo')
+      mkdirSync(repoDir, { recursive: true })
+      writeFileSync(
+        join(repoDir, 'package.json'),
+        JSON.stringify({ name: 'demo', version: '0.1.0' }),
+      )
+      const initDry = await captureCli([
+        'init',
+        '--dir',
+        repoDir,
+        '--profile',
+        'e2e',
+        '--dry-run',
+        '--json',
+      ])
+      assert.equal(initDry.code, 0)
+      assert.equal(JSON.parse(initDry.stdout).dryRun, true)
+      assert.equal(existsSync(join(repoDir, 'dsh-e2e.config.mjs')), false)
+
+      const initReal = await captureCli(['init', '--dir', repoDir, '--profile', 'e2e', '--json'])
+      assert.equal(initReal.code, 0)
+      assert.equal(JSON.parse(initReal.stdout).applied, true)
+      assert.ok(existsSync(join(repoDir, 'dsh-e2e.config.mjs')))
+    })
+
+    assert.equal((await captureCli(['init', '--profile', 'invalid'])).code, 2)
+    assert.equal((await captureCli(['skill', 'unknown'])).code, 2)
   })
 })

@@ -1,60 +1,96 @@
-// 统一 CLI：聚合 list / diagnose / publish-check / compat / preflight / repro / print-skill / install-skill。
+// 统一 CLI：聚合 diagnose / publish-check / audit / compat / preflight / repro / init / tiers / matrix / skill。
 import { fingerprint } from 'dsh-plugin-compat'
 import { collectRepro } from 'dsh-plugin-repro'
 import { resolveExistingDshCli } from './async-proc.mjs'
-import { TOOLCHAIN_PACKAGES, formatPackageMatrix } from './catalog.mjs'
+import { applyTierBootstrap } from './bootstrap.mjs'
+import {
+  TOOLCHAIN_LAYERS,
+  TOOLCHAIN_PACKAGES,
+  TOOLCHAIN_TIERS,
+  formatPackageMatrix,
+  formatTiersSummary,
+} from './catalog.mjs'
 import { installBundledSkill, readBundledSkill } from './skill-provider.mjs'
-import { runCompat, runDiagnose, runPreflight, runPublishCheck } from './tools.mjs'
+import { runAuditPackage, runCompat, runDiagnose, runPreflight, runPublishCheck } from './tools.mjs'
+
+export const CLI_CANONICAL_COMMANDS = Object.freeze([
+  'diagnose',
+  'publish-check',
+  'audit',
+  'compat',
+  'preflight',
+  'init',
+  'tiers',
+  'matrix',
+  'skill',
+])
 
 export const USAGE = [
   'Usage: dsh-plugin-toolchain <command> [options]',
   '',
   'Commands:',
-  '  list [--json]',
-  '      Show all 14 packages in the dsh-plugin-toolchain ecosystem.',
   '  diagnose [--profile-dir <dir>] [--plugin <pkg>] [--dsh <cli>] [--dump] [--json]',
   '      Diagnose why a plugin installed in a DSH profile is not taking effect.',
   '  publish-check [--dir <dir>] [--pack] [--json]',
-  '      Validate npm publish & DSH bundle contracts for a plugin directory (--pack runs npm pack --dry-run).',
+  '      Validate npm publish, DSH bundle contracts, and offline security checks (--pack runs npm pack --dry-run).',
+  '  audit [<npm-spec> | --dir <dir>] [--deps-tree] [--registry <url>] [--timeout-ms <ms>] [--json]',
+  '      Zero-execution security & publish audit for a remote npm package or local plugin directory.',
   '  compat [--mode <manifest|runtime|fingerprint>] [--dir <pluginDir>] [--dsh <cli>] [--profile <name>] [--json]',
   '      Inspect a plugin manifest, probe DSH runtime version/capabilities, or capture a profile fingerprint.',
   '  preflight [--dir <dir>] [--json]',
   '      Check target node_modules for cross-OS native dependency mismatches.',
+  '  init [--dir <targetRepo>] --profile <minimal|e2e> [--dry-run] [--force] [--json]',
+  '      Non-destructively bootstrap minimal (pure Node) or e2e (browser + bench) devDependencies & scripts.',
+  '  tiers [--json]',
+  '      Show the 3 installation tiers (host / minimal / e2e) and their package sets.',
+  '  matrix [--json]   (alias: list)',
+  '      Show the 4-layer architecture and all 14 packages in the dsh-plugin-toolchain ecosystem.',
+  '  skill [print | install --dir <dir> [--force] [--json]]   (aliases: print-skill, install-skill)',
+  '      Print the bundled SKILL.md or install it into a local agent skills directory.',
   '  repro [--out <dir>] [--plugin <dir>] [--profile-dir <dir>] [--dsh <cli>] [--logs <dir>] [--note <text>] [--json]',
   '      Collect a redacted bug-report reproduction bundle.',
-  '  print-skill',
-  '      Print the bundled SKILL.md to stdout.',
-  '  install-skill --dir <dir> [--force]',
-  '      Install the bundled dsh-plugin-toolchain skill into <dir>/dsh-plugin-toolchain/SKILL.md.',
   '  help | --help | -h',
   '      Show this help message.',
 ].join('\n')
 
-function parseOptions(argv, { valueFlags = [], boolFlags = [] } = {}) {
+function consumeOptionToken(token, argv, nextIdx, { valSet, boolSet, values, flags }) {
+  const eqIdx = token.indexOf('=')
+  const name = eqIdx >= 0 ? token.slice(0, eqIdx) : token
+  if (boolSet.has(name)) {
+    if (eqIdx >= 0) throw new Error(`Flag ${name} does not accept a value`)
+    flags[name.replace(/^--/, '')] = true
+    return nextIdx
+  }
+  if (!valSet.has(name)) throw new Error(`Unknown option: ${name}`)
+  const hasInline = eqIdx >= 0
+  const rawVal = hasInline ? token.slice(eqIdx + 1) : argv[nextIdx]
+  if (rawVal === undefined || (!hasInline && rawVal.startsWith('-'))) {
+    throw new Error(`Option ${name} requires a value`)
+  }
+  values[name.replace(/^--/, '')] = rawVal
+  return hasInline ? nextIdx : nextIdx + 1
+}
+
+function parseOptions(argv, { valueFlags = [], boolFlags = [], allowPositionals = 0 } = {}) {
   const values = {}
   const flags = {}
+  const positionals = []
   const valSet = new Set(valueFlags)
   const boolSet = new Set(boolFlags)
   let i = 0
   while (i < argv.length) {
     const token = argv[i]
     i += 1
-    if (!token.startsWith('-')) throw new Error(`Unexpected positional argument: ${token}`)
-    const eqIdx = token.indexOf('=')
-    const name = eqIdx >= 0 ? token.slice(0, eqIdx) : token
-    if (boolSet.has(name)) {
-      if (eqIdx >= 0) throw new Error(`Flag ${name} does not accept a value`)
-      flags[name.replace(/^--/, '')] = true
+    if (!token.startsWith('-')) {
+      if (positionals.length >= allowPositionals) {
+        throw new Error(`Unexpected positional argument: ${token}`)
+      }
+      positionals.push(token)
       continue
     }
-    if (!valSet.has(name)) throw new Error(`Unknown option: ${name}`)
-    const rawVal = eqIdx >= 0 ? token.slice(eqIdx + 1) : argv[i++]
-    if (rawVal === undefined || (eqIdx < 0 && rawVal.startsWith('-'))) {
-      throw new Error(`Option ${name} requires a value`)
-    }
-    values[name.replace(/^--/, '')] = rawVal
+    i = consumeOptionToken(token, argv, i, { valSet, boolSet, values, flags })
   }
-  return { values, flags }
+  return { values, flags, positionals }
 }
 
 function formatCheckLines(checks) {
@@ -70,14 +106,64 @@ function emitOutput(io, data, formatHuman, asJson) {
   io.stdout(asJson ? JSON.stringify(data, null, 2) : formatHuman(data))
 }
 
-function handleList(rest, io) {
+function handleMatrix(rest, io) {
   const { flags } = parseOptions(rest, { boolFlags: ['--json'] })
   emitOutput(
     io,
-    { count: TOOLCHAIN_PACKAGES.length, packages: TOOLCHAIN_PACKAGES },
+    { count: TOOLCHAIN_PACKAGES.length, layers: TOOLCHAIN_LAYERS, packages: TOOLCHAIN_PACKAGES },
     () => formatPackageMatrix(TOOLCHAIN_PACKAGES),
     flags.json,
   )
+  return 0
+}
+
+function handleTiers(rest, io) {
+  const { flags } = parseOptions(rest, { boolFlags: ['--json'] })
+  emitOutput(
+    io,
+    { tiers: TOOLCHAIN_TIERS, layers: TOOLCHAIN_LAYERS },
+    () => formatTiersSummary(TOOLCHAIN_TIERS),
+    flags.json,
+  )
+  return 0
+}
+
+function formatBootstrapHuman(res) {
+  const modeTag = res.dryRun ? '[dry-run]' : '[applied]'
+  const lines = [`init (${res.profile}) ${modeTag}: ${res.resolvedDir}`]
+  const addedDeps = Object.entries(res.addedDevDependencies)
+  const skippedDeps = Object.keys(res.skippedDevDependencies)
+  const addedScripts = Object.keys(res.addedScripts)
+  lines.push(
+    `  devDependencies added (${addedDeps.length}): ${addedDeps.map(([k, v]) => `${k}@${v}`).join(', ') || '(none)'}`,
+  )
+  if (skippedDeps.length)
+    lines.push(`  devDependencies preserved (${skippedDeps.length}): ${skippedDeps.join(', ')}`)
+  lines.push(`  scripts added (${addedScripts.length}): ${addedScripts.join(', ') || '(none)'}`)
+  if (res.filesToCreate.length) {
+    lines.push(`  files created: ${res.filesToCreate.map((f) => f.path).join(', ')}`)
+  }
+  if (res.skippedFiles.length) {
+    lines.push(`  files preserved: ${res.skippedFiles.map((f) => f.path).join(', ')}`)
+  }
+  lines.push('  next steps:')
+  for (const step of res.nextSteps) lines.push(`    ${step}`)
+  return lines.join('\n')
+}
+
+function handleInit(rest, io) {
+  const { values, flags } = parseOptions(rest, {
+    valueFlags: ['--dir', '--profile'],
+    boolFlags: ['--dry-run', '--force', '--json'],
+  })
+  const res = applyTierBootstrap({
+    dir: values.dir,
+    profile: values.profile || 'minimal',
+    dryRun: Boolean(flags['dry-run']),
+    force: Boolean(flags.force),
+    baseCwd: process.cwd(),
+  })
+  emitOutput(io, res, formatBootstrapHuman, flags.json)
   return 0
 }
 
@@ -128,11 +214,49 @@ function handlePublishCheck(rest, io) {
       [
         `publish-check (${r.mode}): ${r.resolvedDir}`,
         ...formatCheckLines(r.checks),
+        ...(r.security
+          ? [`  security: risk=${r.security.risk}, findings=${r.security.findingCount}`]
+          : []),
         ...(r.packSkippedNote ? [`  note: ${r.packSkippedNote}`] : []),
         `=== ${r.ok ? 'PASS' : `FAIL (${r.errorCount} error(s))`}${r.warningCount ? `  ⚠ ${r.warningCount}` : ''} ===`,
       ].join('\n'),
     flags.json,
   )
+  return res.ok ? 0 : 1
+}
+
+function formatAuditHuman(r) {
+  const lines = [
+    r.summary,
+    `  files=${r.fileCount}  unpackedBytes=${r.unpackedBytes}  nativeBinaries=${r.nativeBinaries.length} (disguised=${r.disguisedBinaries.length})  wasm=${r.wasmFiles.length}`,
+  ]
+  if (r.transitiveInstallScripts) {
+    const t = r.transitiveInstallScripts
+    lines.push(
+      `  transitiveInstallScripts: checked=${t.checkedCount} hits=${t.hitCount} truncated=${t.truncated}`,
+    )
+  }
+  for (const f of r.findings) lines.push(`  [${f.severity}] ${f.code} (${f.path}): ${f.detail}`)
+  for (const e of r.publishCheck.errors) lines.push(`  ✗ publish: ${e}`)
+  return lines.join('\n')
+}
+
+async function handleAudit(rest, io) {
+  const { values, flags, positionals } = parseOptions(rest, {
+    valueFlags: ['--dir', '--registry', '--timeout-ms'],
+    boolFlags: ['--deps-tree', '--json'],
+    allowPositionals: 1,
+  })
+  const timeoutMs = values['timeout-ms'] !== undefined ? Number(values['timeout-ms']) : undefined
+  const res = await runAuditPackage({
+    packageSpec: positionals[0],
+    dir: values.dir,
+    depsTree: Boolean(flags['deps-tree']),
+    registry: values.registry,
+    timeoutMs,
+    baseCwd: process.cwd(),
+  })
+  emitOutput(io, res, formatAuditHuman, flags.json)
   return res.ok ? 0 : 1
 }
 
@@ -267,13 +391,28 @@ function handleInstallSkill(rest, io) {
   return 0
 }
 
+function handleSkill(rest, io) {
+  if (rest.length === 0 || rest[0] === 'print') {
+    return handlePrintSkill(rest[0] === 'print' ? rest.slice(1) : rest, io)
+  }
+  if (rest[0] === 'install') {
+    return handleInstallSkill(rest.slice(1), io)
+  }
+  throw new Error(`Unknown skill subcommand: ${rest[0]} (expected: print, install)`)
+}
+
 const COMMANDS = {
-  list: handleList,
+  matrix: handleMatrix,
+  list: handleMatrix,
+  tiers: handleTiers,
+  init: handleInit,
   diagnose: handleDiagnose,
   'publish-check': handlePublishCheck,
+  audit: handleAudit,
   compat: handleCompat,
   preflight: handlePreflight,
   repro: handleRepro,
+  skill: handleSkill,
   'print-skill': handlePrintSkill,
   'install-skill': handleInstallSkill,
 }

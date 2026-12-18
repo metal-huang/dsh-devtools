@@ -1,4 +1,4 @@
-// 4 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
+// 5 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +13,14 @@ import {
   resolveExistingDshCli,
   runAsyncDsh,
 } from './async-proc.mjs'
+import {
+  AUDIT_OUTPUT_SCHEMA,
+  MAX_AUDIT_TIMEOUT_MS,
+  SECURITY_SUMMARY_SCHEMA,
+  runAuditPackage as runAuditPackageCore,
+  summarizeSecurityReport,
+  validateAuditRegistryUrl,
+} from './audit-tool.mjs'
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
 const PACK_SKIPPED_NOTE =
@@ -440,14 +448,16 @@ export async function runDiagnose({
   return mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut })
 }
 
-/** 校验插件包目录的 npm 发布与 DSH bundle 契约；Agent 工具固定 pack=false（纯 FS 只读）。 */
+/** 校验插件包目录的 npm 发布与 DSH bundle 契约；Agent 工具固定 pack=false（纯 FS 只读），附带安全体检摘要。 */
 export function runPublishCheck({ dir, pack = false, baseCwd = null } = {}) {
   const resolvedDir = resolveTargetDir(dir, { field: 'dir', baseCwd, allowDefault: true })
   const doPack = Boolean(pack)
-  const res = checkPublish(resolvedDir, { pack: doPack })
+  const res = checkPublish(resolvedDir, { pack: doPack, security: true })
   const ok = res.errors.length === 0
   const mode = doPack ? 'pack' : 'static'
-  const summary = `Publish check (${mode}) ${resolvedDir}: ${ok ? 'PASS' : `FAIL (${res.errors.length} error(s))`}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`
+  const security = summarizeSecurityReport(res.security)
+  const riskPart = security ? `, risk=${security.risk}` : ''
+  const summary = `Publish check (${mode}) ${resolvedDir}: ${ok ? 'PASS' : `FAIL (${res.errors.length} error(s))`}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}${riskPart}`
   return toLosslessJson({
     ok,
     resolvedDir,
@@ -458,8 +468,18 @@ export function runPublishCheck({ dir, pack = false, baseCwd = null } = {}) {
     errors: res.errors.map(String),
     warnings: res.warnings.map(String),
     checks: normalizeCheckList(res.checks),
+    security,
     summary,
   })
+}
+
+/** 离线安全与发布验货（支持远程 npm 包无安装解包或本地目录静态扫描）。 */
+export async function runAuditPackage(options = {}) {
+  const result = await runAuditPackageCore({
+    ...options,
+    resolveDir: resolveTargetDir,
+  })
+  return toLosslessJson(result)
 }
 
 function emptyManifest(reason) {
@@ -711,6 +731,7 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       errors: { type: 'array', items: { type: 'string' } },
       warnings: { type: 'array', items: { type: 'string' } },
       checks: { type: 'array', items: CHECK_ITEM_SCHEMA(['ok', 'warn', 'error']) },
+      security: SECURITY_SUMMARY_SCHEMA,
       summary: { type: 'string' },
     },
     required: [
@@ -723,9 +744,11 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       'errors',
       'warnings',
       'checks',
+      'security',
       'summary',
     ],
   },
+  dsh_toolchain_audit_package: AUDIT_OUTPUT_SCHEMA,
   dsh_toolchain_compat: {
     oneOf: [
       {
@@ -1003,10 +1026,61 @@ export function createToolchainTools(ctx = null) {
         rawInput: a.dir || undefined,
       }),
     }),
+    buildTool({
+      name: 'dsh_toolchain_audit_package',
+      description:
+        'Read-only offline security and publish audit for a remote npm package (safe zero-execution tarball extraction) or a local plugin directory. Detects native binaries (including disguised magic bytes), script executables, wasm, install lifecycle scripts, bundled node_modules, native deps, and optional static transitive install-script trees.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          packageSpec: {
+            type: 'string',
+            description:
+              'Remote npm package spec (e.g. "dsh-ops" or "@scope/pkg@1.2.3"). Mutually exclusive with dir.',
+          },
+          dir: {
+            type: 'string',
+            description: 'Local plugin directory to audit. Mutually exclusive with packageSpec.',
+          },
+          depsTree: {
+            type: 'boolean',
+            description:
+              'Recursively inspect transitive preinstall/install/postinstall hooks via static packument GETs (default false).',
+          },
+          registry: {
+            type: 'string',
+            description:
+              'Optional npm registry URL (https:// or loopback http://127.0.0.1|localhost only; defaults to https://registry.npmjs.org).',
+          },
+          timeoutMs: {
+            type: 'integer',
+            description: 'Request timeout budget in milliseconds (1000..60000, default 15000).',
+          },
+        },
+      },
+      outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_audit_package,
+      timeoutMs: MAX_AUDIT_TIMEOUT_MS,
+      isConcurrencySafe: () => true,
+      run: (args, exec) =>
+        runAuditPackage({
+          packageSpec: args.packageSpec,
+          dir: args.dir,
+          depsTree: Boolean(args.depsTree),
+          registry: args.registry,
+          timeoutMs: args.timeoutMs,
+          baseCwd: resolveSessionCwd(ctx, exec),
+          signal: exec?.signal,
+        }),
+      present: (a) => ({
+        title: a.packageSpec ? `Audit npm package ${a.packageSpec}` : 'Audit local plugin package',
+        rawInput: a.packageSpec || a.dir || undefined,
+      }),
+    }),
   ]
 }
 
-/** 事务式注册 4 个工具：中途抛错逆序回滚；聚合卸载函数逐个隔离异常并在全部清理后汇总抛出。 */
+/** 事务式注册 5 个工具：中途抛错逆序回滚；聚合卸载函数逐个隔离异常并在全部清理后汇总抛出。 */
 export function registerToolchainTools(ctx) {
   if (!ctx?.tools || typeof ctx.tools.register !== 'function') return () => {}
   const disposers = []
@@ -1045,3 +1119,5 @@ export function registerToolchainTools(ctx) {
 export function readCompatPackageMeta() {
   return { ...COMPAT_META, testedOn: [...COMPAT_META.testedOn] }
 }
+
+export { validateAuditRegistryUrl }

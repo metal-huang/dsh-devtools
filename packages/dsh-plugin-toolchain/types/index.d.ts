@@ -13,6 +13,9 @@ export const BUNDLED_SKILL_RANK: 600
 export const SKILL_PROVIDER_NAME: 'dsh-plugin-toolchain'
 export const DEFAULT_SKILL_ENTRY: string
 export const DEFAULT_PROC_TIMEOUT_MS: 15000
+export const DEFAULT_AUDIT_TIMEOUT_MS: 15000
+export const MIN_AUDIT_TIMEOUT_MS: 1000
+export const MAX_AUDIT_TIMEOUT_MS: 60000
 
 export interface SkillCandidate {
   readonly name: string
@@ -117,8 +120,19 @@ export function resolveExistingDshCli(
   options?: { env?: NodeJS.ProcessEnv },
 ): ResolvedCliInfo
 
+export type ToolchainLayerId = 'L0' | 'L1' | 'L2' | 'L3'
+
+export interface ToolchainLayerInfo {
+  readonly id: ToolchainLayerId
+  readonly name: string
+  readonly nameZh: string
+  readonly summary: string
+  readonly summaryZh: string
+}
+
 export interface ToolchainPackageInfo {
   readonly name: string
+  readonly layer: ToolchainLayerId
   readonly tier: 'entry' | 'core' | 'tooling'
   readonly bundled: boolean
   readonly invoke: string
@@ -126,8 +140,65 @@ export interface ToolchainPackageInfo {
   readonly summaryZh: string
 }
 
+export type ToolchainTierId = 'host' | 'minimal' | 'e2e'
+export type BootstrapProfile = 'minimal' | 'e2e'
+
+export interface ToolchainTierSpec {
+  readonly id: ToolchainTierId
+  readonly layerScope: readonly ToolchainLayerId[]
+  readonly installTarget: 'dsh-profile' | 'plugin-repo'
+  readonly extends?: 'minimal'
+  readonly installCommand: string
+  readonly packages: readonly string[]
+  readonly extraPackages?: readonly string[]
+  readonly externalPackages: readonly string[]
+  readonly summary: string
+  readonly summaryZh: string
+}
+
+export const TOOLCHAIN_LAYERS: readonly ToolchainLayerInfo[]
 export const TOOLCHAIN_PACKAGES: readonly ToolchainPackageInfo[]
+export const TOOLCHAIN_TIERS: Readonly<Record<ToolchainTierId, ToolchainTierSpec>>
 export function formatPackageMatrix(packages?: readonly ToolchainPackageInfo[]): string
+export function formatTiersSummary(tiers?: Readonly<Record<ToolchainTierId, ToolchainTierSpec>>): string
+
+export const BOOTSTRAP_PROFILES: readonly BootstrapProfile[]
+export const FALLBACK_PACKAGE_VERSIONS: Readonly<Record<string, string>>
+export function resolveToolchainPackageVersions(): Record<string, string>
+export function renderMinimalE2eConfig(): string
+
+export interface TierBootstrapResult {
+  resolvedDir: string
+  profile: BootstrapProfile
+  dryRun: boolean
+  applied: boolean
+  packageJsonPath: string
+  packageJsonChanged: boolean
+  addedDevDependencies: Record<string, string>
+  updatedDevDependencies: Record<string, string>
+  skippedDevDependencies: Record<string, string>
+  addedScripts: Record<string, string>
+  updatedScripts: Record<string, string>
+  skippedScripts: Record<string, string>
+  filesToCreate: Array<{ path: string; bytes: number }>
+  skippedFiles: Array<{ path: string; reason: string }>
+  nextSteps: string[]
+}
+
+export function planTierBootstrap(options?: {
+  dir?: string
+  profile?: BootstrapProfile
+  force?: boolean
+  baseCwd?: string | null
+}): TierBootstrapResult
+
+export function applyTierBootstrap(options?: {
+  dir?: string
+  profile?: BootstrapProfile
+  dryRun?: boolean
+  force?: boolean
+  baseCwd?: string | null
+}): TierBootstrapResult
 
 export interface DiagnoseCheckItem {
   status: 'ok' | 'warn' | 'bad'
@@ -155,6 +226,22 @@ export interface DiagnoseResult {
   summary: string
 }
 
+export type SecurityRiskLevel = 'none' | 'medium' | 'high'
+
+export interface SecuritySummary {
+  risk: SecurityRiskLevel
+  fileCount: number
+  unpackedBytes: number
+  nativeBinaryCount: number
+  disguisedBinaryCount: number
+  wasmCount: number
+  scriptExecutableCount: number
+  hasInstallScript: boolean
+  hasNodeModulesInTarball: boolean
+  nativeDeps: string[]
+  findingCount: number
+}
+
 export interface PublishCheckItem {
   status: 'ok' | 'warn' | 'error'
   name: string
@@ -172,6 +259,95 @@ export interface PublishCheckResult {
   errors: string[]
   warnings: string[]
   checks: PublishCheckItem[]
+  security: SecuritySummary | null
+  summary: string
+}
+
+export interface AuditInstallScripts {
+  preinstall?: string
+  install?: string
+  postinstall?: string
+}
+
+export interface AuditNativeBinaryItem {
+  path: string
+  bytes: number
+  format: string | null
+  ext: string | null
+  byMagic: boolean
+  byExt: boolean
+  disguised: boolean
+}
+
+export interface AuditDisguisedBinaryItem {
+  path: string
+  bytes: number
+  format: string | null
+  ext: string | null
+}
+
+export interface AuditWasmFileItem {
+  path: string
+  bytes: number
+  format: string
+  byMagic: boolean
+  byExt: boolean
+}
+
+export interface AuditScriptExecutableItem {
+  path: string
+  bytes: number
+  ext: string | null
+  shebang: string | null
+  reason: string
+}
+
+export interface AuditTransitiveHit {
+  name: string
+  version: string
+  depth: number
+  optional: boolean
+  path: string[]
+  scripts: AuditInstallScripts
+  implicitGyp: boolean
+}
+
+export interface AuditTransitiveInstallScriptsReport {
+  checkedCount: number
+  hitCount: number
+  hits: AuditTransitiveHit[]
+  truncated: boolean
+}
+
+export interface AuditFindingItem {
+  severity: 'high' | 'medium' | 'info'
+  code: string
+  path: string
+  detail: string
+}
+
+export interface AuditPackageResult {
+  ok: boolean
+  target: string
+  mode: 'npm' | 'dir'
+  version: string | null
+  risk: SecurityRiskLevel
+  unpackedBytes: number
+  fileCount: number
+  nativeBinaries: AuditNativeBinaryItem[]
+  disguisedBinaries: AuditDisguisedBinaryItem[]
+  wasmFiles: AuditWasmFileItem[]
+  scriptExecutables: AuditScriptExecutableItem[]
+  installScripts: AuditInstallScripts
+  hasNodeModulesInTarball: boolean
+  hasSourceMap: boolean
+  nativeDeps: string[]
+  transitiveInstallScripts: AuditTransitiveInstallScriptsReport | null
+  publishCheck: {
+    errors: string[]
+    warnings: string[]
+  }
+  findings: AuditFindingItem[]
   summary: string
 }
 
@@ -239,13 +415,18 @@ export interface PreflightResult {
   summary: string
 }
 
+export const AUDIT_OUTPUT_SCHEMA: Readonly<Record<string, unknown>>
+export const SECURITY_SUMMARY_SCHEMA: Readonly<Record<string, unknown>>
 export const TOOL_OUTPUT_SCHEMAS: Readonly<{
   dsh_toolchain_diagnose: Record<string, unknown>
   dsh_toolchain_publish_check: Record<string, unknown>
   dsh_toolchain_compat: Record<string, unknown>
   dsh_toolchain_preflight: Record<string, unknown>
+  dsh_toolchain_audit_package: Record<string, unknown>
 }>
 
+export function validateAuditRegistryUrl(rawUrl?: string | null, field?: string): string
+export function summarizeSecurityReport(sec: unknown): SecuritySummary | null
 export function validateToolArgs(schema: Record<string, unknown>, args: unknown): Record<string, unknown>
 export function isFullAbsolutePath(value: unknown, platform?: NodeJS.Platform): boolean
 export function resolveSessionCwd(ctx: unknown, exec?: unknown): string | null
@@ -275,6 +456,17 @@ export function runPublishCheck(options?: {
   pack?: boolean
   baseCwd?: string | null
 }): PublishCheckResult
+
+export function runAuditPackage(options?: {
+  packageSpec?: string
+  dir?: string
+  depsTree?: boolean
+  registry?: string
+  timeoutMs?: number
+  baseCwd?: string | null
+  signal?: AbortSignal
+  fetchImpl?: typeof fetch
+}): Promise<AuditPackageResult>
 
 export function runCompat(options: {
   mode: 'runtime'
@@ -328,6 +520,7 @@ export function createToolchainTools(ctx?: unknown): [
   ReadOnlyToolDefinition<PublishCheckResult>,
   ReadOnlyToolDefinition<CompatResult>,
   ReadOnlyToolDefinition<PreflightResult>,
+  ReadOnlyToolDefinition<AuditPackageResult>,
 ]
 export function registerToolchainTools(ctx: unknown): () => void
 

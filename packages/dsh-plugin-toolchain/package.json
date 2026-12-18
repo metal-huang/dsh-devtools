@@ -4,7 +4,7 @@
   "private": false,
   "license": "MIT",
   "type": "module",
-  "description": "Unified DeepSeek Harness (DSH) plugin entry, native SkillProvider, read-only Agent tools, and CLI for the 14-package DSH plugin development & QA toolchain.",
+  "description": "Unified DeepSeek Harness (DSH) plugin entry: native SkillProvider, 5 read-only Agent tools (including zero-execution package audit), tiered workspace bootstrapper, and lightweight CLI for the 14-package DSH plugin toolchain.",
   "keywords": [
     "deepseek-harness",
     "dsh",

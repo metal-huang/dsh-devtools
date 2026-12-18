@@ -2,93 +2,94 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-**Unified DeepSeek Harness (DSH) plugin entry, native `SkillProvider`, 4 read-only Agent tools, and lightweight CLI for the 14-package `dsh-plugin-toolchain` ecosystem.**
+**Unified entry point for the 4-layer, 14-package DeepSeek Harness (DSH) plugin toolchain: native `SkillProvider`, 5 read-only Agent tools (including zero-execution package auditing), tiered workspace bootstrapper, and CLI.**
 
-Install once inside DSH to equip the Agent with full-lifecycle plugin engineering guidance and read-only inspection tools — with **zero heavy dependencies** and **zero install scripts** (no `playwright-core` or browser binaries pulled into your DSH profile).
+Only remember one package name: **`dsh-plugin-toolchain`**. Installing it inside DSH adds zero browser binaries, zero Playwright dependencies, and zero install scripts (only 5 pure-JS sibling packages from this repository).
+
+## Four-Layer Architecture & Three Installation Tiers
+
+| Layer | Responsibility | Packages |
+|---|---|---|
+| **L0 Unified Host Entry** | Pure-JS DSH plugin (`SkillProvider` + 5 read-only tools + CLI) | `dsh-plugin-toolchain` |
+| **L1 Static & Security Checks** | Zero-execution offline package audit, publish checks, compat, diagnose, cross-OS preflight, redacted repro | `dsh-plugin-publish-check`, `dsh-plugin-compat`, `dsh-plugin-diagnose`, `dsh-plugin-gate-kit`, `dsh-plugin-repro` |
+| **L2 State Isolation & Mock** | Software state isolation (`DSH_HOME`/ports/profiles), scriptable mock LLM, client unit testkit, zstd log assertions, scaffolding | `dsh-isolated-env`, `dsh-llm-mock`, `dsh-plugin-testkit`, `dsh-session-assert`, `dsh-plugin-scaffold-kit` |
+| **L3 Browser E2E & Benchmarking** | Playwright browser/HTTP/stdio/desktop E2E runner, UI action helpers, paired interleaved A/B benchmarks | `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench` |
+
+| Tier | Where It Installs | Command | Packages Included |
+|---|---|---|---|
+| **`host`** | DSH profile (end users & authors) | `dsh plugin add dsh-plugin-toolchain` | `dsh-plugin-toolchain` (bundles L1 pure-JS packages only) |
+| **`minimal`** | Plugin repo `devDependencies` (zero browser deps) | `npx dsh-plugin-toolchain init --dir . --profile minimal` | `dsh-plugin-testkit`, `dsh-isolated-env`, `dsh-llm-mock`, `dsh-session-assert`, `dsh-plugin-publish-check`, `dsh-plugin-gate-kit` |
+| **`e2e`** | Plugin repo `devDependencies` (extends `minimal`) | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench`, `playwright-core` (+ minimal `dsh-e2e.config.mjs` if missing) |
 
 ## Quick Start
 
-### Install as a DSH Plugin
+### 1. Install in DSH (`host` tier)
 
 ```bash
 dsh plugin add dsh-plugin-toolchain
 ```
 
-Once enabled, DSH automatically mounts:
-- **Bundled Skill (`dsh-plugin-toolchain`)** via native `SkillProvider` (`rank: 600`, `source: 'bundled'`, model- and user-invocable)
-- **4 Read-Only Agent Tools** with honest concurrency classification, async `AbortSignal` cancellation + 15s timeout on subprocess paths, and strict DSH `output.schema`
+Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`.
 
-Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`, so the plugin loads and unloads cleanly whether `skills`, `tools`, both, or neither are present.
+### 2. Audit a Third-Party Plugin Before Installing (Zero Execution)
 
-### Cross-Agent Skill Installation
+```bash
+npx dsh-plugin-toolchain audit dsh-ops --deps-tree
+```
+
+Or ask the DSH Agent to run `dsh_toolchain_audit_package`. It downloads and extracts the tarball safely in pure Node without running any install scripts, inspecting binary magic bytes (including disguised binaries), script executables, wasm modules, `node_modules` leaks, native dependencies, and recursive transitive install hooks.
+
+### 3. Bootstrap a Plugin Repository (`minimal` or `e2e`)
+
+```bash
+npx dsh-plugin-toolchain init --dir . --profile minimal --dry-run
+npx dsh-plugin-toolchain init --dir . --profile minimal
+pnpm install
+```
+
+Switch `--profile minimal` to `--profile e2e` when you want Playwright browser E2E and `--interleaved` paired A/B benchmarking. `init` never overwrites existing dependency versions, scripts, or `dsh-e2e.config.mjs` unless `--force` is passed for `package.json` entries (existing `dsh-e2e.config.mjs` is always preserved).
+
+### 4. Cross-Agent Skill Installation
 
 ```bash
 npx skills add metal-huang/dsh-plugin-toolchain
+# or copy locally:
+npx dsh-plugin-toolchain skill install --dir ~/.agents/skills
 ```
 
-Or copy the bundled `SKILL.md` into any local skills directory:
+## Five Built-In Read-Only Agent Tools
 
-```bash
-npx dsh-plugin-toolchain install-skill --dir ~/.agents/skills
-```
+All five tools never write or delete user files and never execute target package scripts:
 
-## Built-In Read-Only Agent Tools
-
-All four tools never create, modify, or delete user files, never create temp directories inside Agent execution, and resolve missing `dir` strictly from the active session `cwd` (failing loudly when neither explicit path nor session `cwd` is available, rather than silently using host `process.cwd()`):
-
-| Tool | Backed By | Concurrency & Subprocess Behavior | Purpose |
-|---|---|---|---|
-| `dsh_toolchain_diagnose` | `dsh-plugin-diagnose` | Pure FS parallel-safe by default (`dump: false`, no `dshCli`); exclusive async cancellable `spawn` (15s timeout) when `dump: true` or `dshCli` is passed. Reports explicit `dumpStatus: "skipped"` when `dsh` CLI is absent. | Diagnose why a plugin installed in a DSH profile is not taking effect (deps, links, `dsh.bundle`, `cordis.patch.yml`, client entry, optional `--dump-config` warnings). |
-| `dsh_toolchain_publish_check` | `dsh-plugin-publish-check` | Pure FS static read-only, always parallel-safe. Never runs `npm pack` or lifecycle scripts; guides terminal `npx dsh-plugin-toolchain publish-check --dir <dir> --pack` for tarball dry-run. | Static validation of a plugin directory against npm publish and DSH bundle contracts. |
-| `dsh_toolchain_compat` | `dsh-plugin-compat` | `mode: "manifest"` (default): pure FS parallel-safe. `mode: "runtime"`: exclusive async cancellable `dsh --version` + `--help` probe (15s timeout, zero temp dirs). | Validate a plugin's DSH compatibility manifest or probe installed DSH CLI version & capabilities. |
-| `dsh_toolchain_preflight` | `dsh-plugin-gate-kit` | Pure FS static read-only, always parallel-safe. Returns `status: "skipped_no_node_modules"` (`checked: false`) when `node_modules` is absent. | Detect cross-OS native optional dependencies inside `node_modules` (e.g., Linux binaries on Windows). |
+| Tool | Concurrency & Subprocess Behavior | Purpose |
+|---|---|---|
+| `dsh_toolchain_audit_package` | Always parallel-safe; zero-execution tarball extraction or local FS scan; `https://` or loopback `http://` registries only; cooperative `AbortSignal` + timeout (1–60s) | Pre-install security & publish audit for remote npm packages (`packageSpec`) or local plugin directories (`dir`), with optional static transitive `depsTree` scan. |
+| `dsh_toolchain_diagnose` | Pure FS parallel-safe by default; exclusive async cancellable `spawn` (15s shared deadline) when `dump: true` or `dshCli` is passed; explicit `dumpStatus: "skipped"` when `dsh` is absent | Diagnose why a plugin installed in a DSH profile is not taking effect. |
+| `dsh_toolchain_publish_check` | Pure FS static read-only, always parallel-safe; includes offline `security` summary; never executes `npm pack` lifecycle scripts | Static validation of npm publish contracts, DSH bundle metadata, and security risk summary. |
+| `dsh_toolchain_compat` | `mode: "manifest"` (default): pure FS parallel-safe; `mode: "runtime"`: exclusive async cancellable probe (15s shared deadline, zero temp dirs) | Validate a plugin's DSH compatibility manifest or probe installed DSH CLI version and flags. |
+| `dsh_toolchain_preflight` | Pure FS static read-only, always parallel-safe; explicit `status: "skipped_no_node_modules"` (`checked: false`) when `node_modules` is absent | Detect cross-OS native optional dependencies inside `node_modules`. |
 
 ## Unified CLI
 
 ```bash
-npx dsh-plugin-toolchain list
+npx dsh-plugin-toolchain matrix                              # 4-layer, 14-package matrix (alias: list)
+npx dsh-plugin-toolchain tiers                               # host / minimal / e2e tier breakdown
+npx dsh-plugin-toolchain init --dir . --profile minimal      # bootstrap devDependencies & scripts (--dry-run supported)
+npx dsh-plugin-toolchain audit <npm-spec> --deps-tree        # zero-execution pre-install audit (or --dir <dir>)
+npx dsh-plugin-toolchain publish-check --dir . --pack        # publish contract + security + tarball dry-run
+npx dsh-plugin-toolchain diagnose --profile-dir <dir> --plugin <pkg> --dump
+npx dsh-plugin-toolchain compat --mode manifest --dir .      # or --mode runtime / --mode fingerprint
 npx dsh-plugin-toolchain preflight --dir .
-npx dsh-plugin-toolchain compat --mode manifest --dir .
-npx dsh-plugin-toolchain compat --mode runtime --dsh "$DSH_CLI"
-npx dsh-plugin-toolchain compat --mode fingerprint --dsh "$DSH_CLI"
-npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg> --dump
-npx dsh-plugin-toolchain publish-check --dir . --pack
-npx dsh-plugin-toolchain repro --plugin . --profile-dir <profileDir> --out .
-npx dsh-plugin-toolchain print-skill
-npx dsh-plugin-toolchain install-skill --dir ~/.agents/skills
+npx dsh-plugin-toolchain repro --plugin . --profile-dir <dir> --out .
+npx dsh-plugin-toolchain skill print                         # or: skill install --dir ~/.agents/skills
 ```
 
-Add `--json` to `list`, `diagnose`, `publish-check`, `compat`, `preflight`, `repro`, or `install-skill` for machine-readable output.
+Add `--json` to any inspection or bootstrap command for machine-readable output.
 
-## 14-Package Toolchain Matrix
+## Isolation Boundary & Safety Notes
 
-### Unified Entry & Bundled Lightweight Packages (installed with `dsh-plugin-toolchain`)
-
-| Package | Role |
-|---|---|
-| **`dsh-plugin-toolchain`** | Unified DSH plugin entry (`SkillProvider` + 4 read-only Agent tools + CLI). |
-| `dsh-plugin-compat` | DSH version detection, capability fingerprinting, and reusable file checks. |
-| `dsh-plugin-diagnose` | Profile & plugin wiring diagnostics + `--dump-config` warning extraction. |
-| `dsh-plugin-publish-check` | npm publish & DSH bundle metadata / tarball completeness checks. |
-| `dsh-plugin-gate-kit` | Cross-OS native `node_modules` preflight check and `gate/preflight.mjs` generator. |
-| `dsh-plugin-repro` | Redacted bug-report reproduction bundle collector. |
-
-### Heavy / Browser / Dev Packages (invoked on demand via `npx` or `devDependencies`)
-
-| Package | Command / Usage | Role |
-|---|---|---|
-| `dsh-plugin-e2e` | `npx dsh-plugin-e2e run` | Isolated DSH E2E runner (`browser` / `http` / `stdio` / `desktop`) + mock LLM + Playwright. |
-| `dsh-isolated-env` | `npm i -D dsh-isolated-env` | Programmatic throwaway `DSH_HOME` instance manager, concurrency gate, and safe cleanup. |
-| `dsh-llm-mock` | `npm i -D dsh-llm-mock` | Scriptable OpenAI-compatible mock LLM server (`success` / `stall` / `tool_call`). |
-| `dsh-plugin-ui-actions` | `npm i -D dsh-plugin-ui-actions` | Playwright helper kit for DSH web UI, geometry, golden pixels, and aria snapshots. |
-| `dsh-session-assert` | `npm i -D dsh-session-assert` | Multi-frame zstd session log decoder and turn/content assertions (`Node >= 22.15.0`). |
-| `dsh-plugin-scaffold-kit` | `npx dsh-plugin-scaffold-kit init` | Scaffold a new DSH UI plugin repo with bundle manifest, patch, build, E2E, and preflight. |
-| `dsh-plugin-testkit` | `npm i -D dsh-plugin-testkit` | Browserless client-half unit-test sandbox (`__ModuleLoader__` + React stub). |
-| `dsh-plugin-bench` | `npx dsh-plugin-bench run` | Per-turn latency benchmarking (`min`/`mean`/`p50`/`p95`/`max`) and baseline diffing. |
-
-## Safety Notes
-
-- Never target your real `~/.dsh` for automated tests or probes; always use `dsh-isolated-env` / `dsh-plugin-e2e` temporary homes.
+- **Software state isolation vs. OS isolation**: `dsh-isolated-env` isolates `DSH_HOME`, profiles, workspace files, and ports to prevent polluting your real `~/.dsh`, but plugin Host code still executes under your OS user account. For untrusted plugins or destructive checks, combine offline `audit` with OS/hardware isolation (Windows Sandbox or a disposable cloud VM).
+- Never target your real `~/.dsh` for automated tests or probes.
 - Never hand-write shell deletion commands (`Remove-Item`, `rm -rf`) or PowerShell `$home = ...` assignments against test homes; delegate cleanup to `safeRemoveHome`.
 - Review `repro` bundles before sharing publicly — redaction is heuristic.
 

@@ -21,19 +21,43 @@ import {
   runAsyncDsh,
 } from './async-proc.mjs'
 import {
+  AUDIT_OUTPUT_SCHEMA,
+  DEFAULT_AUDIT_TIMEOUT_MS,
+  MAX_AUDIT_TIMEOUT_MS,
+  MIN_AUDIT_TIMEOUT_MS,
+  SECURITY_SUMMARY_SCHEMA,
+  summarizeSecurityReport,
+  validateAuditRegistryUrl,
+} from './audit-tool.mjs'
+import {
   TOOL_OUTPUT_SCHEMAS,
   createToolchainTools,
   isFullAbsolutePath,
   registerToolchainTools,
   resolveSessionCwd,
   resolveTargetDir,
+  runAuditPackage,
   runCompat,
   runDiagnose,
   runPreflight,
   runPublishCheck,
   validateToolArgs,
 } from './tools.mjs'
-import { TOOLCHAIN_PACKAGES, formatPackageMatrix } from './catalog.mjs'
+import {
+  TOOLCHAIN_LAYERS,
+  TOOLCHAIN_PACKAGES,
+  TOOLCHAIN_TIERS,
+  formatPackageMatrix,
+  formatTiersSummary,
+} from './catalog.mjs'
+import {
+  BOOTSTRAP_PROFILES,
+  FALLBACK_PACKAGE_VERSIONS,
+  applyTierBootstrap,
+  planTierBootstrap,
+  renderMinimalE2eConfig,
+  resolveToolchainPackageVersions,
+} from './bootstrap.mjs'
 import { collectRepro, redact } from 'dsh-plugin-repro'
 
 export const name = 'dsh-plugin-toolchain'
@@ -49,7 +73,7 @@ function attachOptionalService(ctx, serviceName, mount) {
 }
 
 /**
- * Mount the bundled SkillProvider and 4 read-only Agent tools when their services exist.
+ * Mount the bundled SkillProvider and 5 read-only Agent tools when their services exist.
  * Returns void at the top level while child ctx.inject callbacks return idempotent disposers.
  */
 export function apply(ctx, config = {}) {
@@ -88,19 +112,36 @@ export {
   resolveExistingDshCli,
   runAsyncCommand,
   runAsyncDsh,
+  AUDIT_OUTPUT_SCHEMA,
+  DEFAULT_AUDIT_TIMEOUT_MS,
+  MIN_AUDIT_TIMEOUT_MS,
+  MAX_AUDIT_TIMEOUT_MS,
+  SECURITY_SUMMARY_SCHEMA,
+  summarizeSecurityReport,
+  validateAuditRegistryUrl,
   TOOL_OUTPUT_SCHEMAS,
   createToolchainTools,
   isFullAbsolutePath,
   registerToolchainTools,
   resolveSessionCwd,
   resolveTargetDir,
+  runAuditPackage,
   runCompat,
   runDiagnose,
   runPreflight,
   runPublishCheck,
   validateToolArgs,
+  TOOLCHAIN_LAYERS,
   TOOLCHAIN_PACKAGES,
+  TOOLCHAIN_TIERS,
   formatPackageMatrix,
+  formatTiersSummary,
+  BOOTSTRAP_PROFILES,
+  FALLBACK_PACKAGE_VERSIONS,
+  planTierBootstrap,
+  applyTierBootstrap,
+  renderMinimalE2eConfig,
+  resolveToolchainPackageVersions,
   collectRepro,
   redact,
 }

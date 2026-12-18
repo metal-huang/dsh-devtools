@@ -52,7 +52,7 @@ importers:
     dependencies:
       dsh-llm-mock:
         specifier: ^0.2.13
-        version: 0.2.13
+        version: link:../dsh-llm-mock
 
   packages/dsh-llm-mock: {}
 
@@ -60,7 +60,7 @@ importers:
     dependencies:
       dsh-plugin-e2e:
         specifier: ^0.2.13
-        version: 0.2.13
+        version: link:../dsh-plugin-e2e
 
   packages/dsh-plugin-compat: {}
 
@@ -68,22 +68,22 @@ importers:
     dependencies:
       dsh-plugin-compat:
         specifier: ^0.2.12
-        version: 0.2.12
+        version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-e2e:
     dependencies:
       dsh-isolated-env:
         specifier: ^0.2.13
-        version: 0.2.13
+        version: link:../dsh-isolated-env
       dsh-llm-mock:
         specifier: ^0.2.13
-        version: 0.2.13
+        version: link:../dsh-llm-mock
       dsh-plugin-ui-actions:
         specifier: ^0.2.13
-        version: 0.2.13
+        version: link:../dsh-plugin-ui-actions
       dsh-session-assert:
         specifier: ^0.1.5
-        version: 0.1.5
+        version: link:../dsh-session-assert
       playwright-core:
         specifier: ^1.49.0
         version: 1.65.1
@@ -94,19 +94,19 @@ importers:
     dependencies:
       dsh-plugin-compat:
         specifier: ^0.2.12
-        version: 0.2.12
+        version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-repro:
     dependencies:
       dsh-plugin-compat:
         specifier: ^0.2.12
-        version: 0.2.12
+        version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-scaffold-kit:
     dependencies:
       dsh-plugin-gate-kit:
         specifier: ^0.1.5
-        version: 0.1.5
+        version: link:../dsh-plugin-gate-kit
 
   packages/dsh-plugin-testkit: {}
 
@@ -114,19 +114,19 @@ importers:
     dependencies:
       dsh-plugin-compat:
         specifier: ^0.2.12
-        version: 0.2.12
+        version: link:../dsh-plugin-compat
       dsh-plugin-diagnose:
         specifier: ^0.2.12
-        version: 0.2.12
+        version: link:../dsh-plugin-diagnose
       dsh-plugin-gate-kit:
         specifier: ^0.1.5
-        version: 0.1.5
+        version: link:../dsh-plugin-gate-kit
       dsh-plugin-publish-check:
         specifier: ^0.1.5
-        version: 0.1.5
+        version: link:../dsh-plugin-publish-check
       dsh-plugin-repro:
         specifier: ^0.1.5
-        version: 0.1.5
+        version: link:../dsh-plugin-repro
 
   packages/dsh-plugin-ui-actions:
     dependencies:
@@ -360,55 +360,6 @@ packages:
 
   deep-is@0.1.4:
     resolution: {integrity: sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ==}
-
-  dsh-isolated-env@0.2.13:
-    resolution: {integrity: sha512-9fOlPvCtMMiHHy04D+Ym0yuxGf9P8iAmfWiB7y8KeT/8iZ4Ub9FePHRWBoOFAgOfGBm/Gm9Cjl2SD5fd2fZwkA==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-llm-mock@0.2.13:
-    resolution: {integrity: sha512-1l5skBDX8bT5kjQqyUse+wsh05tYenZIIujwmi/3y1QFPfUPrczKTzYhgwHeFDe2oQGHBVTCYsGzpxsFrYBgPw==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-compat@0.2.12:
-    resolution: {integrity: sha512-W5TL6/5DWdN7P62liz51ogIglgooDnh+LTZGxru/N/BGM8jyFaR3P/ofG9iTuEYvP+W/4AMbZu0REWl+geqr1w==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-diagnose@0.2.12:
-    resolution: {integrity: sha512-3iXepizt1YBEj11BmrPvYjVsQXme1EAaxquxW/bXIJW5ud+JIt1gD56RefL4Wu7ZEa71j37XpFyVjvuRKblfbQ==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-e2e@0.2.13:
-    resolution: {integrity: sha512-D7Rq+PcvUFL2DRAyWvW6HmZU9r3LJXMiukZ97OFYL+a4xE1ZVwTVjYBqJkWp11yATZERR2+4AKep4Z74Ph0sig==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-gate-kit@0.1.5:
-    resolution: {integrity: sha512-i9e9mmIZFG7vM6D+w56cyDJNhcVtZssn8JS4k3jJo2//1WhH21la+VMQsn0NNOuW+nxEq2J0CDvfYNF/JUCllg==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-publish-check@0.1.5:
-    resolution: {integrity: sha512-xCbEie9am2IznVR7O2nyc7JpEQ2xxjvjcI21flAAFs3/Qw2OW8NpnJeRbId4CuqdpYT9GkBFgdknj/IXkrZ7ZA==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-repro@0.1.5:
-    resolution: {integrity: sha512-XHkvqKHAvNXW6g8L1QT+urrYaUmS/3l0MJXzMHSI0qSeSJoD9v69gCORLbd0DTbiSlXiIw/BcOolizmpxEvuLg==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
-
-  dsh-plugin-ui-actions@0.2.13:
-    resolution: {integrity: sha512-1fTIze/s18ypx+gK8RTA1TlaI2vgnSsTta2veGXNx+ZrQKH8DgXyGIMeuVtHwUyHGDkjCrm+/itK1LnzDZe14A==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-
-  dsh-session-assert@0.1.5:
-    resolution: {integrity: sha512-eKA2PFddF+ejTQQGKmLmjmUdUbRUlYX3AfG6+aW86BXCx5ArBUM998VrQuwXK6ztu3ltS2NabqkaPU9Gzr9nnQ==}
-    engines: {dsh: '>=0.2.2-rc.5', node: '>=22.15.0'}
-    hasBin: true
 
   escape-string-regexp@4.0.0:
     resolution: {integrity: sha512-TtpcNJ3XAzx3Gq8sWRzJaVajRs0uVxA2YAkdb1jm2YkPz4G6egUFAyA3n5vtEIZefPk5Wa4UXbKuS5fKkJWdgA==}
@@ -1033,44 +984,6 @@ snapshots:
       ms: 2.1.3
 
   deep-is@0.1.4: {}
-
-  dsh-isolated-env@0.2.13:
-    dependencies:
-      dsh-llm-mock: 0.2.13
-
-  dsh-llm-mock@0.2.13: {}
-
-  dsh-plugin-compat@0.2.12: {}
-
-  dsh-plugin-diagnose@0.2.12:
-    dependencies:
-      dsh-plugin-compat: 0.2.12
-
-  dsh-plugin-e2e@0.2.13:
-    dependencies:
-      dsh-isolated-env: 0.2.13
-      dsh-llm-mock: 0.2.13
-      dsh-plugin-ui-actions: 0.2.13
-      dsh-session-assert: 0.1.5
-      playwright-core: 1.65.1
-
-  dsh-plugin-gate-kit@0.1.5: {}
-
-  dsh-plugin-publish-check@0.1.5:
-    dependencies:
-      dsh-plugin-compat: 0.2.12
-
-  dsh-plugin-repro@0.1.5:
-    dependencies:
-      dsh-plugin-compat: 0.2.12
-
-  dsh-plugin-ui-actions@0.2.13:
-    dependencies:
-      pixelmatch: 6.0.0
-      playwright-core: 1.65.1
-      pngjs: 7.0.0
-
-  dsh-session-assert@0.1.5: {}
 
   escape-string-regexp@4.0.0: {}
 

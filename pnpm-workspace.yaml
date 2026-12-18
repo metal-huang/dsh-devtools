@@ -1,5 +1,6 @@
 packages:
   - "packages/*"
+linkWorkspacePackages: true
 shamefullyHoist: true
 minimumReleaseAgeExclude:
   - dsh-isolated-env@0.2.13
