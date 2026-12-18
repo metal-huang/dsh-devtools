@@ -5,6 +5,16 @@
   "license": "MIT",
   "type": "module",
   "description": "Programmatic isolated DSH environment for development, testing and CI: temp DSH_HOME + shipped profile + plugin wiring + mock provider + seeded workspace + token URL, one call to start/stop.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-isolated-env",
+    "sandbox",
+    "test-environment",
+    "ci"
+  ],
   "exports": {
     ".": "./src/index.mjs"
   },
@@ -19,7 +29,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-isolated-env"
   },
   "publishConfig": {

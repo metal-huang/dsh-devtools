@@ -1,5 +1,5 @@
 {
-  "name": "dsh-devtools",
+  "name": "dsh-plugin-toolchain",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -40,6 +40,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git"
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git"
   }
 }

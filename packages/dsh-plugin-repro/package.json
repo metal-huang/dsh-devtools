@@ -5,6 +5,16 @@
   "license": "MIT",
   "type": "module",
   "description": "Collect a reproducible bundle for DSH plugin bug reports: versions (node/platform/DSH), env (no secrets), plugin package.json, doctor file-checks for a profile, and optional e2e artifacts.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-repro",
+    "bug-report",
+    "diagnostics",
+    "redaction"
+  ],
   "bin": {
     "dsh-plugin-repro": "bin/dsh-plugin-repro.mjs"
   },
@@ -25,7 +35,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-repro"
   },
   "publishConfig": {

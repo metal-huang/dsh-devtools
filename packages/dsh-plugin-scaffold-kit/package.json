@@ -5,6 +5,15 @@
   "license": "MIT",
   "type": "module",
   "description": "Scaffold a new DSH UI plugin repo (bundle manifest + cordis.patch + host/client halves + build script + minimal e2e config + gate preflight).",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-scaffold",
+    "scaffold",
+    "plugin-template"
+  ],
   "bin": {
     "dsh-plugin-scaffold-kit": "bin/dsh-plugin-scaffold-kit.mjs"
   },
@@ -19,7 +28,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-scaffold-kit"
   },
   "publishConfig": {

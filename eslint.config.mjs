@@ -1,5 +1,5 @@
 /**
- * Flat ESLint config for the dsh-devtools monorepo gate.
+ * Flat ESLint config for the dsh-plugin-toolchain monorepo gate.
  *
  * Correctness stays at `error`; complexity/size at `warn` (ratcheted by
  * gate/lint_baseline.json). Docs, generated reports and .tmp are ignored.

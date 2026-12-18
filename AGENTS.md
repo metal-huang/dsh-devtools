@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本仓库（`dsh-devtools`）是 DSH 插件开发/QA 工具箱的 monorepo。以下是所有 agent 与人类的硬规则。
+本仓库（`dsh-plugin-toolchain`）是 DSH 插件开发/QA 工具链的 monorepo。以下是所有 agent 与人类的硬规则。
 
 ## 工具链自举 E2E（不是本仓库产品自测）——硬规则
 - **先分清边界**：`e2e:smoke` 用本仓库 `scaffold-kit` 临时生成一个插件，再用 `isolated-env` / `llm-mock` / `dsh-plugin-e2e` 跑真实 DSH 与浏览器。它验证的是 **E2E 工具链闭环**；被测插件不是本仓库任何发布包，**不代表本仓库产品功能已有 E2E 覆盖**。

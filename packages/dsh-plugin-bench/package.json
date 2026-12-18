@@ -5,6 +5,16 @@
   "license": "MIT",
   "type": "module",
   "description": "Benchmark a DSH plugin's per-turn impact: run an e2e config N times, report wall-clock latency stats (min/mean/p50/p95/max) and pass/fail, optionally compare against a baseline config.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-bench",
+    "benchmark",
+    "latency",
+    "performance"
+  ],
   "bin": {
     "dsh-plugin-bench": "bin/dsh-plugin-bench.mjs"
   },
@@ -22,7 +32,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-bench"
   },
   "publishConfig": {

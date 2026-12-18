@@ -13,6 +13,15 @@
     "0.2.3-alpha.2"
   ],
   "description": "DSH plugin compatibility toolkit: DSH version detection, cross-version capability fingerprinting (dump-config / dump-config-schema parse), and reusable profile/plugin checks that doctor and other tools build on.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-compat",
+    "compatibility",
+    "capability-check"
+  ],
   "bin": {
     "dsh-plugin-compat": "bin/dsh-plugin-compat.mjs"
   },
@@ -27,7 +36,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-compat"
   },
   "publishConfig": {

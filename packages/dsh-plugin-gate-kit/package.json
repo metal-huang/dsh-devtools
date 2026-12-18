@@ -5,6 +5,16 @@
   "license": "MIT",
   "type": "module",
   "description": "Minimum gate bootstrap for DSH plugin repos: cross-OS native-package preflight (jscpd etc. platform mismatch) plus `init` to scaffold a gate/ preflight into a repo. Full four-layer gate (four hooks + three ratchets) is out of this package's scope.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-gate",
+    "preflight",
+    "quality-gate",
+    "cross-platform"
+  ],
   "bin": {
     "dsh-plugin-gate-kit": "bin/dsh-plugin-gate-kit.mjs"
   },
@@ -19,7 +29,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-gate-kit"
   },
   "publishConfig": {

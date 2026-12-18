@@ -5,6 +5,15 @@
   "license": "MIT",
   "type": "module",
   "description": "DSH UI automation kit (Playwright): launch, dismiss onboarding, set localStorage switches, mock POST, type draft, click/attr/waitFor, geometry, screenshot/golden pixel, aria snapshot — plugin-agnostic helpers for DSH UI testing.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "playwright",
+    "ui-testing",
+    "visual-regression"
+  ],
   "exports": {
     ".": "./src/index.mjs"
   },
@@ -20,7 +29,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metal-huang/dsh-devtools.git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-ui-actions"
   },
   "publishConfig": {
