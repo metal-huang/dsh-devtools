@@ -666,6 +666,7 @@ export async function safeRemoveHome(
     _rmFn = rm,
     _readFileFn = readFile,
     _writeFileFn = writeFile,
+    _statFn = stat,
     _delayMs,
   } = {},
 ) {
@@ -694,6 +695,7 @@ export async function safeRemoveHome(
     rmFn: _rmFn,
     readFileFn: _readFileFn,
     writeFileFn: _writeFileFn,
+    statFn: _statFn,
     delayMs: _delayMs,
   })
   return { ...r, entries: names }
@@ -709,14 +711,18 @@ function errMsg(err) {
   return (err && err.message) || String(err)
 }
 
-/** 根目录删除失败且目录仍在时，写回原 owner marker 并显式上报恢复失败，防止残留目录静默失主。 */
-async function restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw, writeFileFn) {
+/** 根目录删除失败且目录仍在时，写回原 owner marker 并显式上报恢复失败；仅 ENOENT 视为目录已消失。 */
+async function restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw, writeFileFn, statFn) {
   if (savedMarkerRaw === null) return null
-  const stillExists = await stat(abs).then(
-    () => true,
-    () => false,
-  )
-  if (!stillExists) return null
+  try {
+    await statFn(abs)
+  } catch (stErr) {
+    if (stErr && stErr.code === 'ENOENT') return null
+    console.error(
+      `[cleanup][FAILED] ${abs} 核对目录状态以恢复 ${HOME_OWNER_MARKER} 失败: ${errMsg(stErr)}`,
+    )
+    return stErr
+  }
   try {
     await writeFileFn(markerPath, savedMarkerRaw, 'utf8')
     return null
@@ -745,7 +751,7 @@ async function removeNonMarkerChildren(abs, names, rmFn) {
 }
 
 /** 先删除 owner marker 外的全部子条目，最后才删 marker 与根目录；遇 EBUSY 时保留或恢复所有权凭据。 */
-async function removeHomeTreeOnce(abs, rmFn, { readFileFn, writeFileFn, savedMarkerRef }) {
+async function removeHomeTreeOnce(abs, rmFn, { readFileFn, writeFileFn, statFn, savedMarkerRef }) {
   let names
   try {
     names = await readdir(abs)
@@ -770,6 +776,7 @@ async function removeHomeTreeOnce(abs, rmFn, { readFileFn, writeFileFn, savedMar
       markerPath,
       savedMarkerRef.raw,
       writeFileFn,
+      statFn,
     )
     if (restoreErr) {
       throw new Error(`${errMsg(rootErr)}; 恢复 ${HOME_OWNER_MARKER} 失败: ${errMsg(restoreErr)}`)
@@ -781,13 +788,13 @@ async function removeHomeTreeOnce(abs, rmFn, { readFileFn, writeFileFn, savedMar
 /** 带重试地递归删除；Windows 先等句柄释放。失败打 [cleanup][FAILED] 但不抛（不中断流程）。 */
 async function rmTreeWithRetry(
   abs,
-  { rmFn = rm, readFileFn = readFile, writeFileFn = writeFile, delayMs } = {},
+  { rmFn = rm, readFileFn = readFile, writeFileFn = writeFile, statFn = stat, delayMs } = {},
 ) {
   const winWait = delayMs ?? 500
   const retryWait = delayMs ?? 300
   if (process.platform === 'win32' && winWait > 0) await new Promise((r) => setTimeout(r, winWait))
   const savedMarkerRef = { raw: null }
-  const io = { readFileFn, writeFileFn, savedMarkerRef }
+  const io = { readFileFn, writeFileFn, statFn, savedMarkerRef }
   let lastErr
   for (let i = 0; i < 3; i += 1) {
     try {

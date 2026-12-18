@@ -530,17 +530,15 @@ async function resolveInstallScriptDetail(verObj, depName, version, ctx) {
   }
 }
 
-function hasUnscannedDeps(verObj, parentPath, state) {
+function collectDepthBoundaryEdges(verObj, parentPath, state) {
   const groups = [verObj?.dependencies || {}, verObj?.optionalDependencies || {}]
   for (const map of groups) {
     for (const [depName, rawRange] of Object.entries(map)) {
       const norm = normalizeDepEntry(depName, rawRange)
       if (!norm || parentPath.includes(norm.name)) continue
-      const edgeKey = `${norm.name}::${norm.range}`
-      if (!state.seenEdges.has(edgeKey)) return true
+      state.depthBoundaryEdges.add(`${norm.name}::${norm.range}`)
     }
   }
-  return false
 }
 
 function enqueueDeps(verObj, parentPath, nextDepth, parentOptional, state) {
@@ -622,9 +620,24 @@ async function processQueueItem(item, ctx, state) {
   }
   if (item.depth < state.maxDepth) {
     enqueueDeps(verObj, item.path, item.depth + 1, item.optional, state)
-  } else if (hasUnscannedDeps(verObj, item.path, state)) {
-    state.truncated = true
+  } else {
+    collectDepthBoundaryEdges(verObj, item.path, state)
   }
+}
+
+function finalizeDepthTruncation(state) {
+  if (state.truncated) return
+  for (const edgeKey of state.depthBoundaryEdges) {
+    if (!state.seenEdges.has(edgeKey)) {
+      state.truncated = true
+      return
+    }
+  }
+}
+
+function seedRootDeps(pkg, rootName, maxDepth, state) {
+  if (maxDepth >= 1) enqueueDeps(pkg, [rootName], 1, false, state)
+  else collectDepthBoundaryEdges(pkg, [rootName], state)
 }
 
 /**
@@ -646,6 +659,7 @@ export async function inspectTransitiveInstallScripts(
     queue: [],
     visited: new Set(),
     seenEdges: new Set(),
+    depthBoundaryEdges: new Set(),
     packumentCache: new Map(),
     hits: [],
     errors: [],
@@ -654,11 +668,7 @@ export async function inspectTransitiveInstallScripts(
     maxDepthReached: 0,
     truncated: false,
   }
-  if (maxDepth >= 1) {
-    enqueueDeps(pkg, [rootName], 1, false, state)
-  } else if (hasUnscannedDeps(pkg, [rootName], state)) {
-    state.truncated = true
-  }
+  seedRootDeps(pkg, rootName, maxDepth, state)
 
   const ctx = { baseUrl: String(registryUrl).replace(/\/$/, ''), timeoutMs, fetchImpl }
   const workerCount = Math.max(1, Math.min(concurrency, 16))
@@ -684,6 +694,7 @@ export async function inspectTransitiveInstallScripts(
     pump()
   })
 
+  finalizeDepthTruncation(state)
   state.hits.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name))
   return {
     root: pkg?.name || null,
