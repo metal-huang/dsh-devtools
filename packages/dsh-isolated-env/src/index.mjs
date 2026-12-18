@@ -688,7 +688,19 @@ function previewEntries(names) {
   return names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '')
 }
 
-/** 先删除 owner marker 外的全部子条目，最后才删 marker 与根目录；遇 EBUSY 时保留所有权凭据。 */
+/** 根目录删除失败且目录仍在时，尽力写回原 owner marker，防止残留目录失主。 */
+async function restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw) {
+  if (savedMarkerRaw === null) return
+  const stillExists = await stat(abs).then(
+    () => true,
+    () => false,
+  )
+  if (stillExists) {
+    await writeFile(markerPath, savedMarkerRaw, 'utf8').catch(() => {})
+  }
+}
+
+/** 先删除 owner marker 外的全部子条目，最后才删 marker 与根目录；遇 EBUSY 时保留或恢复所有权凭据。 */
 async function removeHomeTreeOnce(abs, rmFn) {
   let names
   try {
@@ -711,8 +723,18 @@ async function removeHomeTreeOnce(abs, rmFn) {
     }
   }
   if (firstChildErr) throw firstChildErr
-  if (hasMarker) await rmFn(join(abs, HOME_OWNER_MARKER), { force: true })
-  await rmFn(abs, { recursive: true, force: true })
+  const markerPath = join(abs, HOME_OWNER_MARKER)
+  let savedMarkerRaw = null
+  if (hasMarker) {
+    savedMarkerRaw = await readFile(markerPath, 'utf8').catch(() => null)
+    await rmFn(markerPath, { force: true })
+  }
+  try {
+    await rmFn(abs, { recursive: true, force: true })
+  } catch (rootErr) {
+    await restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw)
+    throw rootErr
+  }
 }
 
 /** 带重试地递归删除；Windows 先等句柄释放。失败打 [cleanup][FAILED] 但不抛（不中断流程）。 */
