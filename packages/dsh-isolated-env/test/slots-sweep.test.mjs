@@ -1,6 +1,14 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs'
+import {
+  mkdtempSync,
+  rmSync,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -39,25 +47,33 @@ test('并发槽：持有者已死则回收死槽', { timeout: 20000 }, async () 
   await release()
 })
 
-test('sweep：只清本库前缀，不动其它 dsh-* 目录；dryRun 不删', { timeout: 20000 }, async () => {
-  const mine = await createTempHome('sweep')
-  const other = mkdtempSync(join(tmpdir(), 'dsh-acl-'))
-  try {
-    const dry = await sweep({ dryRun: true })
-    const name = mine.split(/[\\/]/).pop()
-    assert.ok(dry.wouldRemove.includes(name), 'dryRun 应在 wouldRemove 报告计划删除')
-    assert.ok(!dry.removed.includes(name), 'dryRun 不得把计划伪装成 removed')
-    assert.equal(dry.freedBytes, 0, 'dryRun 没有真实释放，freedBytes 必须为 0')
-    assert.equal(existsSync(mine), true, 'dryRun 不能真删')
-    const real = await sweep()
-    assert.equal(existsSync(mine), false, '实跑应删除本库前缀目录')
-    assert.equal(existsSync(other), true, '不得删除非本库前缀目录')
-    assert.ok(!real.removed.some((n) => n.startsWith('dsh-acl-')), '不得报告删除他人目录')
-  } finally {
-    rmSync(mine, { recursive: true, force: true })
-    rmSync(other, { recursive: true, force: true })
-  }
-})
+test(
+  'sweep：只清本库前缀的死主残留，不动其它 dsh-* 目录；dryRun 不删',
+  { timeout: 20000 },
+  async () => {
+    const mine = await createTempHome('sweep')
+    const markerPath = join(mine, '.dsh-isolated-env-owner.json')
+    const marker = JSON.parse(readFileSync(markerPath, 'utf8'))
+    // 模拟已退出进程的残留目录（活 PID 会被 sweep 判 in-use 跳过）。
+    writeFileSync(markerPath, JSON.stringify({ ...marker, pid: 999999 }, null, 2))
+    const other = mkdtempSync(join(tmpdir(), 'dsh-acl-'))
+    try {
+      const dry = await sweep({ dryRun: true })
+      const name = mine.split(/[\\/]/).pop()
+      assert.ok(dry.wouldRemove.includes(name), 'dryRun 应在 wouldRemove 报告计划删除')
+      assert.ok(!dry.removed.includes(name), 'dryRun 不得把计划伪装成 removed')
+      assert.equal(dry.freedBytes, 0, 'dryRun 没有真实释放，freedBytes 必须为 0')
+      assert.equal(existsSync(mine), true, 'dryRun 不能真删')
+      const real = await sweep()
+      assert.equal(existsSync(mine), false, '实跑应删除本库前缀目录')
+      assert.equal(existsSync(other), true, '不得删除非本库前缀目录')
+      assert.ok(!real.removed.some((n) => n.startsWith('dsh-acl-')), '不得报告删除他人目录')
+    } finally {
+      rmSync(mine, { recursive: true, force: true })
+      rmSync(other, { recursive: true, force: true })
+    }
+  },
+)
 
 test('defaultSlots 可被环境变量覆盖', () => {
   const prev = process.env.DSH_E2E_MAX_PARALLEL

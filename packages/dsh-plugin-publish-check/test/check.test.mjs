@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkPublish, entriesMissingFromTarball } from '../src/index.mjs'
@@ -76,9 +76,63 @@ test('bin 带正确 shebang 时通过跨平台可执行性检查', () => {
   assert.deepEqual(checkPublish(makeBinPackage('src/cli.mjs')).errors, [])
 })
 
-test('bin 路径带 ./ 前缀会报错（npm 发布时会移除该命令）', () => {
+test('bin 路径带 ./ 前缀降级为 warn（现代 npm 会自动规范化，但仍建议去掉 ./）', () => {
   const r = checkPublish(makeBinPackage('./src/cli.mjs'))
-  assert.ok(r.errors.some((x) => x.includes('不应以 ./ 开头')))
+  assert.equal(
+    r.errors.some((x) => x.includes('不应以 ./ 开头')),
+    false,
+    '不应再把 bin ./ 前缀当 error',
+  )
+  assert.ok(r.warnings.some((x) => x.includes('不应以 ./ 开头')))
+  const c = r.checks.find((x) => x.status === 'warn' && x.name.includes('不应以 ./ 开头'))
+  assert.match(c.fix, /现代 npm 会自动规范化/)
+})
+
+test('files 中以 ! 开头的排除模式不误报文件不存在', () => {
+  const d = mkdtempSync(join(tmpdir(), 'pc-neg-files-'))
+  mkdirSync(join(d, 'dist'))
+  writeFileSync(join(d, 'dist', 'index.js'), 'export const ok = 1\n')
+  writeFileSync(
+    join(d, 'package.json'),
+    JSON.stringify({
+      name: 'x-neg-files',
+      version: '0.1.0',
+      license: 'MIT',
+      description: 'test',
+      repository: { type: 'git', url: 'https://github.com/a/b' },
+      exports: { '.': './dist/index.js' },
+      files: ['dist/', '!**/*.map', '!docs/demo.md', '!examples/demo/node_modules'],
+    }),
+  )
+  const r = checkPublish(d)
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.warnings, [])
+})
+
+test('--pack 使用 --ignore-scripts，审计第三方目录不触发 prepack/prepare', () => {
+  const d = mkdtempSync(join(tmpdir(), 'pc-pack-safe-'))
+  const marker = join(d, 'should-not-exist.txt')
+  const trigger = `node -e "require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'pwned')"`
+  writeFileSync(join(d, 'index.js'), 'export const x = 1\n')
+  writeFileSync(
+    join(d, 'package.json'),
+    JSON.stringify({
+      name: 'x-pack-safe',
+      version: '0.1.0',
+      license: 'MIT',
+      description: 'test',
+      repository: { type: 'git', url: 'https://github.com/a/b' },
+      exports: { '.': './index.js' },
+      files: ['index.js'],
+      scripts: {
+        prepack: trigger,
+        prepare: trigger,
+      },
+    }),
+  )
+  const r = checkPublish(d, { pack: true })
+  assert.deepEqual(r.errors, [])
+  assert.equal(existsSync(marker), false, '--pack 绝不能执行 prepack/prepare 脚本')
 })
 
 test('字符串形式的 bin 也执行同样的 shebang 检查', () => {

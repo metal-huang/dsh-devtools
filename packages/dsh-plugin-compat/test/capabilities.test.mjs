@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeFakeDshShim } from '../../../gate/test-fixtures.mjs'
-import { finishProbeHome, probeProfile } from '../src/capabilities.mjs'
+import { extractWarnings, finishProbeHome, probeProfile } from '../src/capabilities.mjs'
+import { compatCheck } from '../src/check.mjs'
 
 function fakeDsh(base) {
   const script = join(base, 'fake-dsh.mjs')
@@ -64,6 +65,46 @@ test('probe home 真删失败时保留真实路径并报告 cleanup:failed', () 
     assert.ok(errors.some((line) => line.includes('[cleanup][FAILED]')))
   } finally {
     console.error = originalError
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('extractWarnings：stdout 中合法 YAML 键 failOnStartupError: false 不误报，stderr error: 与 patch 缺失仍捕获', () => {
+  const yamlStdout = [
+    'plugins:',
+    '  - id: my-plugin',
+    '    config:',
+    '      failOnStartupError: false',
+    '      onError: ignore',
+  ].join('\n')
+  assert.deepEqual(extractWarnings({ stdout: yamlStdout, stderr: '' }), [])
+
+  const mixed = extractWarnings({
+    stdout: `${yamlStdout}\nWARN patch: entry missing-svc not found\n`,
+    stderr: 'Error: failed to load module\npatch: entry legacy-svc not found\n',
+  })
+  assert.deepEqual(mixed, [
+    'WARN patch: entry missing-svc not found',
+    'Error: failed to load module',
+    'patch: entry legacy-svc not found',
+  ])
+})
+
+test('compatCheck：0.3.0-rc.4 已纳入 dshTestedOn 清单，返回 OK', () => {
+  const base = mkdtempSync(join(tmpdir(), 'compat-rc4-test-'))
+  try {
+    writeFileSync(
+      join(base, 'fake-dsh.mjs'),
+      `if (process.argv.includes('--version')) { console.log('0.3.0-rc.4'); process.exit(0) }\n` +
+        `console.log(process.argv.includes('--dump-config-schema') ? '{"schema":true}' : 'failOnStartupError: false')\n`,
+    )
+    const cli = writeFakeDshShim(base)
+    const r = compatCheck({ dshCli: cli, profile: 'web' })
+    assert.equal(r.version, '0.3.0-rc.4')
+    assert.equal(r.verdict, 'OK')
+    assert.equal(r.ok, true)
+    assert.ok(r.testedOn.includes('0.3.0-rc.4'))
+  } finally {
     rmSync(base, { recursive: true, force: true })
   }
 })

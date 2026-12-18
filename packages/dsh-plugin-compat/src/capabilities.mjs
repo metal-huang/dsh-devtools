@@ -8,13 +8,18 @@ import { runDsh } from './version.mjs'
 
 const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 
-/** 从输出里抽取 patch/error 警告行（官方 dump-config 会把 patch 问题打到 stderr）。 */
+/** 从输出里抽取 patch/error 警告行（仅对 stderr 匹配 error:，对 stdout+stderr 仅精确匹配 patch entry 缺失）。 */
 export function extractWarnings(r) {
-  const all = String(r.stdout || '') + '\n' + String(r.stderr || '')
-  return all
-    .split('\n')
-    .filter((l) => /patch: entry .* not found|error:/i.test(l))
-    .map((l) => l.trim())
+  const out = []
+  const stdoutLines = String(r?.stdout || '').split(/\r?\n/)
+  const stderrLines = String(r?.stderr || '').split(/\r?\n/)
+  for (const line of stdoutLines) {
+    if (/patch: entry .* not found/i.test(line)) out.push(line.trim())
+  }
+  for (const line of stderrLines) {
+    if (/patch: entry .* not found|error:/i.test(line)) out.push(line.trim())
+  }
+  return out
 }
 
 /**

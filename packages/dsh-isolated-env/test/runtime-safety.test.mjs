@@ -219,6 +219,7 @@ test('home marker：有效新目录可删；无 marker 仅显式 legacy 可删�
   const marker = JSON.parse(readFileSync(join(owned, '.dsh-isolated-env-owner.json'), 'utf8'))
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(marker.formatVersion, 1)
+  assert.equal(marker.pid, process.pid)
   assert.match(marker.uuid, /^[0-9a-f-]{36}$/)
   assert.equal(Number.isFinite(Date.parse(marker.createdAt)), true)
   assert.equal(marker.packageName, pkg.name)
@@ -240,30 +241,251 @@ test('home marker：有效新目录可删；无 marker 仅显式 legacy 可删�
   rmSync(corrupt, { recursive: true, force: true })
 })
 
-test('sweep 默认保留无/坏 marker，只计划并删除有效 marker 的新 home', async () => {
-  const owned = await createTempHome('sweep')
+test('sweep 默认保留无/坏 marker 及活 PID home，回收死 PID 与无 pid 旧格式有效 marker', async () => {
+  const liveOwned = await createTempHome('livepid')
+  const deadOwned = await createTempHome('deadpid')
+  const legacyFmt = await createTempHome('nopid')
+  const deadMarkerPath = join(deadOwned, '.dsh-isolated-env-owner.json')
+  const deadMarker = JSON.parse(readFileSync(deadMarkerPath, 'utf8'))
+  writeFileSync(deadMarkerPath, JSON.stringify({ ...deadMarker, pid: 999999 }, null, 2))
+  const legacyMarkerPath = join(legacyFmt, '.dsh-isolated-env-owner.json')
+  const legacyMarker = JSON.parse(readFileSync(legacyMarkerPath, 'utf8'))
+  delete legacyMarker.pid
+  writeFileSync(legacyMarkerPath, JSON.stringify(legacyMarker, null, 2))
+
   const missing = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-missing-'))
   const corrupt = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-corrupt-'))
   writeFileSync(join(corrupt, '.dsh-isolated-env-owner.json'), '{bad json')
   // olderThanMs=0 不做年龄筛选；即便文件系统 mtime 略在未来也必须纳入。
   const future = new Date(Date.now() + 60000)
-  utimesSync(owned, future, future)
+  utimesSync(deadOwned, future, future)
   try {
     const dry = await sweep({ dryRun: true })
-    assert.ok(dry.wouldRemove.includes(baseName(owned)))
+    assert.ok(!dry.wouldRemove.includes(baseName(liveOwned)), '活 PID marker 不得计划删除')
+    assert.equal(dry.skippedReasons[baseName(liveOwned)], 'in-use')
+    assert.ok(dry.wouldRemove.includes(baseName(deadOwned)))
+    assert.ok(dry.wouldRemove.includes(baseName(legacyFmt)))
     assert.ok(!dry.wouldRemove.includes(baseName(missing)))
     assert.ok(!dry.wouldRemove.includes(baseName(corrupt)))
     assert.equal(dry.skippedReasons[baseName(missing)], 'missing-owner-marker')
     assert.equal(dry.skippedReasons[baseName(corrupt)], 'invalid-owner-marker')
 
     const real = await sweep()
-    assert.ok(real.removed.includes(baseName(owned)))
-    assert.equal(existsSync(owned), false)
+    assert.equal(existsSync(liveOwned), true, '裸调 createTempHome 活 PID 必须受 sweep 保护')
+    assert.equal(real.skippedReasons[baseName(liveOwned)], 'in-use')
+    assert.ok(real.removed.includes(baseName(deadOwned)))
+    assert.ok(real.removed.includes(baseName(legacyFmt)))
+    assert.equal(existsSync(deadOwned), false)
+    assert.equal(existsSync(legacyFmt), false)
     assert.equal(existsSync(missing), true)
     assert.equal(existsSync(corrupt), true)
   } finally {
+    await safeRemoveHome(liveOwned, { reason: 'live-pid-test-cleanup' })
     await safeRemoveHome(missing, { allowLegacyUnowned: true })
     rmSync(corrupt, { recursive: true, force: true })
+  }
+})
+
+test('safeRemoveHome 子项遇 EBUSY 时先删子项、最后删 marker 与根目录，失败保留 owner marker', async () => {
+  const { rm } = await import('node:fs/promises')
+  const home = await createTempHome('ebusy')
+  const locked = join(home, 'z-locked')
+  const clean = join(home, 'a-clean.txt')
+  const markerPath = join(home, '.dsh-isolated-env-owner.json')
+  mkdirSync(locked)
+  writeFileSync(join(locked, 'hold.lock'), 'busy')
+  writeFileSync(clean, 'removable')
+
+  const calls = []
+  let failLocked = true
+  const mockRm = async (target, opts) => {
+    calls.push(target)
+    if (target === locked && failLocked) {
+      const err = new Error('EBUSY: resource busy or locked')
+      err.code = 'EBUSY'
+      throw err
+    }
+    return rm(target, opts)
+  }
+
+  const origErr = console.error
+  console.error = () => {}
+  try {
+    const failed = await safeRemoveHome(home, {
+      reason: 'ebusy-test',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(failed.removed, false)
+    assert.match(failed.error, /EBUSY/)
+    assert.equal(existsSync(clean), false, '未锁定的兄弟子项应已清理')
+    assert.equal(existsSync(markerPath), true, '子项 EBUSY 失败后必须保留 owner marker 防残留失主')
+    assert.equal(calls.includes(markerPath), false, '子项未清空前绝不能尝试删除 owner marker')
+
+    calls.length = 0
+    failLocked = false
+    const recovered = await safeRemoveHome(home, {
+      reason: 'ebusy-recover',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(recovered.removed, true)
+    assert.equal(existsSync(home), false)
+    const idxLocked = calls.indexOf(locked)
+    const idxMarker = calls.indexOf(markerPath)
+    const idxRoot = calls.indexOf(home)
+    assert.ok(
+      idxLocked >= 0 && idxMarker > idxLocked && idxRoot > idxMarker,
+      '顺序必须是子项 -> marker -> 根目录',
+    )
+  } finally {
+    console.error = origErr
+    if (existsSync(home)) rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('safeRemoveHome 根目录删除失败时自动恢复 owner marker，残留目录仍可被后续安全回收（P2 回归）', async () => {
+  const { rm } = await import('node:fs/promises')
+  const home = await createTempHome('rootfail')
+  const markerPath = join(home, '.dsh-isolated-env-owner.json')
+  const originalMarker = readFileSync(markerPath, 'utf8')
+  writeFileSync(join(home, 'child.txt'), 'temp')
+
+  let failRoot = true
+  const mockRm = async (target, opts) => {
+    if (target === home && failRoot) {
+      const err = new Error('EBUSY: root directory locked')
+      err.code = 'EBUSY'
+      throw err
+    }
+    return rm(target, opts)
+  }
+
+  const origErr = console.error
+  console.error = () => {}
+  try {
+    const failed = await safeRemoveHome(home, {
+      reason: 'root-fail-test',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(failed.removed, false)
+    assert.match(failed.error, /EBUSY/)
+    assert.equal(existsSync(home), true)
+    assert.equal(existsSync(markerPath), true, '根目录删除失败后必须恢复 owner marker')
+    assert.equal(readFileSync(markerPath, 'utf8'), originalMarker)
+
+    // 锁释放后无需 allowLegacyUnowned，常规 safeRemoveHome 即可正常回收
+    failRoot = false
+    const recovered = await safeRemoveHome(home, {
+      reason: 'root-fail-recover',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(recovered.removed, true)
+    assert.equal(existsSync(home), false)
+  } finally {
+    console.error = origErr
+    if (existsSync(home)) rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('safeRemoveHome marker 备份读取失败时中止删除，恢复写回失败时显式上报并跨重试保留备份（R2 回归）', async () => {
+  const { rm, writeFile } = await import('node:fs/promises')
+  const homeReadFail = await createTempHome('markerread')
+  const markerReadPath = join(homeReadFail, '.dsh-isolated-env-owner.json')
+  const homeWriteFail = await createTempHome('markerwrite')
+  const markerWritePath = join(homeWriteFail, '.dsh-isolated-env-owner.json')
+  const originalWriteMarker = readFileSync(markerWritePath, 'utf8')
+
+  const origErr = console.error
+  const errLogs = []
+  console.error = (...args) => errLogs.push(args.join(' '))
+  try {
+    // 1. 备份读取失败 -> 不得删掉磁盘上的 marker
+    let rmCalledOnMarker = false
+    const resRead = await safeRemoveHome(homeReadFail, {
+      reason: 'marker-read-fail',
+      _readFileFn: async () => {
+        const err = new Error('EACCES: cannot read marker backup')
+        err.code = 'EACCES'
+        throw err
+      },
+      _rmFn: async (target, opts) => {
+        if (target === markerReadPath) rmCalledOnMarker = true
+        return rm(target, opts)
+      },
+      _delayMs: 0,
+    })
+    assert.equal(resRead.removed, false)
+    assert.match(resRead.error, /EACCES/)
+    assert.equal(rmCalledOnMarker, false, '备份读取失败时严禁删除 marker')
+    assert.equal(existsSync(markerReadPath), true)
+
+    // 2. 第 1 次恢复写回失败 -> 显式上报错误；跨重试保留内存备份，第 2 次恢复成功写回
+    let writeAttempts = 0
+    const resWrite = await safeRemoveHome(homeWriteFail, {
+      reason: 'marker-restore-fail',
+      _rmFn: async (target, opts) => {
+        if (target === homeWriteFail) {
+          const err = new Error('EBUSY: root locked')
+          err.code = 'EBUSY'
+          throw err
+        }
+        return rm(target, opts)
+      },
+      _writeFileFn: async (target, data, enc) => {
+        writeAttempts += 1
+        if (writeAttempts === 1) {
+          const err = new Error('EPERM: transient restore failure')
+          err.code = 'EPERM'
+          throw err
+        }
+        return writeFile(target, data, enc)
+      },
+      _delayMs: 0,
+    })
+    assert.equal(resWrite.removed, false)
+    assert.ok(
+      errLogs.some((l) => l.includes('恢复 .dsh-isolated-env-owner.json 失败')),
+      '恢复失败必须显式打日志上报',
+    )
+    assert.equal(existsSync(markerWritePath), true, '跨重试保留备份后应成功写回 marker')
+    assert.equal(readFileSync(markerWritePath, 'utf8'), originalWriteMarker)
+
+    // 3. 恢复前 stat 遇到非 ENOENT 错误（如 EACCES）不得静默跳过，必须显式记日志并合并报错
+    const homeStatFail = await createTempHome('markerstat')
+    try {
+      const resStat = await safeRemoveHome(homeStatFail, {
+        reason: 'marker-stat-fail',
+        _rmFn: async (target, opts) => {
+          if (target === homeStatFail) {
+            const err = new Error('EBUSY: root locked')
+            err.code = 'EBUSY'
+            throw err
+          }
+          return rm(target, opts)
+        },
+        _statFn: async () => {
+          const err = new Error('EACCES: stat permission denied')
+          err.code = 'EACCES'
+          throw err
+        },
+        _delayMs: 0,
+      })
+      assert.equal(resStat.removed, false)
+      assert.match(resStat.error, /EACCES/)
+      assert.ok(
+        errLogs.some((l) => l.includes('核对目录状态以恢复 .dsh-isolated-env-owner.json 失败')),
+        'stat 非 ENOENT 失败必须显式上报',
+      )
+    } finally {
+      if (existsSync(homeStatFail)) rmSync(homeStatFail, { recursive: true, force: true })
+    }
+  } finally {
+    console.error = origErr
+    if (existsSync(homeReadFail)) rmSync(homeReadFail, { recursive: true, force: true })
+    if (existsSync(homeWriteFail)) rmSync(homeWriteFail, { recursive: true, force: true })
   }
 })
 

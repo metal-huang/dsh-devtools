@@ -24,6 +24,8 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -31,15 +33,15 @@ jobs:
           # 发布构建禁用缓存（v5+ 才支持此输入；v4 会 warning 后忽略）
           package-manager-cache: false
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
       # 发布前跑门禁（含消费者冒烟），避免把坏包发出去
-      - run: npm run check
+      - run: pnpm run check
 
       - name: Create/update Version Packages PR, or publish when versions are ready
         uses: changesets/action@v1
         with:
-          publish: npm run publish:packages
+          publish: pnpm run publish:packages
           version: node scripts/version-packages.mjs
           commit: 'chore(release): version packages'
           title: 'chore(release): version packages'
