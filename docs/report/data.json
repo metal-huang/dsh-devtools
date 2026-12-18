@@ -1,0 +1,3721 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-18T11:07:32.765Z",
+  "environment": {
+    "os": "win32 10.0.26300 (x64)",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "cpuCores": 20,
+    "nodeVersion": "v24.19.0",
+    "dshVersion": "0.3.0-rc.4",
+    "dshCompatVerdict": "WARN",
+    "dshCompatEngines": ">=0.2.2-rc.5",
+    "dshCompatTestedOn": [
+      "0.2.2-rc.5",
+      "0.2.3-alpha.2"
+    ],
+    "catalogSource": "https://awesome-dsh-plugin.com/plugins.json",
+    "catalogUpdated": "2026-12-17",
+    "catalogTotalEntries": 16186,
+    "catalogNpmEntries": 8600
+  },
+  "methodology": {
+    "topN": 30,
+    "benchLimitCommunity": 18,
+    "baselineRuns": 3,
+    "turnRunsPerInstance": 3,
+    "installTimeoutMs": 60000,
+    "bootTimeoutMs": 30000,
+    "turnTimeoutMs": 25000,
+    "authorControlPackages": [
+      "@metal-huang/dsh-workspace-split",
+      "dsh-prompt-wit",
+      "dsh-session-recap"
+    ],
+    "skippedFromRanking": [],
+    "excludedFromRuntime": [
+      {
+        "npm": "dsh-remote",
+        "rank": 8,
+        "reason": "high native-build / install-script risk (excluded from auto install)"
+      },
+      {
+        "npm": "dsh-ops",
+        "rank": 27,
+        "reason": "high native-build / install-script risk (excluded from auto install)"
+      }
+    ]
+  },
+  "baseline": {
+    "runsCount": 3,
+    "turnsPerRun": 3,
+    "webBootMs": 2048.7,
+    "sdkBootMs": 1614,
+    "turnP50Ms": 46.5,
+    "turnMaxMs": 147.6,
+    "warmTurnP50Ms": 44.7,
+    "webDumpWarnings": 0,
+    "sdkDumpWarnings": 0,
+    "rawRuns": [
+      {
+        "webBootMs": 2048.7,
+        "sdkBootMs": 1602.7,
+        "turnsMs": [
+          147.6,
+          45.2,
+          42.7
+        ],
+        "webDumpWarnings": 0,
+        "sdkDumpWarnings": 0
+      },
+      {
+        "webBootMs": 2100.5,
+        "sdkBootMs": 1614,
+        "turnsMs": [
+          129.9,
+          52.5,
+          40.3
+        ],
+        "webDumpWarnings": 0,
+        "sdkDumpWarnings": 0
+      },
+      {
+        "webBootMs": 2043.5,
+        "sdkBootMs": 1617.9,
+        "turnsMs": [
+          141.8,
+          46.5,
+          44.2
+        ],
+        "webDumpWarnings": 0,
+        "sdkDumpWarnings": 0
+      }
+    ]
+  },
+  "summary": {
+    "communityCount": 30,
+    "authorControlCount": 3,
+    "staticPassCommunity": 7,
+    "staticWarnCommunity": 18,
+    "staticFailCommunity": 5,
+    "withBundleCommunity": 30,
+    "withClientCommunity": 27,
+    "withInstallScriptCommunity": 0,
+    "highNativeRiskCommunity": 2,
+    "zeroDepCommunity": 9,
+    "medianUnpackedKBCommunity": 3796.5,
+    "runtimeTestedTotal": 21,
+    "runtimeTestedCommunity": 18,
+    "runtimeInstallOkTotal": 20,
+    "runtimeWebBootOkTotal": 20,
+    "runtimeTurnOkTotal": 20,
+    "baselineWebBootMs": 2048.7,
+    "baselineSdkBootMs": 1614,
+    "baselineTurnP50Ms": 46.5
+  },
+  "plugins": [
+    {
+      "rank": 1,
+      "npm": "dsh-mobile-plugin",
+      "authorRepo": false,
+      "catalogName": "dsh-mobile-plugin",
+      "owner": "WNLUO",
+      "repoUrl": "https://github.com/WNLUO/dsh-mobile-plugin",
+      "category": "remote",
+      "downloads30d": 11920071,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 999,
+      "descriptionZh": "DeepSeek Harness App 让你在手机上使用这台电脑或服务器上的 DeepSeek Harness。手机和平板都能用，安卓和苹果都支持。在手机上可以继续对话、查看文件、管理插件，也可以从正在用的这一台连上其他几台上的 DeepSeek Harness，分别打开来用。",
+      "descriptionEn": "The DeepSeek Harness app lets you use the DeepSeek Harness on this computer or server from your phone. Phones and tablets both work, on Android and iOS. On your phone you can keep chatting, look at files and manage plugins, and the machine you are using can also connect to DeepSeek Harness on your other machines and open each one separately.",
+      "static": {
+        "version": "0.5.202",
+        "publishedAt": "2026-12-18T07:47:16.793Z",
+        "tarballBytes": 4160926,
+        "unpackedBytes": 9931167,
+        "registryUnpackedSize": 9931167,
+        "fileCount": 445,
+        "largestFiles": [
+          {
+            "path": "lib/panel/index.html",
+            "bytes": 4221576
+          },
+          {
+            "path": "lib/mobile/model-meta-table.cjs",
+            "bytes": 277130
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 163375
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 3,
+        "deps": [
+          "bonjour-service",
+          "qrcode",
+          "ws"
+        ],
+        "peerDepCount": 5,
+        "optionalDepCount": 11,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-mobile"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "3 个: bonjour-service,qrcode,ws",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 4487.4,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2429,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1681.3,
+        "turnOk": true,
+        "turnsMs": [
+          142.8,
+          44.3,
+          41.8
+        ],
+        "turnP50Ms": 44.3,
+        "turnMaxMs": 142.8,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 380.3,
+        "sdkBootDeltaMs": 67.3,
+        "turnDeltaMs": -2.2,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 2,
+      "npm": "billion-context",
+      "authorRepo": false,
+      "catalogName": "billion-context",
+      "owner": "ranxianglei",
+      "repoUrl": "https://github.com/ranxianglei/billion-context",
+      "category": "session",
+      "downloads30d": 3736495,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 9509,
+      "descriptionZh": "billion-context官方版：上下文压缩插件，兼顾小窗口(100k上下文足矣)省token(省5倍token)和超长会话(数月级别几十亿token单会话)。",
+      "descriptionEn": "The official billion-context plugin: a context-compression plugin for small context windows (a 100K context is enough), token savings (5x fewer tokens), and month-long single sessions (billions of tokens).",
+      "static": {
+        "version": "0.1.219",
+        "publishedAt": "2026-12-06T10:35:05.316Z",
+        "tarballBytes": 3267809,
+        "unpackedBytes": 10272464,
+        "registryUnpackedSize": 10272464,
+        "fileCount": 78,
+        "largestFiles": [
+          {
+            "path": "dist/chunks/bili-KKNVCWT4.js",
+            "bytes": 2054448
+          },
+          {
+            "path": "dist/chunks/bili-GMQIBOHH.js",
+            "bytes": 1275626
+          },
+          {
+            "path": "dist/registry-snapshot.json",
+            "bytes": 1050327
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 2,
+        "deps": [
+          "mysql2",
+          "zod"
+        ],
+        "peerDepCount": 0,
+        "optionalDepCount": 1,
+        "hasDshBundle": true,
+        "patchPath": "./dsh.bundle.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 10,
+        "patchTargets": [
+          "bili-native",
+          "bili-compaction-gate",
+          "compaction-basic",
+          "command-compact",
+          "preset-standard",
+          "preset-ptc",
+          "preset-minimal",
+          "preset-cordis",
+          "llm-deepseek",
+          "llm-deepseek-account"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "dist/agent/dsh-native-client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "node scripts/check-dist-ready.mjs"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 2,
+          "warningCount": 1,
+          "errors": [
+            "bin:bili 路径不应以 ./ 开头",
+            "bin:bili-proxy 路径不应以 ./ 开头"
+          ],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "error",
+              "name": "bin:bili 路径不应以 ./ 开头",
+              "detail": "./dist/index.js",
+              "fix": "改为 dist/index.js（否则 npm 发布时会移除该 bin）"
+            },
+            {
+              "status": "error",
+              "name": "bin:bili-proxy 路径不应以 ./ 开头",
+              "detail": "./dist/index.js",
+              "fix": "改为 dist/index.js（否则 npm 发布时会移除该 bin）"
+            },
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "2 个: mysql2,zod",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": [
+            {
+              "code": "bin-dotslash-normalized-by-npm",
+              "count": 2,
+              "note": "tarball 内 package.json 含 ./ 前缀，但 npm registry packument 已自动规范化保留该 bin"
+            }
+          ]
+        },
+        "staticStatus": "fail"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 4125.5,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1470,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 3013.5,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [
+          "dsh: [billion-context] patch: entry \"preset-standard\" not found",
+          "dsh: [billion-context] patch: entry \"preset-ptc\" not found",
+          "dsh: [billion-context] patch: entry \"preset-minimal\" not found",
+          "dsh: [billion-context] patch: entry \"preset-cordis\" not found"
+        ],
+        "sdkBootOk": true,
+        "sdkBootMs": 2377.2,
+        "turnOk": true,
+        "turnsMs": [
+          308.8,
+          68.9,
+          77.6
+        ],
+        "turnP50Ms": 77.6,
+        "turnMaxMs": 308.8,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 964.8,
+        "sdkBootDeltaMs": 763.2,
+        "turnDeltaMs": 31.1,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 3,
+      "npm": "dshmarket",
+      "authorRepo": false,
+      "catalogName": "dsh-market",
+      "owner": "dsh-market",
+      "repoUrl": "https://github.com/dsh-market/dsh-market",
+      "category": "market",
+      "downloads30d": 1868356,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 14995,
+      "descriptionZh": "在 DeepSeek Harness 设置页内浏览、搜索并安装社区插件，支持分类筛选、一键更新与停用，以及主题切换与配置备份。",
+      "descriptionEn": "Browse, search and install community plugins from inside DeepSeek Harness settings, with category filters, one-click updates, enable/disable, theme switching and configuration backup.",
+      "static": {
+        "version": "1.88.4",
+        "publishedAt": "2026-12-17T07:00:27.139Z",
+        "tarballBytes": 1246688,
+        "unpackedBytes": 4422386,
+        "registryUnpackedSize": 4422386,
+        "fileCount": 171,
+        "largestFiles": [
+          {
+            "path": "client/client.js",
+            "bytes": 1444236
+          },
+          {
+            "path": "lib/routes.js",
+            "bytes": 700186
+          },
+          {
+            "path": "lib/pnpm-compat.js",
+            "bytes": 105663
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 2,
+        "deps": [
+          "js-yaml",
+          "undici"
+        ],
+        "peerDepCount": 3,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-market"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "client/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "npm run build"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "2 个: js-yaml,undici",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1639.9,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2195.7,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1737.4,
+        "turnOk": true,
+        "turnsMs": [
+          137.7,
+          46.2,
+          46.9
+        ],
+        "turnP50Ms": 46.9,
+        "turnMaxMs": 137.7,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 147,
+        "sdkBootDeltaMs": 123.4,
+        "turnDeltaMs": 0.4,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 4,
+      "npm": "dsh-tokenbank",
+      "authorRepo": false,
+      "catalogName": "dsh-plugins#dsh-tokenbank",
+      "owner": "skillpie",
+      "repoUrl": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-tokenbank",
+      "category": "model",
+      "downloads30d": 937279,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 6,
+      "descriptionZh": "把 TokenBank 免费模型加进模型列表（协议自动配置，每 60 秒刷新），附带账户面板：邮箱或微信扫码配对登录、余额、每日签到、密钥托管（闲置临时额度转永久余额，带上游探活）、人民币充值（支付宝）、推广链接、词币行情与买卖及本周和总交易排行榜、站内信、低余额提醒。它的 HTTP 路由没有 DSH 的访问检查，浏览器里打开的网页可以调用它们。",
+      "descriptionEn": "Adds TokenBank free models to the model list with protocol auto-configured and a 60-second refresh, plus an account panel for email or WeChat-pairing login, balance, daily check-in, API-key deposits (temporary quota to permanent balance, with an upstream probe), CNY recharge via Alipay, a referral link, word-coin market quotes with buy/sell and a weekly and all-time trading leaderboard, in-app notifications, and a low-balance prompt. Its HTTP routes have no DSH access check, so a web page open in your browser could call them.",
+      "static": {
+        "version": "0.3.26",
+        "publishedAt": "2026-12-17T16:38:42.199Z",
+        "tarballBytes": 1031701,
+        "unpackedBytes": 1531567,
+        "registryUnpackedSize": 1531567,
+        "fileCount": 24,
+        "largestFiles": [
+          {
+            "path": "docs/screenshots/portal-ledger.jpg",
+            "bytes": 323941
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 249657
+          },
+          {
+            "path": "docs/screenshots/portal-deposits.jpg",
+            "bytes": 221711
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-tokenbank"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1471.8,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1434,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2487.2,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1929.5,
+        "turnOk": true,
+        "turnsMs": [
+          207.2,
+          42.9,
+          44.1
+        ],
+        "turnP50Ms": 44.1,
+        "turnMaxMs": 207.2,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 438.5,
+        "sdkBootDeltaMs": 315.5,
+        "turnDeltaMs": -2.4,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 5,
+      "npm": "dsh-windows-mcp",
+      "authorRepo": false,
+      "catalogName": "dsh-windows-mcp",
+      "owner": "helloHub1212",
+      "repoUrl": "https://github.com/helloHub1212/dsh-windows-mcp",
+      "category": "tools",
+      "downloads30d": 905194,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 3902,
+      "descriptionZh": "通过官方 MCP 客户端桥接层把 CursorTouch/Windows-MCP 桌面自动化服务器接入 DSH，把截屏、UI 树快照、鼠标键盘输入、剪贴板、进程与注册表等工具注册成 mcp__windows__* 供模型调用，并附带 windows_mcp_doctor 诊断工具；Computer Use 默认关闭，需在插件面板里打开。",
+      "descriptionEn": "Bridges the CursorTouch/Windows-MCP desktop automation server into DSH through the official MCP client bridge, registering its screenshot, UI tree snapshot, mouse and keyboard input, clipboard, process and registry tools as mcp__windows__* tools for the model, and adds a windows_mcp_doctor diagnostic tool. Computer Use is off by default and is switched on from the plugin panel.",
+      "static": {
+        "version": "0.2.24",
+        "publishedAt": "2026-12-16T14:47:02.069Z",
+        "tarballBytes": 126539,
+        "unpackedBytes": 417877,
+        "registryUnpackedSize": 417877,
+        "fileCount": 16,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 112880
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 100995
+          },
+          {
+            "path": "lib/dependency.js",
+            "bytes": 32427
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 2,
+        "patchTargets": [
+          "windows-mcp-plugin",
+          "windows-mcp-bridge"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1363.8,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1456,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2411.8,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1991.6,
+        "turnOk": true,
+        "turnsMs": [
+          137.7,
+          46.8,
+          42.3
+        ],
+        "turnP50Ms": 46.8,
+        "turnMaxMs": 137.7,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 363.1,
+        "sdkBootDeltaMs": 377.6,
+        "turnDeltaMs": 0.3,
+        "webDumpCompatFalsePositives": [
+          "failOnStartupError: false"
+        ],
+        "sdkDumpCompatFalsePositives": [
+          "failOnStartupError: false"
+        ]
+      }
+    },
+    {
+      "rank": 6,
+      "npm": "dsh-skillpie",
+      "authorRepo": false,
+      "catalogName": "dsh-plugins#dsh-skillpie",
+      "owner": "skillpie",
+      "repoUrl": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-skillpie",
+      "category": "skill",
+      "downloads30d": 828697,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 6,
+      "descriptionZh": "侧栏「技能市场」：浏览并搜索 SkillPie 技能库，一键把 Agent 技能安装到 ~/.agents/skills，新开会话即可使用；并提供同源的 search/detail/install/installed API 供对话工具复用。",
+      "descriptionEn": "Skill marketplace in the DSH sidebar: browse and search the SkillPie skill library, install agent skills into ~/.agents/skills with one click so new sessions can use them, plus a same-origin search/detail/install/installed API that conversation tools can reuse.",
+      "static": {
+        "version": "2.3.2",
+        "publishedAt": "2026-12-18T10:13:26.380Z",
+        "tarballBytes": 1746613,
+        "unpackedBytes": 2019229,
+        "registryUnpackedSize": 2019229,
+        "fileCount": 21,
+        "largestFiles": [
+          {
+            "path": "docs/skills-paid.png",
+            "bytes": 393487
+          },
+          {
+            "path": "docs/skills-tab.png",
+            "bytes": 371629
+          },
+          {
+            "path": "docs/skills-dark.png",
+            "bytes": 369442
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 1,
+        "deps": [
+          "yauzl"
+        ],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-skillpie"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "1 个: yauzl",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 2482.3,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1434,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2520.8,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1986.6,
+        "turnOk": true,
+        "turnsMs": [
+          210.9,
+          46.8,
+          41.6
+        ],
+        "turnP50Ms": 46.8,
+        "turnMaxMs": 210.9,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 472.1,
+        "sdkBootDeltaMs": 372.6,
+        "turnDeltaMs": 0.3,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 7,
+      "npm": "dsh-context",
+      "authorRepo": false,
+      "catalogName": "dsh-context",
+      "owner": "bowenliang123",
+      "repoUrl": "https://github.com/bowenliang123/dsh-context",
+      "category": "usage",
+      "downloads30d": 721966,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 5667,
+      "descriptionZh": "DeepSeek Harness 官方推荐的上下文洞察插件，透视上下文组成与演进，以及多 Agent 协作与通讯。提供跨会话的「上下文洞察」页（token、费用、缓存命中、活跃热力图、技能与工具加载）、会话内的「上下文」页签（构成、token 与耗时统计、时间线、浏览器、事件、文件活动、命令执行）、展示当前 Agent、其父级与全部子 Agent 的 Fleet 页签，以及 /context 命令。",
+      "descriptionEn": "DeepSeek Harness officially recommended - a context insight plugin for context composition, evolution and Multi-Agent collaboration. It provides a cross-session Insights page (tokens, cost, cache hit, activity heatmap, skill and tool loads), a per-session Context tab (composition, token and timing stats, timeline, browser, events, file activity, command executions), a Fleet tab for the agent family (the current agent, its parents and every subagent), and a /context command.",
+      "static": {
+        "version": "0.97.0",
+        "publishedAt": "2026-12-17T15:53:39.245Z",
+        "tarballBytes": 489343,
+        "unpackedBytes": 1713703,
+        "registryUnpackedSize": 1713703,
+        "fileCount": 23,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 1159608
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 228853
+          },
+          {
+            "path": "README_ru.md",
+            "bytes": 49952
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 1,
+        "deps": [
+          "zod"
+        ],
+        "peerDepCount": 6,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-context"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "husky && tsdown"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "1 个: zod",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1500.6,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2240,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1742.3,
+        "turnOk": true,
+        "turnsMs": [
+          135.8,
+          55.5,
+          42.3
+        ],
+        "turnP50Ms": 55.5,
+        "turnMaxMs": 135.8,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 191.3,
+        "sdkBootDeltaMs": 128.3,
+        "turnDeltaMs": 9,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 8,
+      "npm": "dsh-remote",
+      "authorRepo": false,
+      "catalogName": "dsh-remote",
+      "owner": "flymysql",
+      "repoUrl": "https://github.com/flymysql/dsh-remote",
+      "category": "remote",
+      "downloads30d": 617908,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 461,
+      "descriptionZh": "DSH 的 SSH 远程工作区：多主机项目并行、文件浏览与编辑、递归搜索、终端、Git 差异，以及 Agent 远程编辑、构建与测试；可选 IDE 布局。",
+      "descriptionEn": "SSH remote workspaces for DSH with parallel projects across hosts, file browsing and editing, recursive search, terminals, Git diffs, and Agent tools to edit, build and test remotely. Optional IDE layout.",
+      "static": {
+        "version": "2.0.0",
+        "publishedAt": "2026-12-17T10:52:01.640Z",
+        "tarballBytes": 1217460,
+        "unpackedBytes": 4667240,
+        "registryUnpackedSize": 4667240,
+        "fileCount": 458,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 680724
+          },
+          {
+            "path": "lib/main.js",
+            "bytes": 306617
+          },
+          {
+            "path": "node_modules/ssh2/lib/protocol/SFTP.js",
+            "bytes": 114059
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": true,
+        "nativeBinaries": [
+          "node_modules/ssh2/util/pagent.exe"
+        ],
+        "depCount": 4,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "iconv-lite",
+          "ssh2",
+          "yaml"
+        ],
+        "peerDepCount": 8,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-remote"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "high",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "4 个: @deepseek-ai/schemastery,iconv-lite,ssh2,yaml",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 9,
+      "npm": "dsh-agent-compare",
+      "authorRepo": false,
+      "catalogName": "dsh-agent-compare",
+      "owner": "lijiaqi-AI-Product-Manager",
+      "repoUrl": "https://github.com/lijiaqi-AI-Product-Manager/dsh-agent-compare",
+      "category": "workflow",
+      "downloads30d": 465020,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 585,
+      "descriptionZh": "鲸挑细选 AgentCompare 支持 11 种界面语言，可在 DSH 桌面版或 Web 主对话中比较 2–6 版回答、文件或可操作网页，盲选或公开对照后审阅并采用改动。",
+      "descriptionEn": "Compare 2–6 answers, files or live pages in DSH Desktop or Web, choose blind or openly and review changes before applying them in an interface available in 11 languages.",
+      "static": {
+        "version": "4.0.0",
+        "publishedAt": "2026-12-15T07:34:00.288Z",
+        "tarballBytes": 661422,
+        "unpackedBytes": 2137708,
+        "registryUnpackedSize": 2137708,
+        "fileCount": 167,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 835502
+          },
+          {
+            "path": "lib/core/orchestrator.js",
+            "bytes": 102813
+          },
+          {
+            "path": "CHANGELOG.md",
+            "bytes": 69539
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 12,
+        "optionalDepCount": 1,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "agent-compare"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "medium",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [
+            "playwright-core"
+          ],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 10,
+          "errors": [],
+          "warnings": [
+            "files 项不存在: !examples/vite-react-demo/node_modules",
+            "files 项不存在: !examples/vite-react-demo/dist",
+            "files 项不存在: !docs/media/social-preview.png",
+            "files 项不存在: !assets/readme",
+            "files 项不存在: !docs/measurements",
+            "files 项不存在: !docs/media/manifest.json",
+            "files 项不存在: !docs/demo.md",
+            "files 项不存在: !docs/first-use.md",
+            "files 项不存在: !docs/media/history",
+            "files 项不存在: !docs/media/screenshots"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "files 项不存在: !examples/vite-react-demo/node_modules",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !examples/vite-react-demo/dist",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/media/social-preview.png",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !assets/readme",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/measurements",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/media/manifest.json",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/demo.md",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/first-use.md",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/media/history",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            },
+            {
+              "status": "warn",
+              "name": "files 项不存在: !docs/media/screenshots",
+              "detail": "",
+              "fix": "删掉该条或补目录"
+            }
+          ],
+          "toolchainCaveats": [
+            {
+              "code": "files-negation-false-positive",
+              "count": 10,
+              "note": "dsh-plugin-publish-check 将 package.json#files 中的 ! 排除模式误判为文件不存在"
+            }
+          ]
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": false,
+        "installMs": 678,
+        "pnpmIgnoredBuilds": false,
+        "installError": "dsh: installation rejected: Plugin dsh-agent-compare@4.0.0 is incompatible with dsh 0.3.0-rc.4: requirements {\"engines.dsh\":\">=0.2.1-rc.3 <0.3.0-0 || =0.3.0-rc.1 || =0.3.0-rc.2\"}",
+        "webBootDeltaMs": null,
+        "sdkBootDeltaMs": null,
+        "turnDeltaMs": null,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 10,
+      "npm": "dsh-better-sidebar",
+      "authorRepo": false,
+      "catalogName": "DSH-better-sidebar",
+      "owner": "omdsh-dev",
+      "repoUrl": "https://github.com/omdsh-dev/DSH-better-sidebar",
+      "category": "ui",
+      "downloads30d": 435353,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 5518,
+      "descriptionZh": "侧边栏完整工作台：内置文件渲染编辑、终端、Git 与子代理，支持三方插件注册新 Tab。",
+      "descriptionEn": "Full sidebar workbench with file rendering and editing, terminal, Git, and subagents; third-party plugins can register new tabs.",
+      "static": {
+        "version": "0.35.1",
+        "publishedAt": "2026-12-13T09:19:58.832Z",
+        "tarballBytes": 6297381,
+        "unpackedBytes": 23678228,
+        "registryUnpackedSize": 23678228,
+        "fileCount": 880,
+        "largestFiles": [
+          {
+            "path": "lib/client-mermaid.js",
+            "bytes": 3755425
+          },
+          {
+            "path": "src/client/editor/mermaid-frame-asset.generated.ts",
+            "bytes": 3480860
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 3056019
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 1,
+        "deps": [
+          "ws"
+        ],
+        "peerDepCount": 18,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "better-sidebar"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "1 个: ws",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 2258.9,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1435,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2190.4,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1663.2,
+        "turnOk": true,
+        "turnsMs": [
+          131.2,
+          41.6,
+          40.4
+        ],
+        "turnP50Ms": 41.6,
+        "turnMaxMs": 131.2,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 141.7,
+        "sdkBootDeltaMs": 49.2,
+        "turnDeltaMs": -4.9,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 11,
+      "npm": "dsh-browser-cdp",
+      "authorRepo": false,
+      "catalogName": "dsh-browser-cdp",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-browser-cdp",
+      "category": "browser",
+      "downloads30d": 430794,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 84,
+      "descriptionZh": "看得见的 Agent 浏览器（CDP 接入），同时驱动 egolite、Tabbit、Chrome、Edge、Brave 与 Lightpanda 后端。常驻只有 bcdp_status（401 字符），其余 33 个经过上下文优化的 bcdp_* 工具按活动批次解锁——不碰浏览器的会话不缴 schema token 税（实测 -91.9%）。实时观察窗支持直接点击/滚动/中文输入，点选元素以 @\"picks/*.json\" 引用投进输入框，人机验证提醒；非 CDP 通道（ego CLI / Tabbit CLI）以 3s 轮询同步画面。DSH 0.1.7-rc.1 ~ 0.2.2-rc.1 跨版本支持（精确枚举 10 个 rc）。",
+      "descriptionEn": "Visible agent browser for DSH over CDP, also driving egolite, Tabbit, Chrome, Edge, Brave and Lightpanda backends. Only bcdp_status stays resident (401 chars); the other 33 context-optimized bcdp_* tools unlock per activity batch, so non-browser sessions pay no schema tax (-91.9% measured). Realtime watch panel with direct click/scroll/IME input, element picks quoted into the composer as balanced @\"picks/*.json\" references, and human-verification notices; non-CDP channels (ego CLI / Tabbit CLI) sync frames by 3s polling. Cross-version support for DSH 0.1.7-rc.1 ~ 0.2.2-rc.1 (exact enumeration of 10 rc).",
+      "static": {
+        "version": "1.33.0",
+        "publishedAt": "2026-12-16T10:29:26.909Z",
+        "tarballBytes": 1370603,
+        "unpackedBytes": 4788418,
+        "registryUnpackedSize": 4788418,
+        "fileCount": 215,
+        "largestFiles": [
+          {
+            "path": "lib/undici-DWRclhue.js",
+            "bytes": 1276055
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 947556
+          },
+          {
+            "path": "runtime/ego-browser/dist/out/index.js",
+            "bytes": 426087
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 1,
+        "deps": [
+          "@deepseek-ai/schemastery"
+        ],
+        "peerDepCount": 9,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 2,
+        "patchTargets": [
+          "dsh-browser-cdp",
+          "dsh-browser-cdp-skill"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "1 个: @deepseek-ai/schemastery",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1628.6,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1435,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2160.6,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1746.9,
+        "turnOk": true,
+        "turnsMs": [
+          143.5,
+          44.6,
+          44.9
+        ],
+        "turnP50Ms": 44.9,
+        "turnMaxMs": 143.5,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 111.9,
+        "sdkBootDeltaMs": 132.9,
+        "turnDeltaMs": -1.6,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 12,
+      "npm": "dsh-pet",
+      "authorRepo": false,
+      "catalogName": "dsh-pet#dsh-pet",
+      "owner": "PC2005-cloud",
+      "repoUrl": "https://github.com/PC2005-cloud/dsh-pet/tree/main/dsh-pet",
+      "category": "fun",
+      "downloads30d": 407268,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 7299,
+      "descriptionZh": "DSH Web UI 桌宠（桌面宠物），Windows / macOS / Linux 三端可用：浏览器浮层或透明置顶桌面窗口，106 个透明动画、带挤压与粒子的甩抛反弹物理、随会话事件实时联动的工作状态气泡、碎碎念与带持久记忆的对话、余额展示、表情包配图、多开同屏，并支持直接放入的自定义动画与宠物种类（pet pack）。其 HTTP 路由未做 DSH 权限校验，浏览器中打开的任意网页都可能直接调用。",
+      "descriptionEn": "Desktop pet for the DSH Web UI on Windows, macOS and Linux: 106 transparent animations in the browser overlay or a transparent always-on-top desktop window, throw-and-bounce drag physics with squash and particle scoring, a work-status bubble driven by live session events, self-talk and chat with persistent memory, balance display, meme-image bubbles, multiple pets on screen, and drop-in custom animations and pet packs. Its HTTP routes have no DSH access check, so a web page open in your browser could call them.",
+      "static": {
+        "version": "0.4.14",
+        "publishedAt": "2026-12-12T04:51:49.727Z",
+        "tarballBytes": 70488221,
+        "unpackedBytes": 80976851,
+        "registryUnpackedSize": 80976851,
+        "fileCount": 1371,
+        "largestFiles": [
+          {
+            "path": "assets/fonts/上首软糖体.ttf",
+            "bytes": 4083908
+          },
+          {
+            "path": "lib/app.js",
+            "bytes": 2510752
+          },
+          {
+            "path": "assets/webm/放烟花.webm",
+            "bytes": 1330462
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 6,
+        "deps": [
+          "@andresaya/edge-tts",
+          "@anthropic-ai/sdk",
+          "@electron-internal/extract-zip",
+          "@electron/get",
+          "openai",
+          "zod"
+        ],
+        "peerDepCount": 11,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-pet"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "medium",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [
+            "@electron/get"
+          ],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "6 个: @andresaya/edge-tts,@anthropic-ai/sdk,@electron-internal/extract-zip,@electron/get,openai,zod",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 7031.6,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2183,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1703.1,
+        "turnOk": true,
+        "turnsMs": [
+          140.2,
+          46.4,
+          44.2
+        ],
+        "turnP50Ms": 46.4,
+        "turnMaxMs": 140.2,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 134.3,
+        "sdkBootDeltaMs": 89.1,
+        "turnDeltaMs": -0.1,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 13,
+      "npm": "dsh-windows-parallel-mcp",
+      "authorRepo": false,
+      "catalogName": "dsh-windows-parallel-mcp",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-windows-parallel-mcp",
+      "category": "tools",
+      "downloads30d": 392954,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 7,
+      "descriptionZh": "Windows 上的 Computer Use（电脑操作），由代理自己驱动。一个工具、十一种动作（windows、status、click、type、focus、snapshot、screenshot、preview、launch、clipboard、window）。它有意不做鼠标控制器：优先走静默通道——用窗口消息 + 焦点方案，加上窗口内的点击/输入动作来驱动目标窗口，真实光标与前台窗口保持不变；只有在某个控件仅 UI Automation 可达时，才允许一次有界、会自动还原的焦点闪烁。可见的接管档需显式开启（同时满足 policy=full 与调用带 takeoverAllowed），此时光标移到动作点后必定还原，HUD 提供三种中断方式。读取面返回编号元素帧、把截图坐标作为数据给出，且每次写入都按控制项自身测量值构造的预测回读校验（effect=readback-verified），并报告 caretPosition、disabled/focus 状态与实际使用的捕获后端。拒绝从不沉默：每个都带一套封闭的十七个代码之一并给出下一步。0.8.0 起同一包还在 DSH 之外以 stdio MCP 服务运行（bin: wpm-mcp，零依赖），tools/list 由同一契约文件生成、配置取自环境而非调用参数。Windows PowerShell 5.1 sidecar，无安装依赖，不做全局鼠标注入。宿主 engines.dsh: >=0.1.7-0 <0.3.0-0。",
+      "descriptionEn": "Computer Use for Windows, driven by the agent itself. One tool, eleven actions (windows, status, click, type, focus, snapshot, screenshot, preview, launch, clipboard, window). It is deliberately not a mouse controller: it prefers the quiet door - reaching the target through window messages and a focus plan plus in-window click/type actions, so the real cursor and the foreground window stay untouched; only when a control is reachable solely via UI Automation does it allow one bounded, self-reversing focus flash. The visible takeover tier is opt-in, requiring both policy=full and takeoverAllowed on the call, and then moves the cursor to the action point and always restores it, with a HUD that can stop it three ways. The read surface returns a numbered element frame and gives screenshot coordinates as data, and every write is read back against a prediction built from the control's own measurements (effect=readback-verified), reporting caretPosition, disabled/focus state and the capture backend used. Refusals are never silent: each carries one code from a closed set of seventeen plus the next step. From 0.8.0 the same package also runs outside DSH as an MCP server over stdio (bin: wpm-mcp, zero dependencies), with tools/list generated from the same contract file and configuration taken from the environment. Windows PowerShell 5.1 sidecar, no install dependencies, no global mouse injection. Host engines.dsh: >=0.1.7-0 <0.3.0-0.",
+      "static": {
+        "version": "0.39.0",
+        "publishedAt": "2026-12-18T10:17:58.696Z",
+        "tarballBytes": 1621381,
+        "unpackedBytes": 4744852,
+        "registryUnpackedSize": 4744852,
+        "fileCount": 107,
+        "largestFiles": [
+          {
+            "path": "CHANGELOG.md",
+            "bytes": 284256
+          },
+          {
+            "path": "CHANGELOG.ru.md",
+            "bytes": 256826
+          },
+          {
+            "path": "CHANGELOG.ja.md",
+            "bytes": 250395
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 1,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 2,
+        "patchTargets": [
+          "windows-parallel",
+          "windows-parallel-skill"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1616.3,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1435,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2238.4,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1709.7,
+        "turnOk": true,
+        "turnsMs": [
+          137.4,
+          45.5,
+          43.8
+        ],
+        "turnP50Ms": 45.5,
+        "turnMaxMs": 137.4,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 189.7,
+        "sdkBootDeltaMs": 95.7,
+        "turnDeltaMs": -1,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 14,
+      "npm": "dsh-cost-meter",
+      "authorRepo": false,
+      "catalogName": "dsh-cost-meter",
+      "owner": "Han-1413141",
+      "repoUrl": "https://github.com/Han-1413141/dsh-cost-meter",
+      "category": "usage",
+      "downloads30d": 315136,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 854,
+      "descriptionZh": "会话与当日 API 费用统计、预算图框（已用%）、官方余额、历史看板，支持峰谷计价与官方价格一键同步。",
+      "descriptionEn": "Per-session and daily API cost, budget with usage %, official balance, history dashboard, and one-click official price sync with peak/off-peak pricing.",
+      "static": {
+        "version": "1.9.120",
+        "publishedAt": "2026-12-17T12:48:19.006Z",
+        "tarballBytes": 6533495,
+        "unpackedBytes": 10624746,
+        "registryUnpackedSize": 10624746,
+        "fileCount": 420,
+        "largestFiles": [
+          {
+            "path": "docs/promo.en.png",
+            "bytes": 1680185
+          },
+          {
+            "path": "docs/promo.png",
+            "bytes": 1663351
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 293513
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 1,
+        "deps": [
+          "acorn"
+        ],
+        "peerDepCount": 2,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "cost-meter"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 2,
+          "warningCount": 1,
+          "errors": [
+            "bin:dsh-cost-meter 路径不应以 ./ 开头",
+            "bin:dsh-cost-meter-repair-sessions 路径不应以 ./ 开头"
+          ],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "error",
+              "name": "bin:dsh-cost-meter 路径不应以 ./ 开头",
+              "detail": "./lib/billing-storage-cli.js",
+              "fix": "改为 lib/billing-storage-cli.js（否则 npm 发布时会移除该 bin）"
+            },
+            {
+              "status": "error",
+              "name": "bin:dsh-cost-meter-repair-sessions 路径不应以 ./ 开头",
+              "detail": "./lib/repair-sessions-cli.js",
+              "fix": "改为 lib/repair-sessions-cli.js（否则 npm 发布时会移除该 bin）"
+            },
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "1 个: acorn",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": [
+            {
+              "code": "bin-dotslash-normalized-by-npm",
+              "count": 2,
+              "note": "tarball 内 package.json 含 ./ 前缀，但 npm registry packument 已自动规范化保留该 bin"
+            }
+          ]
+        },
+        "staticStatus": "fail"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1999.2,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2347.8,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1811.8,
+        "turnOk": true,
+        "turnsMs": [
+          141.7,
+          45.2,
+          43.1
+        ],
+        "turnP50Ms": 45.2,
+        "turnMaxMs": 141.7,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 299.1,
+        "sdkBootDeltaMs": 197.8,
+        "turnDeltaMs": -1.3,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 15,
+      "npm": "dsh-union-search",
+      "authorRepo": false,
+      "catalogName": "dsh-union-search",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-union-search",
+      "category": "browser",
+      "downloads30d": 309941,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 33,
+      "descriptionZh": "脱胎于 dsh-free-search 的 DSH 联合联网搜索插件，68 个可用引擎：51 个免 API key 开箱即用（含 17 个送额度 freemium），17 个需 key 付费。结合明星项目 dsh-browser-cdp 复用已登录浏览器，百度、谷歌、搜狗、360 等 9 个浏览器档引擎全免费直搜，无需任何搜索 API key；另有免 key 的图片、百科、新闻、视频、wiki、程序员垂直槽。支持自动智能路由、逐引擎开关与回退优先级、并行 top-3 融合、multi_search 跨源搜索、失败感知回退、时间过滤、平台搜索、web_fetch 与网页设置界面；实验性 advance_fetch 免费整页 GFM-Markdown 或 CSS 选择器抽取。付费引擎需自备 key（可选）。",
+      "descriptionEn": "DSH federated web search, grown out of dsh-free-search: 68 usable engines — 51 run with no API key at all (including 17 freemium sign-up-credit ones), 17 paid with your own key. Combined with the star plugin dsh-browser-cdp to reuse your logged-in browser, Baidu, Google, Sogou, 360 and other browser-tier engines (9 in total) are searched for free with no search API key at all; plus keyless vertical slots for images, baike, news, video, wiki and dev. Features: auto smart routing, per-engine toggles with fallback priority, parallel top-3 merge, multi_search cross-source search, failure-aware fallback, time filtering, platform search, web_fetch and a web settings UI; experimental free advance_fetch does whole-page GFM-Markdown or CSS-selector extraction. Paid engines need your own keys (optional).",
+      "static": {
+        "version": "0.41.83",
+        "publishedAt": "2026-12-18T07:45:29.868Z",
+        "tarballBytes": 277541,
+        "unpackedBytes": 1007492,
+        "registryUnpackedSize": 1007492,
+        "fileCount": 97,
+        "largestFiles": [
+          {
+            "path": "lib/index.js",
+            "bytes": 468531
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 269591
+          },
+          {
+            "path": "README.md",
+            "bytes": 124668
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 5,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "@joplin/turndown-plugin-gfm",
+          "cheerio",
+          "turndown",
+          "undici"
+        ],
+        "peerDepCount": 8,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "web-search-free"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 1,
+          "warningCount": 1,
+          "errors": [
+            "bin:dsh-union-search-restore 缺少 node shebang"
+          ],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "error",
+              "name": "bin:dsh-union-search-restore 缺少 node shebang",
+              "detail": "bin/restore.js",
+              "fix": "首行加 #!/usr/bin/env node（否则 POSIX 的 .bin 无法执行）"
+            },
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "5 个: @deepseek-ai/schemastery,@joplin/turndown-plugin-gfm,cheerio,turndown,undici",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "fail"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 2392.1,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1437,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2458.7,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1908.9,
+        "turnOk": true,
+        "turnsMs": [
+          241.5,
+          48.9,
+          45.3
+        ],
+        "turnP50Ms": 48.9,
+        "turnMaxMs": 241.5,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 410,
+        "sdkBootDeltaMs": 294.9,
+        "turnDeltaMs": 2.4,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 16,
+      "npm": "dsh-llm-openai-completions",
+      "authorRepo": false,
+      "catalogName": "dsh-llm-openai-completions",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-llm-openai-completions",
+      "category": "model",
+      "downloads30d": 299166,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 3,
+      "descriptionZh": "面向自定义网关（vLLM / LM Studio / 自托管代理）的 OpenAI-completions 兼容适配器：始终 role:\"system\"、按模型配置驱动思考、Qwen 式 response 切分，并支持视觉模型图片输入（单图 / 多图）。",
+      "descriptionEn": "OpenAI-completions-compatible adapter for custom gateways (vLLM / LM Studio / self-hosted proxies): always role:\"system\", thinking driven by the model config, Qwen-style response split, and vision-model image input (single / multiple).",
+      "static": {
+        "version": "0.5.0",
+        "publishedAt": "2026-12-18T08:42:46.203Z",
+        "tarballBytes": 160347,
+        "unpackedBytes": 507101,
+        "registryUnpackedSize": 507101,
+        "fileCount": 96,
+        "largestFiles": [
+          {
+            "path": "CHANGELOG.md",
+            "bytes": 28617
+          },
+          {
+            "path": "lib/adapter/adapter.js",
+            "bytes": 21324
+          },
+          {
+            "path": "README.md",
+            "bytes": 19337
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 2,
+        "deps": [
+          "@deepseek-ai/cosmokit",
+          "@deepseek-ai/schemastery"
+        ],
+        "peerDepCount": 4,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-llm-openai-completions"
+        ],
+        "hasClientDeclared": false,
+        "clientEntry": null,
+        "hasClientFile": false,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "2 个: @deepseek-ai/cosmokit,@deepseek-ai/schemastery",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1536.6,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2087.4,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1661.5,
+        "turnOk": true,
+        "turnsMs": [
+          149.1,
+          56.3,
+          54
+        ],
+        "turnP50Ms": 56.3,
+        "turnMaxMs": 149.1,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 38.7,
+        "sdkBootDeltaMs": 47.5,
+        "turnDeltaMs": 9.8,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 17,
+      "npm": "dsh-prime-memory",
+      "authorRepo": false,
+      "catalogName": "dsh-prime-memory",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-prime-memory",
+      "category": "memory",
+      "downloads30d": 295822,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 88,
+      "descriptionZh": "分层记忆插件，面向 Agent 暴露 10 个工具：高权限写入（memory_add / memory_delete / memory_import）、反刍控制（memory_ruminate / _cancel / _status）与记忆图谱（memory_search_graph / memory_expand_graph_node），底层为 L0–L3 蒸馏管线，并在每步模型调用前召回注入相关记忆。",
+      "descriptionEn": "Layered memory for DSH whose agent-facing surface is 10 tools: high-privilege writes (memory_add, memory_delete, memory_import), rumination controls (memory_ruminate, _cancel, _status), and a memory graph (memory_search_graph, memory_expand_graph_node), built over an L0-L3 distillation pipeline that recalls and injects relevant memories before each model step.",
+      "static": {
+        "version": "0.34.0",
+        "publishedAt": "2026-12-15T18:22:01.083Z",
+        "tarballBytes": 9133759,
+        "unpackedBytes": 16284096,
+        "registryUnpackedSize": 16284096,
+        "fileCount": 698,
+        "largestFiles": [
+          {
+            "path": "dist/client.js",
+            "bytes": 3337149
+          },
+          {
+            "path": "assets/img/Layers.png",
+            "bytes": 1605824
+          },
+          {
+            "path": "assets/img/swam.png",
+            "bytes": 1056269
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 5,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "@node-rs/jieba",
+          "dsh-reference-session-collector",
+          "sqlite-vec",
+          "undici"
+        ],
+        "peerDepCount": 10,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-memory"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "dist/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "medium",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [
+            "@node-rs/jieba",
+            "sqlite-vec"
+          ],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "5 个: @deepseek-ai/schemastery,@node-rs/jieba,dsh-reference-session-collector,sqlite-vec,undici",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 2744.2,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2490.6,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1905.4,
+        "turnOk": true,
+        "turnsMs": [
+          146.7,
+          41.2,
+          47.4
+        ],
+        "turnP50Ms": 47.4,
+        "turnMaxMs": 146.7,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 441.9,
+        "sdkBootDeltaMs": 291.4,
+        "turnDeltaMs": 0.9,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 18,
+      "npm": "dsh-perm-gate",
+      "authorRepo": false,
+      "catalogName": "dsh-perm-gate",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-perm-gate",
+      "category": "security",
+      "downloads30d": 288233,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 9,
+      "descriptionZh": "已追加 cc-safety-net 风格的机械安全网规则，同时支持无模型、有模型辅助方式的安全审查，模式为自动审查、机械直通等。P0–P4 确定性优先权限门控，含 Permissive 档位、学习沉淀与审批历史 UI；凭据/受保护路径硬拒绝，内部只读工具自动放行。",
+      "descriptionEn": "Shipped with cc-safety-net-style mechanical safety-net rules appended; supports both no-model and model-assisted security review, in modes such as 自动审查 (auto-review) and 机械直通 (mechanical pass-through). P0–P4 deterministic-first permission gate with permissive tier, learning sedimentation and approval-history UI; hard-deny credentials and protected paths, auto-allow internal read-only tools.",
+      "static": {
+        "version": "5.10.84",
+        "publishedAt": "2026-12-16T18:29:01.016Z",
+        "tarballBytes": 1366292,
+        "unpackedBytes": 3352802,
+        "registryUnpackedSize": 3352802,
+        "fileCount": 250,
+        "largestFiles": [
+          {
+            "path": "lib/client.js.map",
+            "bytes": 642783
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 477032
+          },
+          {
+            "path": "assets/perm-behavior-log.png",
+            "bytes": 324710
+          }
+        ],
+        "hasSourceMap": true,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 3,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "chokidar",
+          "yaml"
+        ],
+        "peerDepCount": 6,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 2,
+        "patchTargets": [
+          "permission",
+          "dsh-perm-gate"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "3 个: @deepseek-ai/schemastery,chokidar,yaml",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1915.5,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1468,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2446.1,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1788.1,
+        "turnOk": true,
+        "turnsMs": [
+          143.2,
+          44.6,
+          44.5
+        ],
+        "turnP50Ms": 44.6,
+        "turnMaxMs": 143.2,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 397.4,
+        "sdkBootDeltaMs": 174.1,
+        "turnDeltaMs": -1.9,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 19,
+      "npm": "dsh-connect-workbuddy",
+      "authorRepo": false,
+      "catalogName": "dsh-connect-workbuddy",
+      "owner": "dingminhua",
+      "repoUrl": "https://github.com/dingminhua/dsh-connect-workbuddy",
+      "category": "model",
+      "downloads30d": 285401,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 2699,
+      "descriptionZh": "将本机登录的 WorkBuddy 模型（国内版与国际版）接入 DSH，每次刷新按上游目录读取每个模型的积分倍率，支持逐模型图片输入开关、带自动换号的账号池、手动每日签到，以及卡片与输入框里的只读积分胶囊读数。",
+      "descriptionEn": "Connects locally signed-in WorkBuddy models, CN and international alike, to DSH, reading each model's credit multiplier from the upstream catalog on every refresh, with per-model image input toggles, account switching backed by an auto-failing-over pool, manual daily check-in, and read-only credit overviews shown as compact pills on the card and in the composer.",
+      "static": {
+        "version": "5.41.0",
+        "publishedAt": "2026-12-17T15:46:03.954Z",
+        "tarballBytes": 3443300,
+        "unpackedBytes": 6502489,
+        "registryUnpackedSize": 6502489,
+        "fileCount": 31,
+        "largestFiles": [
+          {
+            "path": "CHANGELOG.md",
+            "bytes": 1312242
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 1017814
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 984246
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 14,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-connect-workbuddy"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "npm run build"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1777,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2617,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 2180.9,
+        "turnOk": true,
+        "turnsMs": [
+          183.1,
+          53.9,
+          42.3
+        ],
+        "turnP50Ms": 53.9,
+        "turnMaxMs": 183.1,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 568.3,
+        "sdkBootDeltaMs": 566.9,
+        "turnDeltaMs": 7.4,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": 20,
+      "npm": "dsh-context-compression-improved",
+      "authorRepo": false,
+      "catalogName": "dsh-context-compression-improved",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-context-compression-improved",
+      "category": "session",
+      "downloads30d": 281378,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 18,
+      "descriptionZh": "机制上与上下文压缩领域最响的两条公开路线同源：代码骨架闸门沿用 Headroom（Apache-2.0）的骨架化思路，其公开头条为「编程 agent 少 20% token、JSON 载荷少 60–95% token，答案不变」；估计器通道沿用 TokenPilot（arXiv:2606.17016）的缓存感知上下文管理思路，该论文报告长会话 agent 成本最高降低 60%。这两个数字都是来源方自己的口径，此处照引；本插件不自带 benchmark，不自称任何降幅。在此之上为 DeepSeek Harness 提供：在同一设置区选择压缩 Profile、调整 Auto Compact 触发水位并开关代码骨架压缩；基于 DeepSeek V4 官方 tokenizer 的精确计量与同修订计数校验；非支持模型自动 fail-open，保留原始工具结果。回合内支持骨架化信息压缩、低原文取回率；turn 尾部支持尾部意图摘要（turn-tail intent summary）且仅以内容替代方式实现；上下文内容安全，全程在官方 jsonl 压缩内。",
+      "descriptionEn": "Same-origin in mechanism with the two loudest lines in context compression. The code-skeleton gate follows the skeletonization approach of Headroom (Apache-2.0), whose published headline is 20% fewer tokens for coding agents and 60–95% fewer tokens for JSON, same answers. The estimator channel follows TokenPilot (arXiv:2606.17016), which reports up to 60% lower cost for long-session agents. Both figures are theirs, quoted as-is; this plugin ships no benchmark of its own and claims no reduction of its own. What it adds for DeepSeek Harness: choose a compression profile, set the Auto Compact trigger level and toggle code-skeleton compression from one settings section, with exact DeepSeek V4 tokenizer measurement, same-revision count verification, and fail-open behaviour that keeps the original tool results on unsupported models. Within a turn it supports skeletonized information compression with a low original-text retrieval rate; at the tail of a turn it supports a turn-tail intent summary implemented purely by content substitution; context content stays safe, and the whole process runs inside the official JSONL compression.",
+      "static": {
+        "version": "0.26.1",
+        "publishedAt": "2026-12-17T10:37:19.820Z",
+        "tarballBytes": 4097421,
+        "unpackedBytes": 14048197,
+        "registryUnpackedSize": 14048197,
+        "fileCount": 45,
+        "largestFiles": [
+          {
+            "path": "assets/deepseek-v4-vision-exp/tokenizer.json",
+            "bytes": 6367257
+          },
+          {
+            "path": "assets/deepseek-v4/tokenizer.json",
+            "bytes": 6367146
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 375112
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 4,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "@huggingface/tokenizers",
+          "js-yaml",
+          "dsh-reference-session-collector"
+        ],
+        "peerDepCount": 23,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 2,
+        "patchTargets": [
+          "context-compression-improved-bundle",
+          "context-compression-improved-estimator-catalog"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "medium",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [
+            "@huggingface/tokenizers"
+          ],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "4 个: @deepseek-ai/schemastery,@huggingface/tokenizers,js-yaml,dsh-reference-session-collector",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 21,
+      "npm": "dsh-thinking-levels",
+      "authorRepo": false,
+      "catalogName": "dsh-thinking-levels",
+      "owner": "drscrewdriver",
+      "repoUrl": "https://github.com/drscrewdriver/dsh-thinking-levels",
+      "category": "model",
+      "downloads30d": 277385,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 43,
+      "descriptionZh": "DSH 逐轮思考级别（reasoning_effort）控制：选择 Auto 即按近期工具调用历史自动调度 low/high/max，或手动固定线路档位（off/on/minimal/low/medium/high/xhigh/max），支持自定义线路映射、模型能力护栏与上下文窗口预设（64K–1M）；其逐模型能力卡片与另一独立插件 [dsh-llm-openai-completions](https://github.com/drscrewdriver/dsh-llm-openai-completions)（可在 dsh-market 安装）联动，让自定义 OpenAI 兼容网关（vLLM / LM Studio / 自托管）也能试用推理——卡片写入 llm-pi-ai 能力，适配器接管线路（compat.thinkingFormat），本插件自动维护接管列表。",
+      "descriptionEn": "Per-round thinking-level (reasoning_effort) control for DeepSeek Harness: pick Auto and it schedules low/high/max from the recent tool-call history, or fix a wire level (off/on/minimal/low/medium/high/xhigh/max) manually, with custom wire mapping, a model-aware capability guard, and context-window presets (64K–1M); its per-model capability card pairs with a separate plugin, [dsh-llm-openai-completions](https://github.com/drscrewdriver/dsh-llm-openai-completions) (installable from dsh-market), so custom OpenAI-compatible gateways (vLLM / LM Studio / self-hosted) can try reasoning — the card writes llm-pi-ai capabilities, the adapter drives the wire (compat.thinkingFormat), and this plugin auto-maintains the takeover list.",
+      "static": {
+        "version": "4.17.0",
+        "publishedAt": "2026-12-18T08:43:29.741Z",
+        "tarballBytes": 729074,
+        "unpackedBytes": 2429373,
+        "registryUnpackedSize": 2429373,
+        "fileCount": 105,
+        "largestFiles": [
+          {
+            "path": "lib/client.js.map",
+            "bytes": 816973
+          },
+          {
+            "path": "lib/client.js",
+            "bytes": 532987
+          },
+          {
+            "path": "CHANGELOG.md",
+            "bytes": 63431
+          }
+        ],
+        "hasSourceMap": true,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 2,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "zod"
+        ],
+        "peerDepCount": 9,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-thinking-levels"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "2 个: @deepseek-ai/schemastery,zod",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 22,
+      "npm": "dsh-m",
+      "authorRepo": false,
+      "catalogName": "dsh-m",
+      "owner": "iasiv5",
+      "repoUrl": "https://github.com/iasiv5/dsh-m",
+      "category": "market",
+      "downloads30d": 277310,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 37,
+      "descriptionZh": "DSH 的应用内插件市场：插件发现、安装、升级、开关与卸载一站完成，跟随 Web / Desktop 宿主 profile；4,000+ 条社区目录搭配可自定义精选清单，附 8 个 agent 工具与独立 dshm CLI，无需市场服务器或账号。",
+      "descriptionEn": "In-app plugin marketplace for DSH: plugin discovery, install, upgrade, toggle and uninstall in one panel for Web and Desktop host profiles, pairing a community catalog of 4,000+ entries with customizable curated lists, plus eight agent tools and a standalone dshm CLI, without a marketplace server or account.",
+      "static": {
+        "version": "0.13.2",
+        "publishedAt": "2026-12-18T03:21:37.756Z",
+        "tarballBytes": 465532,
+        "unpackedBytes": 1622441,
+        "registryUnpackedSize": 1622441,
+        "fileCount": 75,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 669995
+          },
+          {
+            "path": "lib/core/host-api.js",
+            "bytes": 62301
+          },
+          {
+            "path": "lib/core/profile-ops.js",
+            "bytes": 60859
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 3,
+        "deps": [
+          "semver",
+          "undici",
+          "yaml"
+        ],
+        "peerDepCount": 4,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dshm"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "npm run build"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "3 个: semver,undici,yaml",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 23,
+      "npm": "dsh-free-search",
+      "authorRepo": false,
+      "catalogName": "dsh-free-search",
+      "owner": "DDDMUC",
+      "repoUrl": "https://github.com/DDDMUC/dsh-free-search",
+      "category": "browser",
+      "downloads30d": 267008,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 2188,
+      "descriptionZh": "DSH 免费搜索插件，共 42 个引擎：6 个免 key 引擎（DuckDuckGo、Bing、SearXNG、Degoog、AnySearch）、6 个 key 与免 key 双档引擎（Exa、Tavily、Keenable、Firecrawl、Parallel、You.com）、5 个 HTML 搜索页，以及从 Brave、百度到知乎、OpenAI、Claude 的各类需 key 供应商。支持失败分类回退与冷却、多 key 轮换、引擎白名单、可增删的回退链、中英语言池、Multi 并发合并、12 个 MCP 工具与独立 stdio server，设置页可按引擎填写 key。",
+      "descriptionEn": "Free web search for DSH with 42 engines: 6 keyless (DuckDuckGo, Bing, SearXNG, Degoog, AnySearch), 6 key-or-keyless tiers (Exa, Tavily, Keenable, Firecrawl, Parallel, You.com), 5 HTML search pages, and keyed providers from Brave and Baidu to Zhihu, OpenAI and Claude. Failure-classified failover with cooldown and key rotation, allowlist switching, an editable fallback chain, zh/en language pools, Multi concurrent merge, 12 MCP tools and a standalone stdio server, with per-engine keys in settings.",
+      "static": {
+        "version": "1.3.4",
+        "publishedAt": "2026-12-17T17:34:41.984Z",
+        "tarballBytes": 502731,
+        "unpackedBytes": 1684204,
+        "registryUnpackedSize": 1684204,
+        "fileCount": 94,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 522864
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 262980
+          },
+          {
+            "path": "lib/research.js",
+            "bytes": 81245
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 9,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "web-search-free"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 2,
+          "warningCount": 0,
+          "errors": [
+            "bin:dsh-free-search-mcp 路径不应以 ./ 开头",
+            "bin:dsh-free-search 路径不应以 ./ 开头"
+          ],
+          "warnings": [],
+          "issues": [
+            {
+              "status": "error",
+              "name": "bin:dsh-free-search-mcp 路径不应以 ./ 开头",
+              "detail": "./bin/mcp.js",
+              "fix": "改为 bin/mcp.js（否则 npm 发布时会移除该 bin）"
+            },
+            {
+              "status": "error",
+              "name": "bin:dsh-free-search 路径不应以 ./ 开头",
+              "detail": "./bin/restore.js",
+              "fix": "改为 bin/restore.js（否则 npm 发布时会移除该 bin）"
+            }
+          ],
+          "toolchainCaveats": [
+            {
+              "code": "bin-dotslash-normalized-by-npm",
+              "count": 2,
+              "note": "tarball 内 package.json 含 ./ 前缀，但 npm registry packument 已自动规范化保留该 bin"
+            }
+          ]
+        },
+        "staticStatus": "fail"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 24,
+      "npm": "cc-safety-net",
+      "authorRepo": false,
+      "catalogName": "cc-safety-net",
+      "owner": "kenryu42",
+      "repoUrl": "https://github.com/kenryu42/cc-safety-net",
+      "category": "security",
+      "downloads30d": 256874,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 2254,
+      "descriptionZh": "执行前守卫，在工具调用运行前拦截破坏性 Git 与文件系统命令，以及对 SSH 密钥、.env 等机密文件的访问。",
+      "descriptionEn": "Pre-execution guard that blocks destructive Git and filesystem commands and access to secrets such as SSH keys and .env files before a tool call runs.",
+      "static": {
+        "version": "2.10.0",
+        "publishedAt": "2026-12-17T03:02:38.329Z",
+        "tarballBytes": 701112,
+        "unpackedBytes": 2294412,
+        "registryUnpackedSize": 2294412,
+        "fileCount": 24,
+        "largestFiles": [
+          {
+            "path": "dist/cli.js",
+            "bytes": 541166
+          },
+          {
+            "path": "dist/bin/hook.js",
+            "bytes": 418817
+          },
+          {
+            "path": "dist/chunks/index-tv9qy6hm.js",
+            "bytes": 402537
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 2,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./dist/deepseek-harness/cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "cc-safety-net"
+        ],
+        "hasClientDeclared": false,
+        "clientEntry": null,
+        "hasClientFile": false,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 25,
+      "npm": "dsh-mnemon",
+      "authorRepo": false,
+      "catalogName": "dsh-mnemon",
+      "owner": "omdsh-dev",
+      "repoUrl": "https://github.com/omdsh-dev/dsh-mnemon",
+      "category": "memory",
+      "downloads30d": 245833,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 1282,
+      "descriptionZh": "由 Mnemon 驱动的 DeepSeek Harness（DSH）跨 Agent、本地优先的持久记忆插件。它可在支持 Mnemon 的 Agent 之间共享长期记忆，并提供运行时记忆、可检索项目档案、语义召回、知识图谱和 Sidebar UI。",
+      "descriptionEn": "Cross-agent, local-first persistent memory plugin for DeepSeek Harness (DSH), powered by Mnemon. It shares long-term memory across Mnemon-enabled agents and adds runtime memory, searchable project documents, semantic recall, knowledge graph, and a Sidebar UI.",
+      "static": {
+        "version": "0.5.71",
+        "publishedAt": "2026-12-17T18:33:54.685Z",
+        "tarballBytes": 683049,
+        "unpackedBytes": 2773323,
+        "registryUnpackedSize": 2773323,
+        "fileCount": 95,
+        "largestFiles": [
+          {
+            "path": "lib/client.js",
+            "bytes": 1346302
+          },
+          {
+            "path": "lib/index.js",
+            "bytes": 948166
+          },
+          {
+            "path": "lib/runtime-n9n3jqyw.js",
+            "bytes": 92496
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 23,
+        "deps": [
+          "@deepseek-ai/cosmokit",
+          "@deepseek-ai/schemastery",
+          "dsh-mnemon-provider-byterover",
+          "dsh-mnemon-provider-hindsight",
+          "dsh-mnemon-provider-holographic",
+          "dsh-mnemon-provider-honcho",
+          "dsh-mnemon-provider-mem0",
+          "dsh-mnemon-provider-mnemon-native",
+          "dsh-mnemon-provider-openviking",
+          "dsh-mnemon-provider-retaindb",
+          "dsh-mnemon-provider-supermemory",
+          "dsh-mnemon-source-documents",
+          "dsh-mnemon-source-memory-spaces",
+          "dsh-mnemon-source-runtime",
+          "dsh-mnemon-source-skills",
+          "dsh-mnemon-strategy-auto-capture",
+          "dsh-mnemon-strategy-default-three-tier",
+          "dsh-mnemon-strategy-general",
+          "dsh-mnemon-strategy-light-context",
+          "dsh-mnemon-strategy-scoped",
+          "fflate",
+          "yaml",
+          "zod"
+        ],
+        "peerDepCount": 5,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 11,
+        "patchTargets": [
+          "mnemon-bundle",
+          "mnemon",
+          "mnemon-source-runtime",
+          "mnemon-source-documents",
+          "mnemon-source-memory-spaces",
+          "mnemon-source-skills",
+          "mnemon-strategy-default-three-tier",
+          "mnemon-strategy-general",
+          "mnemon-strategy-auto-capture",
+          "mnemon-strategy-light-context",
+          "mnemon-strategy-scoped"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "23 个: @deepseek-ai/cosmokit,@deepseek-ai/schemastery,dsh-mnemon-provider-byterover,dsh-mnemon-provider-hindsight,dsh-mnemon-provider-holographic,dsh-mnemon-provider-honcho,dsh-mnemon-provider-mem0,dsh-mnemon-provider-mnemon-native,dsh-mnemon-provider-openviking,dsh-mnemon-provider-retaindb,dsh-mnemon-provider-supermemory,dsh-mnemon-source-documents,dsh-mnemon-source-memory-spaces,dsh-mnemon-source-runtime,dsh-mnemon-source-skills,dsh-mnemon-strategy-auto-capture,dsh-mnemon-strategy-default-three-tier,dsh-mnemon-strategy-general,dsh-mnemon-strategy-light-context,dsh-mnemon-strategy-scoped,fflate,yaml,zod",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 26,
+      "npm": "@liustack/modlens",
+      "authorRepo": false,
+      "catalogName": "modlens",
+      "owner": "liustack",
+      "repoUrl": "https://github.com/liustack/modlens",
+      "category": "vision",
+      "downloads30d": 245497,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 5195,
+      "descriptionZh": "为纯文本模型架起视觉桥梁：粘贴图片，输出结构化 JSON 证据（OCR、版面、语义）。",
+      "descriptionEn": "Vision bridge for text-only models: paste an image, get structured JSON evidence (OCR, layout, semantics).",
+      "static": {
+        "version": "3.28.1",
+        "publishedAt": "2026-12-08T10:03:02.858Z",
+        "tarballBytes": 322636,
+        "unpackedBytes": 826492,
+        "registryUnpackedSize": 826492,
+        "fileCount": 35,
+        "largestFiles": [
+          {
+            "path": "dist/main.js",
+            "bytes": 200624
+          },
+          {
+            "path": "CHANGELOG.md",
+            "bytes": 148173
+          },
+          {
+            "path": "dsh/index.js",
+            "bytes": 120582
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 2,
+        "deps": [
+          "commander",
+          "undici"
+        ],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "modlens"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "dsh/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "2 个: commander,undici",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 27,
+      "npm": "dsh-ops",
+      "authorRepo": false,
+      "catalogName": "dsh-ops",
+      "owner": "T-Auto",
+      "repoUrl": "https://github.com/T-Auto/dsh-ops",
+      "category": "tools",
+      "downloads30d": 235439,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 6408,
+      "descriptionZh": "为 Windows 的 DSH 提供 bash、PowerShell 7 及 Rust 高性能工具，减少 token 消耗。",
+      "descriptionEn": "Provides bash, PowerShell 7, and high-performance Rust tools for DSH on Windows to reduce token usage.",
+      "static": {
+        "version": "0.5.8",
+        "publishedAt": "2026-12-15T03:31:47.674Z",
+        "tarballBytes": 71384835,
+        "unpackedBytes": 141232353,
+        "registryUnpackedSize": 141232353,
+        "fileCount": 1167,
+        "largestFiles": [
+          {
+            "path": "runtime/win32-x64/niubash/niu.exe",
+            "bytes": 14545408
+          },
+          {
+            "path": "runtime/linux-x64/dsh-ops-worker",
+            "bytes": 5781480
+          },
+          {
+            "path": "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/bin/git.exe",
+            "bytes": 5255680
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [
+          "runtime/win32-x64/bash-ipc/opsipc.dll",
+          "runtime/win32-x64/bash-ipc/opsnt.dll",
+          "runtime/win32-x64/dsh-ops-worker.exe",
+          "runtime/win32-x64/niubash/niu.exe",
+          "runtime/win32-x64/niubash/winuxcmd/bin/bash.exe",
+          "runtime/win32-x64/niubash/winuxcmd/bin/sh.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/awk.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/gawk.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/libgcc_s_dw2-1.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/libgmp-10.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/libmpfr-6.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/libncurses6.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/gawk/libreadline8.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/bin/git-shell.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/bin/git.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/bin/headless-git.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/bin/scalar.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-credential-wincred.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-daemon.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-http-backend.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-http-fetch.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-http-push.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-imap-send.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-receive-pack.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-remote-ftp.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-remote-ftps.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-remote-http.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-remote-https.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-sh-i18n--envsubst.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-shell.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-upload-archive.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git-upload-pack.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/git.exe",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/libcurl.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/libexpat.dll",
+          "runtime/win32-x64/niubash/winuxcmd/opt/niugit/mingw64/libexec/git-core/z.dll",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/awk.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/bash.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/fd.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/gawk.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/git.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/niu-shim.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/rg.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/sh.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/winuxcmd-shim.exe",
+          "runtime/win32-x64/niubash/winuxcmd/usr/bin/winuxcmd.exe"
+        ],
+        "depCount": 1,
+        "deps": [
+          "semver"
+        ],
+        "peerDepCount": 2,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-ops"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "high",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 1,
+          "errors": [],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "1 个: semver",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "warn"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 28,
+      "npm": "dsh-cheso-design",
+      "authorRepo": false,
+      "catalogName": "dsh-cheso-design#ppt-poster-video-image-motion",
+      "owner": "cheso-ai-platform",
+      "repoUrl": "https://github.com/cheso-ai-platform/dsh-cheso-design",
+      "category": "tools",
+      "downloads30d": 217571,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 59,
+      "descriptionZh": "使用腾讯Cheso创意平台，让每一个灵感都能轻松化为PPT、图片、海报、视频与动效等创意作品——从智能生成到团队协作，一站式搞定。",
+      "descriptionEn": "Turn your ideas, files, and research into stunning presentations, image, posters, videos, motion and more. Create, edit, and share with Cheso.",
+      "static": {
+        "version": "0.1.11",
+        "publishedAt": "2026-12-18T09:40:57.346Z",
+        "tarballBytes": 1670671,
+        "unpackedBytes": 2250906,
+        "registryUnpackedSize": 2250906,
+        "fileCount": 33,
+        "largestFiles": [
+          {
+            "path": "docs/previews/cheso-gallery-en.webp",
+            "bytes": 571998
+          },
+          {
+            "path": "docs/previews/cheso-gallery-zh.webp",
+            "bytes": 570670
+          },
+          {
+            "path": "lib/client.js.map",
+            "bytes": 240997
+          }
+        ],
+        "hasSourceMap": true,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 2,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "cheso"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "lib/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 29,
+      "npm": "ds-harness-remote",
+      "authorRepo": false,
+      "catalogName": "ds-harness-remote",
+      "owner": "liguobao",
+      "repoUrl": "https://github.com/liguobao/ds-harness-remote",
+      "category": "remote",
+      "downloads30d": 215617,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 4819,
+      "descriptionZh": "通过端到端加密通道远程访问 DeepSeek Harness 及兼容的编码工作区，支持自适应 Relay/WebRTC 传输、设备授权、工作区文件、只读预览、终端和可选的 Codex Remote。",
+      "descriptionEn": "Multi-device remote access for DeepSeek Harness and supported coding workspaces through an end-to-end encrypted channel, with adaptive Relay/WebRTC transport, device authorization, workspace files, read-only previews, terminals, and optional Codex Remote.",
+      "static": {
+        "version": "0.6.11",
+        "publishedAt": "2026-12-13T10:28:20.653Z",
+        "tarballBytes": 1274823,
+        "unpackedBytes": 6270758,
+        "registryUnpackedSize": 6270758,
+        "fileCount": 21,
+        "largestFiles": [
+          {
+            "path": "dist/index.js",
+            "bytes": 5461017
+          },
+          {
+            "path": "dist/client.js",
+            "bytes": 745055
+          },
+          {
+            "path": "icon.png",
+            "bytes": 19417
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 6,
+        "deps": [
+          "@deepseek-ai/schemastery",
+          "qrcode",
+          "zod",
+          "ws",
+          "@xterm/headless",
+          "@xterm/addon-serialize"
+        ],
+        "peerDepCount": 12,
+        "optionalDepCount": 1,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "ds-harness-remote"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "dist/client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 1,
+          "warningCount": 1,
+          "errors": [
+            "bin:ds-harness-remote 路径不应以 ./ 开头"
+          ],
+          "warnings": [
+            "运行时 dependencies"
+          ],
+          "issues": [
+            {
+              "status": "error",
+              "name": "bin:ds-harness-remote 路径不应以 ./ 开头",
+              "detail": "./bin/ds-harness-remote.js",
+              "fix": "改为 bin/ds-harness-remote.js（否则 npm 发布时会移除该 bin）"
+            },
+            {
+              "status": "warn",
+              "name": "运行时 dependencies",
+              "detail": "6 个: @deepseek-ai/schemastery,qrcode,zod,ws,@xterm/headless,@xterm/addon-serialize",
+              "fix": "确认可安装，或改为 build 时 bundle"
+            }
+          ],
+          "toolchainCaveats": [
+            {
+              "code": "bin-dotslash-normalized-by-npm",
+              "count": 1,
+              "note": "tarball 内 package.json 含 ./ 前缀，但 npm registry packument 已自动规范化保留该 bin"
+            }
+          ]
+        },
+        "staticStatus": "fail"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": 30,
+      "npm": "dsh-whale-widget",
+      "authorRepo": false,
+      "catalogName": "DeepSeek-Balance-Whale-Widget",
+      "owner": "MeteorNOX",
+      "repoUrl": "https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget",
+      "category": "ui",
+      "downloads30d": 210224,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 7672,
+      "descriptionZh": "右下角常驻的小鲸鱼挂件：余额、今日已用与每轮对话消耗（含峰谷价），余额预警与今日预算的泡泡内容都可编辑；泡泡点击序列模块化自定义，支持并列加权 A/B、随机台词与随机图片；内置 30+ 厂商模板（OpenAI / OpenRouter / Kimi / 硅基流动 / 方舟 / 智谱 / MiniMax 等），按模型查余额与订阅额度；另有任务结束音效、导入音频、自定义角色与资源管理。数据全在本机，无遥测。",
+      "descriptionEn": "A fixed-corner whale widget for the DSH web GUI — balance, today's usage and per-turn cost with peak/off-peak pricing, editable balance-alert and daily-budget bubbles, a module-based custom bubble queue with A/B weighted choices and random lines or images, 30+ vendor templates (OpenAI, OpenRouter, Kimi, SiliconFlow, Ark, Zhipu, MiniMax and more) with per-model balance and subscription quota, plus task-end sound, imported audio, custom roles and a resource manager. Local-only, no telemetry.",
+      "static": {
+        "version": "0.4.3",
+        "publishedAt": "2026-12-15T07:00:57.955Z",
+        "tarballBytes": 5709062,
+        "unpackedBytes": 7228027,
+        "registryUnpackedSize": 7228027,
+        "fileCount": 24,
+        "largestFiles": [
+          {
+            "path": "assets/bubble-money1.gif",
+            "bytes": 2704365
+          },
+          {
+            "path": "assets/whale-widget.js",
+            "bytes": 1142585
+          },
+          {
+            "path": "assets/DSH2.png",
+            "bytes": 809921
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "dsh-whale-widget"
+        ],
+        "hasClientDeclared": false,
+        "clientEntry": null,
+        "hasClientFile": false,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {},
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": false
+      }
+    },
+    {
+      "rank": null,
+      "npm": "@metal-huang/dsh-workspace-split",
+      "authorRepo": true,
+      "catalogName": "dsh-workspace-split#dsh-workspace-split",
+      "owner": "metal-huang",
+      "repoUrl": "https://github.com/metal-huang/dsh-workspace-split/tree/main/packages/dsh-workspace-split",
+      "category": "ui",
+      "downloads30d": 1336,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 7,
+      "descriptionZh": "多会话实时分屏网格（最高 5×6），支持拖动分隔条、每格独立输入与附件、模型与权限切换、格内审批与问答、Markdown/KaTeX 渲染及布局持久化。",
+      "descriptionEn": "Split grid of live sessions (up to 5x6) with draggable dividers, per-tile composer with attachments, model and permission controls, inline approvals, Markdown/KaTeX rendering, and persistent layout.",
+      "static": {
+        "version": "0.1.18",
+        "publishedAt": "2026-11-28T02:06:23.054Z",
+        "tarballBytes": 148270,
+        "unpackedBytes": 511063,
+        "registryUnpackedSize": 511063,
+        "fileCount": 7,
+        "largestFiles": [
+          {
+            "path": "client.js",
+            "bytes": 508180
+          },
+          {
+            "path": "package.json",
+            "bytes": 1624
+          },
+          {
+            "path": "index.js",
+            "bytes": 371
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "workspace-split"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "node build.mjs"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1513.6,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1433,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2090.5,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1659.9,
+        "turnOk": true,
+        "turnsMs": [
+          140.7,
+          52.2,
+          47.2
+        ],
+        "turnP50Ms": 52.2,
+        "turnMaxMs": 140.7,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 41.8,
+        "sdkBootDeltaMs": 45.9,
+        "turnDeltaMs": 5.7,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": null,
+      "npm": "dsh-prompt-wit",
+      "authorRepo": true,
+      "catalogName": "dsh-prompt-wit#dsh-prompt-wit",
+      "owner": "metal-huang",
+      "repoUrl": "https://github.com/metal-huang/dsh-prompt-wit/tree/main/packages/dsh-prompt-wit",
+      "category": "ui",
+      "downloads30d": 585,
+      "downloadsSource": "awesome-dsh-plugin (2026-12-17)",
+      "stars": 0,
+      "descriptionZh": "输入框里的上下文提示词补全（默认两步理解→补全，可切一步），内置四档风格、硬事实逐字保真、中英双轨模板、可编辑预览条、切会话结果保留与一键回退，不污染主会话。",
+      "descriptionEn": "Context-aware prompt completion in the composer (two-step or one-step) with four styles, verbatim fact fidelity, bilingual EN/ZH templates, editable preview bar, session-switch persistence, and one-click revert without dirtying the main session.",
+      "static": {
+        "version": "0.4.4",
+        "publishedAt": "2026-12-14T14:26:58.827Z",
+        "tarballBytes": 44628,
+        "unpackedBytes": 136606,
+        "registryUnpackedSize": 136606,
+        "fileCount": 12,
+        "largestFiles": [
+          {
+            "path": "client.js",
+            "bytes": 66951
+          },
+          {
+            "path": "index.js",
+            "bytes": 41123
+          },
+          {
+            "path": "src/prompts/instruction.js",
+            "bytes": 13884
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "prompt-wit"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "node build.mjs"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1423.3,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1434,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2161.9,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1627.7,
+        "turnOk": true,
+        "turnsMs": [
+          131.9,
+          47.9,
+          41.9
+        ],
+        "turnP50Ms": 47.9,
+        "turnMaxMs": 131.9,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 113.2,
+        "sdkBootDeltaMs": 13.7,
+        "turnDeltaMs": 1.4,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    },
+    {
+      "rank": null,
+      "npm": "dsh-session-recap",
+      "authorRepo": true,
+      "catalogName": "dsh-session-recap",
+      "owner": "metal-huang",
+      "repoUrl": "https://github.com/metal-huang/dsh-session-recap/tree/main/packages/dsh-session-recap",
+      "category": "session",
+      "downloads30d": null,
+      "downloadsSource": "api.npmjs.org last-month (2026-12-18)",
+      "stars": 0,
+      "descriptionZh": "",
+      "descriptionEn": "Pure Node.js fork-aware session recap, native SessionPanel section, sidebar fork tree nesting, and branch auto-naming for DeepSeek Harness (DSH).",
+      "static": {
+        "version": "0.1.0",
+        "publishedAt": "2026-12-18T09:43:14.934Z",
+        "tarballBytes": 52947,
+        "unpackedBytes": 183527,
+        "registryUnpackedSize": 183527,
+        "fileCount": 15,
+        "largestFiles": [
+          {
+            "path": "client.js",
+            "bytes": 67296
+          },
+          {
+            "path": "src/fork/rename.mjs",
+            "bytes": 29139
+          },
+          {
+            "path": "src/shared/lineage.mjs",
+            "bytes": 26719
+          }
+        ],
+        "hasSourceMap": false,
+        "hasNodeModulesInTarball": false,
+        "nativeBinaries": [],
+        "depCount": 0,
+        "deps": [],
+        "peerDepCount": 0,
+        "optionalDepCount": 0,
+        "hasDshBundle": true,
+        "patchPath": "./cordis.patch.yml",
+        "hasPatchFile": true,
+        "patchEntryCount": 1,
+        "patchTargets": [
+          "session-recap"
+        ],
+        "hasClientDeclared": true,
+        "clientEntry": "client.js",
+        "hasClientFile": true,
+        "nativeBuild": {
+          "risk": "none",
+          "hasInstallScript": false,
+          "lifecycleScripts": {
+            "prepare": "node build.mjs"
+          },
+          "nativeDeps": [],
+          "hasNativeScriptRef": false
+        },
+        "publishCheck": {
+          "errorCount": 0,
+          "warningCount": 0,
+          "errors": [],
+          "warnings": [],
+          "issues": [],
+          "toolchainCaveats": []
+        },
+        "staticStatus": "pass"
+      },
+      "runtime": {
+        "tested": true,
+        "installOk": true,
+        "installMs": 1460.6,
+        "pnpmIgnoredBuilds": false,
+        "installError": null,
+        "fileCheckIssues": [],
+        "fileCheckNotes": [],
+        "webDumpOk": true,
+        "webDumpLines": 1448,
+        "webDumpWarnings": [],
+        "webBootOk": true,
+        "webBootMs": 2093.4,
+        "webBootError": null,
+        "webRuntimeErrors": [],
+        "sdkInstallOk": true,
+        "sdkDumpOk": true,
+        "sdkDumpWarnings": [],
+        "sdkBootOk": true,
+        "sdkBootMs": 1621.8,
+        "turnOk": true,
+        "turnsMs": [
+          168.7,
+          78.9,
+          46.3
+        ],
+        "turnP50Ms": 78.9,
+        "turnMaxMs": 168.7,
+        "mockRequests": 3,
+        "sdkError": null,
+        "webBootDeltaMs": 44.7,
+        "sdkBootDeltaMs": 7.8,
+        "turnDeltaMs": 32.4,
+        "webDumpCompatFalsePositives": [],
+        "sdkDumpCompatFalsePositives": []
+      }
+    }
+  ]
+}

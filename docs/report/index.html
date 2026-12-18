@@ -1,0 +1,1447 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DSH 热门插件静态体检与隔离运行时延迟实测报告</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --surface: #ffffff;
+        --surface-alt: #f1f3f6;
+        --border: #dde2e8;
+        --border-strong: #c5cdd8;
+        --text: #161b22;
+        --text-muted: #525d6b;
+        --text-subtle: #6e7a8a;
+        --accent: #1d4ed8;
+        --accent-soft: #eff4ff;
+        --author: #7c3aed;
+        --author-soft: #f5f3ff;
+        --pass: #15803d;
+        --pass-bg: #ecfdf3;
+        --warn: #b45309;
+        --warn-bg: #fffbeb;
+        --fail: #b91c1c;
+        --fail-bg: #fef2f2;
+        --mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+        --sans:
+          system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        --radius: 8px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .wrap {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 24px 20px 56px;
+      }
+
+      header.hero {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 24px 28px;
+        margin-bottom: 18px;
+      }
+
+      .hero-top {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .subtitle {
+        margin: 0;
+        color: var(--text-muted);
+        max-width: 820px;
+      }
+
+      .meta-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+      }
+
+      .meta-strip span strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .btn-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .btn-link:hover {
+        background: var(--surface-alt);
+        text-decoration: none;
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .kpi {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+      }
+
+      .kpi-label {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-bottom: 4px;
+      }
+
+      .kpi-val {
+        font-size: 22px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+      }
+
+      .kpi-note {
+        margin-top: 4px;
+        font-size: 11.5px;
+        color: var(--text-subtle);
+        line-height: 1.4;
+      }
+
+      section.panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+        margin-bottom: 18px;
+      }
+
+      .panel-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px 16px;
+        margin-bottom: 14px;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 650;
+      }
+
+      .panel-sub {
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .tabs {
+        display: inline-flex;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px;
+        gap: 2px;
+      }
+
+      .tab-btn {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 11px;
+        border-radius: 5px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .tab-btn.active {
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      }
+
+      .chart-box {
+        width: 100%;
+        overflow-x: auto;
+      }
+
+      .chart-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-bottom: 8px;
+      }
+
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .swatch {
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        display: inline-block;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+
+      .controls input[type='search'],
+      .controls select {
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 13px;
+      }
+
+      .controls input[type='search'] {
+        min-width: 220px;
+        flex: 1 1 220px;
+      }
+
+      .count-pill {
+        font-size: 12px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        margin-left: auto;
+      }
+
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      thead th {
+        background: var(--surface-alt);
+        color: var(--text-muted);
+        font-weight: 600;
+        text-align: left;
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+        user-select: none;
+      }
+
+      thead th.sortable {
+        cursor: pointer;
+      }
+      thead th.sortable:hover {
+        color: var(--text);
+      }
+      thead th.num,
+      tbody td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+
+      tbody tr.data-row {
+        border-bottom: 1px solid var(--border);
+        cursor: pointer;
+      }
+      tbody tr.data-row:hover {
+        background: #f8fafc;
+      }
+      tbody tr.data-row.expanded {
+        background: var(--accent-soft);
+      }
+      tbody tr.data-row td {
+        padding: 8px 10px;
+        vertical-align: middle;
+      }
+
+      .pkg-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 200px;
+      }
+      .pkg-name-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .pkg-name {
+        font-family: var(--mono);
+        font-weight: 600;
+        font-size: 12.5px;
+      }
+      .pkg-ver {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-subtle);
+      }
+      .pkg-cat {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        font-family: var(--mono);
+        line-height: 1.5;
+        white-space: nowrap;
+      }
+      .badge-pass {
+        background: var(--pass-bg);
+        color: var(--pass);
+      }
+      .badge-warn {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .badge-fail {
+        background: var(--fail-bg);
+        color: var(--fail);
+      }
+      .badge-muted {
+        background: var(--surface-alt);
+        color: var(--text-muted);
+      }
+      .badge-author {
+        background: var(--author-soft);
+        color: var(--author);
+        border: 1px solid #ddd6fe;
+      }
+
+      tr.detail-row td {
+        padding: 0;
+        background: #fafbfc;
+        border-bottom: 1px solid var(--border-strong);
+      }
+
+      .detail-box {
+        padding: 16px 18px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 14px;
+      }
+
+      .detail-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 12px 14px;
+      }
+
+      .detail-card h3 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--text);
+      }
+
+      .kv-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12.5px;
+      }
+
+      .kv-list li {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 3px 0;
+        border-bottom: 1px dashed #edf0f3;
+      }
+      .kv-list li:last-child {
+        border-bottom: 0;
+      }
+      .kv-k {
+        color: var(--text-muted);
+        flex-shrink: 0;
+      }
+      .kv-v {
+        text-align: right;
+        font-family: var(--mono);
+        word-break: break-word;
+      }
+
+      .issue-list {
+        margin: 8px 0 0;
+        padding-left: 16px;
+        font-size: 12px;
+      }
+      .issue-list li {
+        margin-bottom: 4px;
+      }
+
+      .note-box {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 5px;
+        background: var(--warn-bg);
+        border: 1px solid #fde68a;
+        font-size: 12px;
+        color: #78350f;
+      }
+
+      .cmd-block {
+        margin-top: 8px;
+      }
+      .cmd-label {
+        font-size: 11.5px;
+        color: var(--text-muted);
+        margin-bottom: 3px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .cmd-pre {
+        margin: 0;
+        padding: 8px 10px;
+        background: #0f172a;
+        color: #e2e8f0;
+        border-radius: 5px;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .copy-btn {
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 4px;
+        padding: 2px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .copy-btn:hover {
+        background: var(--surface-alt);
+      }
+
+      .prose-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 16px;
+      }
+      .prose-block h3 {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .prose-block p,
+      .prose-block ul {
+        margin: 0 0 8px;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+      .prose-block ul {
+        padding-left: 18px;
+      }
+      .prose-block li {
+        margin-bottom: 5px;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 12px;
+        background: var(--surface-alt);
+        padding: 1px 4px;
+        border-radius: 3px;
+      }
+
+      .offline-banner {
+        display: none;
+        background: var(--warn-bg);
+        border: 1px solid #f59e0b;
+        border-radius: var(--radius);
+        padding: 14px 16px;
+        margin-bottom: 16px;
+        font-size: 13px;
+      }
+      .offline-banner.show {
+        display: block;
+      }
+
+      .delta-pos-hi {
+        color: var(--fail);
+        font-weight: 600;
+      }
+      .delta-pos-mid {
+        color: var(--warn);
+        font-weight: 600;
+      }
+      .delta-neutral {
+        color: var(--text-muted);
+      }
+      .delta-good {
+        color: var(--pass);
+      }
+
+      svg text {
+        font-family: var(--mono);
+      }
+      .svg-row {
+        cursor: pointer;
+      }
+      .svg-row:hover rect.bar-bg {
+        fill: #f1f5f9;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="hero">
+        <div class="hero-top">
+          <div>
+            <h1>DSH 热门插件静态体检与隔离运行时延迟实测报告</h1>
+            <p class="subtitle">
+              基于 <code>dsh-plugin-toolchain</code> 对
+              <code>awesome-dsh-plugin</code> 目录中 30 天下载量前 30 的 npm 社区插件及 3 个
+              <code>author-repo</code> 对照包执行离线打包体检与 DSH
+              无头隔离运行时基准测试的原始实测记录。
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <a class="btn-link" href="./data.json" target="_blank" rel="noopener">原始 data.json</a>
+            <a class="btn-link" href="./README.md" target="_blank" rel="noopener">Markdown 摘要</a>
+          </div>
+        </div>
+        <div class="meta-strip" id="env-strip">
+          <span>正在加载 <strong>data.json</strong>...</span>
+        </div>
+      </header>
+
+      <div class="offline-banner" id="offline-banner">
+        <strong>本地 file:// 加载提示：</strong>浏览器阻止了直接读取同目录
+        <code>./data.json</code>。可在仓库根目录运行
+        <code>npx serve docs/report</code> 访问，或手动选择本地
+        <code>docs/report/data.json</code> 文件载入：
+        <input type="file" id="file-picker" accept=".json" style="margin-left: 8px" />
+      </div>
+
+      <div class="kpi-grid" id="kpi-grid"></div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>运行时延迟与体积分布</h2>
+            <div class="panel-sub" id="chart-caption">
+              点击图表中任意插件条目可定位并展开下方明细行。
+            </div>
+          </div>
+          <div class="tabs" role="tablist">
+            <button class="tab-btn active" data-chart="webBoot" type="button">
+              Web 冷启动增量
+            </button>
+            <button class="tab-btn" data-chart="turnLatency" type="button">
+              Mock-LLM 单轮延迟
+            </button>
+            <button class="tab-btn" data-chart="sizeScatter" type="button">
+              解压体积 vs 启动增量
+            </button>
+          </div>
+        </div>
+        <div class="chart-legend" id="chart-legend"></div>
+        <div class="chart-box" id="chart-container"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>实测明细表</h2>
+            <div class="panel-sub">
+              点击任意行展开打包结构、<code>dsh-plugin-publish-check</code> 项、隔离延迟原始轮次与复现命令。
+            </div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <input
+            type="search"
+            id="search-input"
+            placeholder="搜索包名、分类、依赖或简介..."
+            aria-label="搜索插件"
+          />
+          <select id="group-filter" aria-label="样本分组">
+            <option value="all">全部样本 (33)</option>
+            <option value="community">社区 Top 30</option>
+            <option value="author">作者对照 author-repo (3)</option>
+          </select>
+          <select id="runtime-filter" aria-label="运行时筛选">
+            <option value="all">全部实测范围</option>
+            <option value="tested">已测运行时 (21)</option>
+            <option value="static-only">仅静态体检 (12)</option>
+          </select>
+          <select id="status-filter" aria-label="静态状态">
+            <option value="all">全部静态状态</option>
+            <option value="pass">pass（零提示）</option>
+            <option value="warn">warn（含警告）</option>
+            <option value="fail">fail（含报错）</option>
+          </select>
+          <select id="category-filter" aria-label="分类筛选">
+            <option value="all">全部分类</option>
+          </select>
+          <select id="sort-select" aria-label="排序字段">
+            <option value="downloads:desc">排序：30 天下载量（高→低）</option>
+            <option value="size:desc">排序：解压体积（大→小）</option>
+            <option value="size:asc">排序：解压体积（小→大）</option>
+            <option value="webDelta:desc">排序：Web 启动增量（高→低）</option>
+            <option value="webDelta:asc">排序：Web 启动增量（低→高）</option>
+            <option value="sdkDelta:desc">排序：SDK 启动增量（高→低）</option>
+            <option value="turnDelta:desc">排序：单轮延迟增量（高→低）</option>
+            <option value="deps:desc">排序：运行时依赖数（多→少）</option>
+            <option value="status:desc">排序：静态健康状态</option>
+          </select>
+          <span class="count-pill" id="row-count"></span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>排名</th>
+                <th>npm 包 / 分类</th>
+                <th class="num sortable" data-sort="downloads">30 天下载量</th>
+                <th class="num sortable" data-sort="size">解压体积</th>
+                <th class="num sortable" data-sort="deps">依赖</th>
+                <th class="sortable" data-sort="status">静态体检</th>
+                <th>原生 / 构建</th>
+                <th class="num sortable" data-sort="webDelta">Web 启动增量</th>
+                <th class="num sortable" data-sort="sdkDelta">SDK 启动增量</th>
+                <th class="num sortable" data-sort="turnDelta">单轮 p50 增量</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>方法论、工具链自查记录与已知局限</h2>
+        </div>
+        <div class="prose-grid">
+          <div class="prose-block">
+            <h3>样本筛选与测量口径</h3>
+            <ul>
+              <li>
+                <strong>静态样本（阶段 A）</strong>：从
+                <code>awesome-dsh-plugin.com/plugins.json</code>（2026-12-17 快照，共 16,186
+                条收录、8,601 个 npm 包）中按 30 天滚动合并下载量（npmjs.org + npmmirror）降序去重取前
+                30 个社区包；另纳入工具链作者本人的 3 个已发布包（<code>author-repo</code>）执行相同脚本与流程。
+              </li>
+              <li>
+                <strong>隔离运行时（阶段 B）</strong>：从社区前 30 中排除 tarball 内嵌原生可执行/DLL
+                二进制的 2 个高风险包（<code>dsh-remote</code>、<code>dsh-ops</code>），按下载量顺选前 18
+                个社区包及 3 个 <code>author-repo</code> 对照包，共 21 个包逐一在独立临时
+                <code>DSH_HOME</code> 与独立临时 <code>PNPM_HOME</code> 中实测。
+              </li>
+              <li>
+                <strong>空载基线</strong>：3 次独立全新隔离 <code>DSH_HOME</code> 取中位数。全部运行均设置
+                <code>ELECTRON_RUN_AS_NODE=1</code> 与 <code>dsh-llm-mock</code> 本地回环服务，不触碰用户真实
+                <code>~/.dsh</code> 或 <code>%APPDATA%</code>，测完即调用 <code>safeRemoveHome</code> 清理。
+              </li>
+            </ul>
+          </div>
+
+          <div class="prose-block">
+            <h3>工具链自查记录（生态扫描暴露的自身短板）</h3>
+            <ul>
+              <li>
+                <code>dsh-plugin-publish-check</code> 将 <code>package.json#files</code> 的
+                <code>!</code> 排除规则当成普通路径校验，对 <code>dsh-agent-compare</code> 产生 10 条误报。
+              </li>
+              <li>
+                <code>dsh-plugin-publish-check</code> 对 <code>bin</code> 路径 <code>./</code> 前缀一律报
+                <code>error</code>；本次实测 4 个由 npm 10.9–11.19 发布的包在 registry packument 中均已被自动规范化并保留
+                <code>bin</code>。
+              </li>
+              <li>
+                <code>dsh-plugin-publish-check</code> 的 <code>--pack</code> 模式执行
+                <code>npm pack --dry-run --json</code> 未带 <code>--ignore-scripts</code>，且尚无体积膨胀、
+                <code>node_modules/</code> 入包及 <code>install/postinstall</code> 生命周期脚本检测。
+              </li>
+              <li>
+                <code>dsh-plugin-compat</code> 的 <code>extractWarnings</code> 对 <code>stdout</code> 与
+                <code>stderr</code> 合并做 <code>/error:/i</code> 匹配，将 <code>dsh-windows-mcp</code>
+                合法配置键 <code>failOnStartupError: false</code> 误判为告警；且 <code>dshTestedOn</code>
+                仍停留在 <code>0.2.x</code>，在 <code>0.3.0-rc.4</code> 返回 <code>WARN</code>。
+              </li>
+              <li>
+                <code>dsh-isolated-env</code> 的 <code>rmTreeWithRetry</code> 在 Windows 遇到子进程句柄短暂
+                <code>EBUSY</code> 时会先删掉 <code>.dsh-isolated-env-owner.json</code>，导致残留目录失去所有权标记；直接调用
+                <code>createTempHome</code> 时若未配合 <code>acquireSlot</code>，并发 <code>sweep()</code>
+                可能提前清理在用目录。
+              </li>
+            </ul>
+          </div>
+
+          <div class="prose-block">
+            <h3>已知局限与本地复现</h3>
+            <ul>
+              <li>
+                阶段 B 中每个插件执行 1 次独立冷安装与 1 轮 Web 启动 + 1 轮 SDK 启动（内含 3 次
+                Mock-LLM 对话），<code>±5 ms</code> 以内的单轮差值落在系统调度噪声区间内。例如
+                <code>dsh-session-recap</code> 三轮原始值为 <code>[168.7, 78.9, 46.3] ms</code>，单次抖动推高了
+                3 值中位数；<code>billion-context</code> 三轮为 <code>[308.8, 68.9, 77.6] ms</code>，三轮均高于基线。
+              </li>
+              <li>
+                <code>dsh-agent-compare@4.0.0</code> 在 <code>0.3.0-rc.4</code> 安装失败源于该包在
+                <code>engines.dsh</code> 中显式限定版本上限为 <code>0.3.0-rc.2</code>，属于 DSH 0.3
+                版本守卫的正常拒绝行为。
+              </li>
+              <li>
+                本次仅测量无头 CLI 启动与空对话轮次，不包含浏览器端 React 渲染、WebGL/Canvas
+                开销或需要外部凭据的真实工具调用路径。
+              </li>
+            </ul>
+            <div class="cmd-block">
+              <div class="cmd-label">
+                <span>本地完整复现命令（需安装 DSH CLI，默认隔离临时目录）</span>
+                <button class="copy-btn" type="button" id="copy-full-repro">复制</button>
+              </div>
+              <pre class="cmd-pre" id="full-repro-cmd">node scripts/ecosystem-audit.mjs --top 30 --bench-limit 18 --baseline-runs 3 --turn-runs 3 --out docs/report/data.json</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const state = {
+        data: null,
+        chart: 'webBoot',
+        search: '',
+        group: 'all',
+        runtime: 'all',
+        status: 'all',
+        category: 'all',
+        sortKey: 'downloads',
+        sortDir: 'desc',
+        expanded: new Set(),
+      }
+
+      function esc(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;')
+      }
+
+      function safeHttpUrl(url) {
+        if (typeof url !== 'string') return ''
+        return /^https?:\/\//i.test(url.trim()) ? url.trim() : ''
+      }
+
+      function fmtInt(n) {
+        return typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('en-US') : '—'
+      }
+
+      function fmtBytes(bytes) {
+        if (typeof bytes !== 'number' || !Number.isFinite(bytes)) return '—'
+        if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MiB'
+        return (bytes / 1024).toFixed(1) + ' KiB'
+      }
+
+      function fmtDelta(ms, hiThreshold, midThreshold) {
+        if (typeof ms !== 'number' || !Number.isFinite(ms)) return '<span class="delta-neutral">—</span>'
+        const sign = ms > 0 ? '+' : ''
+        const text = `${sign}${ms.toFixed(1)} ms`
+        if (ms >= hiThreshold) return `<span class="delta-pos-hi">${text}</span>`
+        if (ms >= midThreshold) return `<span class="delta-pos-mid">${text}</span>`
+        if (ms <= 0) return `<span class="delta-good">${text}</span>`
+        return `<span class="delta-neutral">${text}</span>`
+      }
+
+      function statusWeight(s) {
+        if (s === 'fail') return 3
+        if (s === 'warn') return 2
+        if (s === 'pass') return 1
+        return 0
+      }
+
+      function renderEnvAndKpis(data) {
+        const env = data.environment || {}
+        const sum = data.summary || {}
+        const base = data.baseline || {}
+
+        document.getElementById('env-strip').innerHTML = [
+          `<span>DSH <strong>${esc(env.dshVersion || 'unknown')}</strong> (compat: ${esc(env.dshCompatVerdict || '-')})</span>`,
+          `<span>Node <strong>${esc(env.nodeVersion || '-')}</strong></span>`,
+          `<span>OS <strong>${esc(env.os || '-')}</strong></span>`,
+          `<span>目录快照 <strong>${esc(env.catalogUpdated || '-')}</strong> (${fmtInt(env.catalogNpmEntries)} npm / ${fmtInt(env.catalogTotalEntries)} 总收录)</span>`,
+          `<span>采样时间 <strong>${esc((data.generatedAt || '').slice(0, 19).replace('T', ' '))} UTC</strong></span>`,
+        ].join('')
+
+        const community = data.plugins.filter((p) => !p.authorRepo)
+        const realErrors = community.filter((p) => {
+          const pc = p.static?.publishCheck
+          if (!pc || pc.errorCount === 0) return false
+          const onlyNormalizedBin =
+            pc.toolchainCaveats?.some((c) => c.code === 'bin-dotslash-normalized-by-npm') &&
+            pc.errors.every((e) => e.includes('路径不应以 ./ 开头'))
+          return !onlyNormalizedBin
+        }).length
+
+        const kpis = [
+          {
+            label: '静态体检样本（社区 + 对照）',
+            val: `${sum.communityCount} + ${sum.authorControlCount}`,
+            note: `按 30 天下载量降序取前 ${sum.communityCount} 社区包，另附 ${sum.authorControlCount} 个 author-repo 对照。`,
+          },
+          {
+            label: '社区 Top 30 静态体检分布',
+            val: `${sum.staticPassCommunity} / ${sum.staticWarnCommunity} / ${sum.staticFailCommunity}`,
+            note: `通过 / 警告 / 原始报错；5 项原始报错中 4 项为 npm 已规范化的 ./bin，真实阻断缺陷 ${realErrors} 项（缺 shebang）。`,
+          },
+          {
+            label: '社区 Top 30 解压体积中位数',
+            val: fmtBytes((sum.medianUnpackedKBCommunity || 0) * 1024),
+            note: `零运行时依赖 ${sum.zeroDepCommunity}/${sum.communityCount} 个；直接 pre/postinstall 脚本 ${sum.withInstallScriptCommunity} 个；内嵌二进制高风险 ${sum.highNativeRiskCommunity} 个。`,
+          },
+          {
+            label: '隔离运行时实测（成功 / 参测）',
+            val: `${sum.runtimeWebBootOkTotal} / ${sum.runtimeTestedTotal}`,
+            note: `18 社区 + 3 作者对照；仅 dsh-agent-compare@4.0.0 因 engines.dsh<=0.3.0-rc.2 被版本守卫拒绝。`,
+          },
+          {
+            label: '空载基线中位数（3 次隔离）',
+            val: `${base.webBootMs ?? '—'} ms`,
+            note: `Web 冷启动 ${base.webBootMs ?? '—'} ms · SDK 启动 ${base.sdkBootMs ?? '—'} ms · Mock-LLM 单轮 p50 ${base.turnP50Ms ?? '—'} ms (max ${base.turnMaxMs ?? '—'} ms)。`,
+          },
+        ]
+
+        document.getElementById('kpi-grid').innerHTML = kpis
+          .map(
+            (k) => `
+          <div class="kpi">
+            <div class="kpi-label">${esc(k.label)}</div>
+            <div class="kpi-val">${esc(k.val)}</div>
+            <div class="kpi-note">${esc(k.note)}</div>
+          </div>`,
+          )
+          .join('')
+      }
+
+      function renderCharts(data) {
+        const legendEl = document.getElementById('chart-legend')
+        const boxEl = document.getElementById('chart-container')
+        const tested = data.plugins.filter((p) => p.runtime?.tested && p.runtime.webBootOk)
+        const base = data.baseline || {}
+
+        if (state.chart === 'webBoot') {
+          legendEl.innerHTML = `
+            <span class="legend-item"><i class="swatch" style="background:#2563eb"></i>社区插件 Web 冷启动增量 (ms)</span>
+            <span class="legend-item"><i class="swatch" style="background:#7c3aed"></i>author-repo 对照包</span>
+            <span class="legend-item">基线中位数：<strong>${base.webBootMs} ms</strong></span>`
+          const rows = [...tested].sort((a, b) => b.runtime.webBootDeltaMs - a.runtime.webBootDeltaMs)
+          const maxDelta = Math.max(100, ...rows.map((r) => r.runtime.webBootDeltaMs || 0))
+          const labelW = 240
+          const barW = 540
+          const rightPad = 95
+          const rowH = 26
+          const svgW = labelW + barW + rightPad
+          const svgH = rows.length * rowH + 26
+          const svgRows = rows
+            .map((r, i) => {
+              const y = i * rowH + 10
+              const val = r.runtime.webBootDeltaMs || 0
+              const w = Math.max(2, (Math.max(0, val) / maxDelta) * barW)
+              const fill = r.authorRepo ? '#7c3aed' : val >= 400 ? '#dc2626' : val >= 200 ? '#d97706' : '#2563eb'
+              const prefix = r.authorRepo ? '[A] ' : `#${r.rank} `
+              return `
+                <g class="svg-row" data-pkg="${esc(r.npm)}">
+                  <rect class="bar-bg" x="0" y="${y - 3}" width="${svgW}" height="${rowH - 2}" fill="transparent" rx="3"></rect>
+                  <text x="${labelW - 10}" y="${y + 13}" text-anchor="end" font-size="11.5" fill="#1e293b">${esc(prefix + r.npm)}</text>
+                  <rect x="${labelW}" y="${y + 2}" width="${w.toFixed(1)}" height="14" fill="${fill}" rx="3"></rect>
+                  <text x="${(labelW + w + 6).toFixed(1)}" y="${y + 13}" font-size="11" fill="#334155">+${val.toFixed(1)} ms</text>
+                </g>`
+            })
+            .join('')
+          boxEl.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:${svgW}px;display:block">
+            <line x1="${labelW}" y1="6" x2="${labelW}" y2="${svgH - 10}" stroke="#cbd5e1" stroke-width="1"/>
+            ${svgRows}
+          </svg>`
+        } else if (state.chart === 'turnLatency') {
+          legendEl.innerHTML = `
+            <span class="legend-item"><i class="swatch" style="background:#94a3b8"></i>3 轮对话 min–max 区间</span>
+            <span class="legend-item"><i class="swatch" style="background:#2563eb"></i>社区 p50 中位数</span>
+            <span class="legend-item"><i class="swatch" style="background:#7c3aed"></i>author-repo p50</span>
+            <span class="legend-item">空载基线 p50：<strong>${base.turnP50Ms} ms</strong>（虚线）</span>`
+          const rows = [...tested].sort((a, b) => (b.runtime.turnP50Ms || 0) - (a.runtime.turnP50Ms || 0))
+          const maxMs = Math.max(200, ...rows.map((r) => r.runtime.turnMaxMs || 0))
+          const labelW = 240
+          const plotW = 540
+          const rightPad = 125
+          const rowH = 26
+          const svgW = labelW + plotW + rightPad
+          const svgH = rows.length * rowH + 28
+          const xOf = (v) => labelW + (v / maxMs) * plotW
+          const baseLineX = xOf(base.turnP50Ms || 0)
+
+          const svgRows = rows
+            .map((r, i) => {
+              const y = i * rowH + 12
+              const turns = r.runtime.turnsMs || []
+              const minV = turns.length ? Math.min(...turns) : 0
+              const maxV = turns.length ? Math.max(...turns) : 0
+              const p50 = r.runtime.turnP50Ms || 0
+              const dotColor = r.authorRepo ? '#7c3aed' : p50 - (base.turnP50Ms || 0) >= 15 ? '#dc2626' : '#2563eb'
+              const prefix = r.authorRepo ? '[A] ' : `#${r.rank} `
+              const delta = r.runtime.turnDeltaMs
+              const deltaTxt = `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} ms`
+              return `
+                <g class="svg-row" data-pkg="${esc(r.npm)}">
+                  <rect class="bar-bg" x="0" y="${y - 4}" width="${svgW}" height="${rowH - 2}" fill="transparent" rx="3"></rect>
+                  <text x="${labelW - 10}" y="${y + 12}" text-anchor="end" font-size="11.5" fill="#1e293b">${esc(prefix + r.npm)}</text>
+                  <line x1="${xOf(minV).toFixed(1)}" y1="${y + 8}" x2="${xOf(maxV).toFixed(1)}" y2="${y + 8}" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+                  <circle cx="${xOf(p50).toFixed(1)}" cy="${y + 8}" r="4.5" fill="${dotColor}"/>
+                  <text x="${(xOf(maxV) + 8).toFixed(1)}" y="${y + 12}" font-size="11" fill="#334155">p50 ${p50.toFixed(1)} (${deltaTxt})</text>
+                </g>`
+            })
+            .join('')
+          boxEl.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:${svgW}px;display:block">
+            <line x1="${labelW}" y1="6" x2="${labelW}" y2="${svgH - 10}" stroke="#cbd5e1"/>
+            <line x1="${baseLineX.toFixed(1)}" y1="6" x2="${baseLineX.toFixed(1)}" y2="${svgH - 10}" stroke="#0f766e" stroke-dasharray="4 3" stroke-width="1.2"/>
+            ${svgRows}
+          </svg>`
+        } else {
+          legendEl.innerHTML = `
+            <span class="legend-item"><i class="swatch" style="background:#2563eb"></i>社区插件</span>
+            <span class="legend-item"><i class="swatch" style="background:#7c3aed"></i>author-repo 对照</span>
+            <span class="legend-item">横轴为对数解压体积（KiB），纵轴为 Web 冷启动增量（ms）</span>`
+          const padL = 56
+          const padR = 30
+          const padT = 20
+          const padB = 36
+          const svgW = 860
+          const svgH = 340
+          const plotW = svgW - padL - padR
+          const plotH = svgH - padT - padB
+          const logMin = Math.log10(100)
+          const logMax = Math.log10(100000)
+          const maxY = Math.max(1000, ...tested.map((r) => r.runtime.webBootDeltaMs || 0))
+          const xOf = (kb) => padL + ((Math.log10(Math.max(100, kb)) - logMin) / (logMax - logMin)) * plotW
+          const yOf = (ms) => padT + plotH - (Math.max(0, ms) / maxY) * plotH
+
+          const xTicks = [100, 500, 1024, 5120, 10240, 51200, 102400]
+          const yTicks = [0, 200, 400, 600, 800, 1000]
+          const grid = [
+            ...xTicks.map((kb) => {
+              const x = xOf(kb)
+              const lbl = kb >= 1024 ? `${Math.round(kb / 1024)}M` : `${kb}K`
+              return `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="#e2e8f0"/>
+                      <text x="${x.toFixed(1)}" y="${padT + plotH + 16}" text-anchor="middle" font-size="10.5" fill="#64748b">${lbl}</text>`
+            }),
+            ...yTicks.map((ms) => {
+              const y = yOf(ms)
+              return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL + plotW}" y2="${y.toFixed(1)}" stroke="#e2e8f0"/>
+                      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#64748b">+${ms}</text>`
+            }),
+          ].join('')
+
+          const labeled = new Set([
+            'billion-context',
+            'dsh-pet',
+            'dsh-better-sidebar',
+            'dsh-connect-workbuddy',
+            'dsh-prime-memory',
+            'dsh-prompt-wit',
+            'dsh-session-recap',
+            '@metal-huang/dsh-workspace-split',
+          ])
+
+          const pts = tested
+            .map((r) => {
+              const kb = (r.static?.unpackedBytes || 0) / 1024
+              const ms = r.runtime.webBootDeltaMs || 0
+              const cx = xOf(kb)
+              const cy = yOf(ms)
+              const color = r.authorRepo ? '#7c3aed' : '#2563eb'
+              const shortName = r.npm.replace('@metal-huang/', '')
+              const lbl = labeled.has(r.npm)
+                ? `<text x="${(cx + 7).toFixed(1)}" y="${(cy + 3).toFixed(1)}" font-size="10.5" fill="#334155">${esc(shortName)}</text>`
+                : ''
+              return `<g class="svg-row" data-pkg="${esc(r.npm)}">
+                <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.5" fill="${color}" fill-opacity="0.82" stroke="#ffffff" stroke-width="1.2">
+                  <title>${esc(r.npm)}: ${fmtBytes(r.static?.unpackedBytes)}, +${ms.toFixed(1)} ms</title>
+                </circle>
+                ${lbl}
+              </g>`
+            })
+            .join('')
+
+          boxEl.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:${svgW}px;display:block">
+            ${grid}
+            <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#94a3b8"/>
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94a3b8"/>
+            ${pts}
+          </svg>`
+        }
+
+        boxEl.querySelectorAll('.svg-row').forEach((el) => {
+          el.addEventListener('click', () => {
+            const pkg = el.getAttribute('data-pkg')
+            if (!pkg) return
+            state.expanded.add(pkg)
+            renderTable()
+            const row = document.querySelector(`tr.data-row[data-pkg="${CSS.escape(pkg)}"]`)
+            if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          })
+        })
+      }
+
+      function getFilteredSorted() {
+        const q = state.search.trim().toLowerCase()
+        const list = state.data.plugins.filter((p) => {
+          if (state.group === 'community' && p.authorRepo) return false
+          if (state.group === 'author' && !p.authorRepo) return false
+          if (state.runtime === 'tested' && !p.runtime?.tested) return false
+          if (state.runtime === 'static-only' && p.runtime?.tested) return false
+          if (state.status !== 'all' && p.static?.staticStatus !== state.status) return false
+          if (state.category !== 'all' && p.category !== state.category) return false
+          if (q) {
+            const hay = [
+              p.npm,
+              p.category,
+              p.owner,
+              p.descriptionZh,
+              p.descriptionEn,
+              ...(p.static?.deps || []),
+            ]
+              .join(' ')
+              .toLowerCase()
+            if (!hay.includes(q)) return false
+          }
+          return true
+        })
+
+        const dir = state.sortDir === 'asc' ? 1 : -1
+        const metric = (p) => {
+          switch (state.sortKey) {
+            case 'downloads':
+              return p.downloads30d ?? -1
+            case 'size':
+              return p.static?.unpackedBytes ?? -1
+            case 'deps':
+              return p.static?.depCount ?? -1
+            case 'status':
+              return statusWeight(p.static?.staticStatus)
+            case 'webDelta':
+              return p.runtime?.webBootDeltaMs ?? (dir === 1 ? 1e9 : -1e9)
+            case 'sdkDelta':
+              return p.runtime?.sdkBootDeltaMs ?? (dir === 1 ? 1e9 : -1e9)
+            case 'turnDelta':
+              return p.runtime?.turnDeltaMs ?? (dir === 1 ? 1e9 : -1e9)
+            default:
+              return p.downloads30d ?? -1
+          }
+        }
+        list.sort((a, b) => (metric(a) - metric(b)) * dir || a.npm.localeCompare(b.npm))
+        return list
+      }
+
+      function renderDetailRow(p) {
+        const s = p.static || {}
+        const r = p.runtime || {}
+        const pc = s.publishCheck || { issues: [], toolchainCaveats: [] }
+        const repoLink = safeHttpUrl(p.repoUrl)
+        const npmSpec = `${p.npm}@${s.version || 'latest'}`
+
+        const staticReproCmd = `npm pack ${npmSpec} && mkdir _pkg_audit && tar -xzf *.tgz -C _pkg_audit && npx dsh-plugin-publish-check check --dir _pkg_audit/package`
+        const benchReproCmd = `npx dsh-plugin-bench --config ./dsh-e2e.config.json --runs 3`
+
+        const issueHtml = pc.issues.length
+          ? `<ul class="issue-list">${pc.issues
+              .map(
+                (i) =>
+                  `<li><span class="badge badge-${i.status === 'error' ? 'fail' : 'warn'}">${esc(i.status)}</span> <strong>${esc(i.name)}</strong>${i.detail ? `：<code>${esc(i.detail)}</code>` : ''}</li>`,
+              )
+              .join('')}</ul>`
+          : '<div style="margin-top:8px;color:var(--pass);font-size:12px;">publish-check 零错误、零警告。</div>'
+
+        const caveatHtml = (pc.toolchainCaveats || []).length
+          ? `<div class="note-box"><strong>工具链口径注记：</strong>${pc.toolchainCaveats
+              .map((c) => esc(`${c.note}（${c.count} 项）`))
+              .join('；')}</div>`
+          : ''
+
+        let runtimeCardHtml = ''
+        if (!r.tested) {
+          const ex = (state.data.methodology?.excludedFromRuntime || []).find((e) => e.npm === p.npm)
+          runtimeCardHtml = `<p style="font-size:12.5px;color:var(--text-muted);margin:0;">本次未纳入阶段 B 隔离运行时测试。${
+            ex ? `原因：${esc(ex.reason)}。` : '原因：排在阶段 B 社区前 18 限额之外。'
+          }</p>`
+        } else if (!r.installOk) {
+          runtimeCardHtml = `
+            <ul class="kv-list">
+              <li><span class="kv-k">安装结果</span><span class="kv-v"><span class="badge badge-fail">失败 / 被拒</span></span></li>
+              <li><span class="kv-k">耗时</span><span class="kv-v">${r.installMs ?? '—'} ms</span></li>
+              <li><span class="kv-k">pnpm 忽略构建脚本</span><span class="kv-v">${r.pnpmIgnoredBuilds ? '是' : '否'}</span></li>
+            </ul>
+            <div class="note-box">${esc(r.installError || '安装失败')}</div>`
+        } else {
+          const fpNotes = [
+            ...(r.webDumpCompatFalsePositives || []),
+            ...(r.sdkDumpCompatFalsePositives || []),
+          ]
+          runtimeCardHtml = `
+            <ul class="kv-list">
+              <li><span class="kv-k">dsh plugin add 耗时</span><span class="kv-v">${r.installMs} ms</span></li>
+              <li><span class="kv-k">Web --dump-config</span><span class="kv-v">${r.webDumpOk ? 'OK' : 'FAIL'} · ${r.webDumpLines} 行 · ${(r.webDumpWarnings || []).length} 告警</span></li>
+              <li><span class="kv-k">Web 冷启动</span><span class="kv-v">${r.webBootMs} ms（${r.webBootDeltaMs >= 0 ? '+' : ''}${r.webBootDeltaMs} ms）</span></li>
+              <li><span class="kv-k">SDK --dump-config</span><span class="kv-v">${r.sdkDumpOk ? 'OK' : 'FAIL'} · ${(r.sdkDumpWarnings || []).length} 告警</span></li>
+              <li><span class="kv-k">SDK 初始化启动</span><span class="kv-v">${r.sdkBootMs} ms（${r.sdkBootDeltaMs >= 0 ? '+' : ''}${r.sdkBootDeltaMs} ms）</span></li>
+              <li><span class="kv-k">Mock-LLM 3 轮原始值</span><span class="kv-v">[${(r.turnsMs || []).join(', ')}] ms</span></li>
+              <li><span class="kv-k">单轮 p50 / max</span><span class="kv-v">${r.turnP50Ms} ms / ${r.turnMaxMs} ms（Δ ${r.turnDeltaMs >= 0 ? '+' : ''}${r.turnDeltaMs} ms）</span></li>
+              <li><span class="kv-k">Mock-LLM 请求数</span><span class="kv-v">${r.mockRequests} / 3 轮</span></li>
+            </ul>
+            ${
+              (r.sdkDumpWarnings || []).length
+                ? `<div class="note-box"><strong>SDK profile patch 差异：</strong>${r.sdkDumpWarnings.map(esc).join('<br>')}</div>`
+                : ''
+            }
+            ${
+              fpNotes.length
+                ? `<div class="note-box"><strong>compat 工具误报注记：</strong><code>extractWarnings</code> 曾将配置 stdout 中的 <code>${esc([...new Set(fpNotes)].join(', '))}</code> 误判为告警，核实真实 stderr 为空。</div>`
+                : ''
+            }`
+        }
+
+        return `
+          <tr class="detail-row">
+            <td colspan="10">
+              <div class="detail-box">
+                <div class="detail-card">
+                  <h3>包信息与静态结构</h3>
+                  <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-muted);">${esc(p.descriptionZh || p.descriptionEn || '无描述')}</p>
+                  <ul class="kv-list">
+                    <li><span class="kv-k">包版本 / 发布日期</span><span class="kv-v">${esc(s.version || '-')} · ${esc((s.publishedAt || '').slice(0, 10))}</span></li>
+                    <li><span class="kv-k">源码仓库</span><span class="kv-v">${repoLink ? `<a href="${esc(repoLink)}" target="_blank" rel="noopener">${esc(p.owner || p.catalogName)}</a>` : '—'}</span></li>
+                    <li><span class="kv-k">30 天下载 / Stars</span><span class="kv-v">${fmtInt(p.downloads30d)} · ★ ${fmtInt(p.stars)}</span></li>
+                    <li><span class="kv-k">Tarball / 解压体积</span><span class="kv-v">${fmtBytes(s.tarballBytes)} → ${fmtBytes(s.unpackedBytes)}（${fmtInt(s.fileCount)} 文件）</span></li>
+                    <li><span class="kv-k">dsh.bundle / patch</span><span class="kv-v">${s.hasDshBundle ? '是' : '否'} · ${esc(s.patchPath || '无')}（${s.patchEntryCount || 0} 节点）</span></li>
+                    <li><span class="kv-k">client 产物</span><span class="kv-v">${s.hasClientDeclared ? (s.hasClientFile ? esc(s.clientEntry || 'client.js') : '缺失') : '无 UI 声明'}</span></li>
+                    <li><span class="kv-k">打包标记</span><span class="kv-v">${[
+                      s.hasSourceMap ? '含 .map' : null,
+                      s.hasNodeModulesInTarball ? '含 node_modules/' : null,
+                      (s.nativeBinaries || []).length ? `${s.nativeBinaries.length} 个二进制` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '常规纯文本产物'}</span></li>
+                    <li><span class="kv-k">前 3 大文件</span><span class="kv-v">${(s.largestFiles || [])
+                      .map((f) => `${esc(f.path)} (${fmtBytes(f.bytes)})`)
+                      .join('<br>')}</span></li>
+                    <li><span class="kv-k">运行时 dependencies (${s.depCount ?? 0})</span><span class="kv-v">${(s.deps || []).length ? esc(s.deps.join(', ')) : '无'}</span></li>
+                  </ul>
+                </div>
+
+                <div class="detail-card">
+                  <h3>publish-check 体检与原生构建信号</h3>
+                  <ul class="kv-list">
+                    <li><span class="kv-k">原始错误 / 警告</span><span class="kv-v">${pc.errorCount ?? 0} error / ${pc.warningCount ?? 0} warn</span></li>
+                    <li><span class="kv-k">直接 install 脚本</span><span class="kv-v">${s.nativeBuild?.hasInstallScript ? '有' : '无'}</span></li>
+                    <li><span class="kv-k">原生 / 重型依赖标记</span><span class="kv-v">${(s.nativeBuild?.nativeDeps || []).length ? esc(s.nativeBuild.nativeDeps.join(', ')) : '无'}</span></li>
+                    <li><span class="kv-k">patch 目标节点</span><span class="kv-v">${(s.patchTargets || []).length ? esc(s.patchTargets.join(', ')) : '—'}</span></li>
+                  </ul>
+                  ${issueHtml}
+                  ${caveatHtml}
+                </div>
+
+                <div class="detail-card">
+                  <h3>DSH ${esc(state.data.environment?.dshVersion || '')} 隔离运行时与复现命令</h3>
+                  ${runtimeCardHtml}
+                  <div class="cmd-block">
+                    <div class="cmd-label">
+                      <span>静态打包体检复现</span>
+                      <button class="copy-btn" type="button" data-copy="${esc(staticReproCmd)}">复制</button>
+                    </div>
+                    <pre class="cmd-pre">${esc(staticReproCmd)}</pre>
+                  </div>
+                  <div class="cmd-block">
+                    <div class="cmd-label">
+                      <span>单插件延迟基准（dsh-plugin-bench）</span>
+                      <button class="copy-btn" type="button" data-copy="${esc(benchReproCmd)}">复制</button>
+                    </div>
+                    <pre class="cmd-pre">${esc(benchReproCmd)}</pre>
+                  </div>
+                </div>
+              </div>
+            </td>
+          </tr>`
+      }
+
+      function renderTable() {
+        const rows = getFilteredSorted()
+        document.getElementById('row-count').textContent = `显示 ${rows.length} / ${state.data.plugins.length}`
+        const tbody = document.getElementById('table-body')
+
+        tbody.innerHTML = rows
+          .map((p) => {
+            const s = p.static || {}
+            const r = p.runtime || {}
+            const isOpen = state.expanded.has(p.npm)
+            const rankHtml = p.authorRepo
+              ? '<span class="badge badge-author">author-repo</span>'
+              : `<span style="font-family:var(--mono);color:var(--text-muted)">#${p.rank}</span>`
+
+            const statusCls =
+              s.staticStatus === 'pass' ? 'badge-pass' : s.staticStatus === 'warn' ? 'badge-warn' : 'badge-fail'
+            const hasCaveat = (s.publishCheck?.toolchainCaveats || []).length > 0
+            const statusText =
+              s.staticStatus === 'pass'
+                ? 'pass'
+                : `${s.staticStatus} (${s.publishCheck?.errorCount || 0}E/${s.publishCheck?.warningCount || 0}W)`
+
+            const natRisk = s.nativeBuild?.risk || 'none'
+            const natBadge =
+              natRisk === 'high'
+                ? '<span class="badge badge-fail">high</span>'
+                : natRisk === 'medium'
+                  ? '<span class="badge badge-warn">medium</span>'
+                  : '<span class="badge badge-muted">none</span>'
+
+            let webCell = '<span class="delta-neutral">—</span>'
+            let sdkCell = '<span class="delta-neutral">—</span>'
+            let turnCell = '<span class="delta-neutral">—</span>'
+            if (r.tested) {
+              if (!r.installOk) {
+                webCell = '<span class="badge badge-warn">版本不兼容</span>'
+                sdkCell = '<span class="delta-neutral">—</span>'
+                turnCell = '<span class="delta-neutral">—</span>'
+              } else {
+                webCell = fmtDelta(r.webBootDeltaMs, 400, 200)
+                sdkCell = fmtDelta(r.sdkBootDeltaMs, 350, 150)
+                turnCell = fmtDelta(r.turnDeltaMs, 20, 8)
+              }
+            }
+
+            const mainRow = `
+              <tr class="data-row ${isOpen ? 'expanded' : ''}" data-pkg="${esc(p.npm)}">
+                <td>${rankHtml}</td>
+                <td>
+                  <div class="pkg-cell">
+                    <div class="pkg-name-line">
+                      <span class="pkg-name">${esc(p.npm)}</span>
+                      <span class="pkg-ver">v${esc(s.version || '-')}</span>
+                    </div>
+                    <span class="pkg-cat">${esc(p.category)} · ★ ${fmtInt(p.stars)}</span>
+                  </div>
+                </td>
+                <td class="num">${fmtInt(p.downloads30d)}</td>
+                <td class="num">${fmtBytes(s.unpackedBytes)}</td>
+                <td class="num">${s.depCount ?? '—'}</td>
+                <td>
+                  <span class="badge ${statusCls}">${esc(statusText)}</span>
+                  ${hasCaveat ? '<span class="badge badge-muted" title="含工具链口径注记，点击展开查看">注记</span>' : ''}
+                </td>
+                <td>${natBadge}</td>
+                <td class="num">${webCell}</td>
+                <td class="num">${sdkCell}</td>
+                <td class="num">${turnCell}</td>
+              </tr>`
+
+            return isOpen ? mainRow + renderDetailRow(p) : mainRow
+          })
+          .join('')
+
+        tbody.querySelectorAll('tr.data-row').forEach((tr) => {
+          tr.addEventListener('click', () => {
+            const pkg = tr.getAttribute('data-pkg')
+            if (state.expanded.has(pkg)) state.expanded.delete(pkg)
+            else state.expanded.add(pkg)
+            renderTable()
+          })
+        })
+
+        tbody.querySelectorAll('button.copy-btn').forEach((btn) => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation()
+            copyText(btn.getAttribute('data-copy') || '', btn)
+          })
+        })
+      }
+
+      function copyText(text, btn) {
+        const done = () => {
+          const prev = btn.textContent
+          btn.textContent = '已复制'
+          setTimeout(() => (btn.textContent = prev), 1400)
+        }
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(() => {})
+        }
+      }
+
+      function hydrate(data) {
+        state.data = data
+        document.getElementById('offline-banner').classList.remove('show')
+
+        const cats = [...new Set(data.plugins.map((p) => p.category))].sort()
+        const catSel = document.getElementById('category-filter')
+        catSel.innerHTML =
+          '<option value="all">全部分类</option>' +
+          cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')
+
+        renderEnvAndKpis(data)
+        renderCharts(data)
+        renderTable()
+      }
+
+      function wireControls() {
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'))
+            btn.classList.add('active')
+            state.chart = btn.getAttribute('data-chart')
+            if (state.data) renderCharts(state.data)
+          })
+        })
+
+        document.getElementById('search-input').addEventListener('input', (e) => {
+          state.search = e.target.value
+          if (state.data) renderTable()
+        })
+        document.getElementById('group-filter').addEventListener('change', (e) => {
+          state.group = e.target.value
+          if (state.data) renderTable()
+        })
+        document.getElementById('runtime-filter').addEventListener('change', (e) => {
+          state.runtime = e.target.value
+          if (state.data) renderTable()
+        })
+        document.getElementById('status-filter').addEventListener('change', (e) => {
+          state.status = e.target.value
+          if (state.data) renderTable()
+        })
+        document.getElementById('category-filter').addEventListener('change', (e) => {
+          state.category = e.target.value
+          if (state.data) renderTable()
+        })
+        document.getElementById('sort-select').addEventListener('change', (e) => {
+          const [k, d] = e.target.value.split(':')
+          state.sortKey = k
+          state.sortDir = d
+          if (state.data) renderTable()
+        })
+
+        document.querySelectorAll('thead th.sortable').forEach((th) => {
+          th.addEventListener('click', () => {
+            const key = th.getAttribute('data-sort')
+            if (state.sortKey === key) state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc'
+            else {
+              state.sortKey = key
+              state.sortDir = 'desc'
+            }
+            const sel = document.getElementById('sort-select')
+            const target = `${state.sortKey}:${state.sortDir}`
+            if ([...sel.options].some((o) => o.value === target)) sel.value = target
+            if (state.data) renderTable()
+          })
+        })
+
+        document.getElementById('copy-full-repro').addEventListener('click', (e) => {
+          copyText(document.getElementById('full-repro-cmd').textContent, e.target)
+        })
+
+        document.getElementById('file-picker').addEventListener('change', (e) => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          const reader = new FileReader()
+          reader.onload = () => {
+            try {
+              hydrate(JSON.parse(String(reader.result)))
+            } catch (err) {
+              alert('JSON 解析失败：' + err.message)
+            }
+          }
+          reader.readAsText(file)
+        })
+      }
+
+      wireControls()
+      fetch('./data.json')
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          return res.json()
+        })
+        .then(hydrate)
+        .catch(() => {
+          document.getElementById('offline-banner').classList.add('show')
+          document.getElementById('env-strip').innerHTML =
+            '<span>等待载入本地 <strong>data.json</strong>（或通过静态 HTTP 服务打开本页）</span>'
+        })
+    </script>
+  </body>
+</html>
