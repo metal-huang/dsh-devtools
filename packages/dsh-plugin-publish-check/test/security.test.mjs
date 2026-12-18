@@ -502,4 +502,42 @@ test('inspectTransitiveInstallScripts：深度触达 maxDepth 且仍有未扫描
   )
   assert.equal(diamondRes.scannedCount, 6)
   assert.equal(diamondRes.truncated, false)
+
+  // 共享中间节点回归：快深分支 a->b->c->d->x 与慢浅分支 slow->d->x 并发，按层 BFS 必须在深度 2 展开 d 并在深度 3 命中 x
+  const sharedMidDocs = {
+    a: { name: 'a', versions: { '1.0.0': { version: '1.0.0', dependencies: { b: '^1.0.0' } } } },
+    b: { name: 'b', versions: { '1.0.0': { version: '1.0.0', dependencies: { c: '^1.0.0' } } } },
+    c: { name: 'c', versions: { '1.0.0': { version: '1.0.0', dependencies: { d: '^1.0.0' } } } },
+    d: { name: 'd', versions: { '1.0.0': { version: '1.0.0', dependencies: { x: '^1.0.0' } } } },
+    slow: {
+      name: 'slow',
+      versions: { '1.0.0': { version: '1.0.0', dependencies: { d: '^1.0.0' } } },
+    },
+    x: {
+      name: 'x',
+      versions: {
+        '1.0.0': {
+          version: '1.0.0',
+          hasInstallScript: true,
+          scripts: { postinstall: 'echo shared-mid-hit' },
+        },
+      },
+    },
+  }
+  const sharedMidFetch = async (url) => {
+    const name = decodeURIComponent(String(url).split('/').pop())
+    if (name === 'slow') await new Promise((r) => setTimeout(r, 40))
+    const doc = sharedMidDocs[name]
+    if (!doc) return { ok: false, status: 404, json: async () => ({}) }
+    return { ok: true, status: 200, json: async () => doc }
+  }
+  const sharedMidRes = await inspectTransitiveInstallScripts(
+    { name: 'root-shared-mid', dependencies: { a: '^1.0.0', slow: '^1.0.0' } },
+    { maxDepth: 4, fetchImpl: sharedMidFetch },
+  )
+  assert.equal(sharedMidRes.scannedCount, 6)
+  assert.equal(sharedMidRes.hits.length, 1)
+  assert.equal(sharedMidRes.hits[0].name, 'x')
+  assert.equal(sharedMidRes.hits[0].depth, 3)
+  assert.equal(sharedMidRes.truncated, false)
 })

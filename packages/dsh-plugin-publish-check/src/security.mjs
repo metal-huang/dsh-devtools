@@ -553,7 +553,7 @@ function enqueueDeps(verObj, parentPath, nextDepth, parentOptional, state) {
       const edgeKey = `${norm.name}::${norm.range}`
       if (state.seenEdges.has(edgeKey)) continue
       state.seenEdges.add(edgeKey)
-      state.queue.push({
+      state.nextQueue.push({
         name: norm.name,
         range: norm.range,
         depth: nextDepth,
@@ -640,6 +640,23 @@ function seedRootDeps(pkg, rootName, maxDepth, state) {
   else collectDepthBoundaryEdges(pkg, [rootName], state)
 }
 
+async function runBfsLevel(frontier, ctx, state, workerCount) {
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < frontier.length) {
+      if (state.visited.size >= state.maxPackages) {
+        state.truncated = true
+        return
+      }
+      const item = frontier[cursor]
+      cursor += 1
+      await processQueueItem(item, ctx, state)
+    }
+  }
+  const n = Math.min(workerCount, frontier.length)
+  await Promise.all(Array.from({ length: n }, () => worker()))
+}
+
 /**
  * 纯静态 HTTP GET 递归扫描传递依赖树，识别任意层级声明安装钩子的包（零安装、零代码执行）。
  */
@@ -656,7 +673,7 @@ export async function inspectTransitiveInstallScripts(
 ) {
   const rootName = pkg?.name || '(root)'
   const state = {
-    queue: [],
+    nextQueue: [],
     visited: new Set(),
     seenEdges: new Set(),
     depthBoundaryEdges: new Set(),
@@ -672,27 +689,17 @@ export async function inspectTransitiveInstallScripts(
 
   const ctx = { baseUrl: String(registryUrl).replace(/\/$/, ''), timeoutMs, fetchImpl }
   const workerCount = Math.max(1, Math.min(concurrency, 16))
-  let inFlight = 0
 
-  await new Promise((done) => {
-    const pump = () => {
-      while (inFlight < workerCount && state.queue.length > 0) {
-        if (state.visited.size >= state.maxPackages) {
-          state.truncated = true
-          state.queue.length = 0
-          break
-        }
-        const next = state.queue.shift()
-        inFlight += 1
-        processQueueItem(next, ctx, state).finally(() => {
-          inFlight -= 1
-          pump()
-        })
-      }
-      if (inFlight === 0 && state.queue.length === 0) done()
+  // 按层并发 BFS：确保每层全部展开后再进入下一层，避免快深分支抢先占坑导致浅层共享节点漏扫子依赖。
+  while (state.nextQueue.length > 0) {
+    if (state.visited.size >= state.maxPackages) {
+      state.truncated = true
+      break
     }
-    pump()
-  })
+    const frontier = state.nextQueue
+    state.nextQueue = []
+    await runBfsLevel(frontier, ctx, state, workerCount)
+  }
 
   finalizeDepthTruncation(state)
   state.hits.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name))
