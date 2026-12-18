@@ -1,7 +1,8 @@
 // 轻量纯 JS semver 范围解析器：用于无安装静态依赖树版本选择（零外部依赖）。
 
 const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
-const PARTIAL_RE = /^v?(\d+|[*xX])(?:\.(\d+|[*xX])(?:\.(\d+|[*xX])(?:-([0-9A-Za-z.-]+))?)?)?$/
+const PARTIAL_RE =
+  /^v?(\d+|[*xX])(?:\.(\d+|[*xX])(?:\.(\d+|[*xX])(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?)?)?$/
 
 export function parseSemver(raw) {
   const m = SEMVER_RE.exec(String(raw || '').trim())

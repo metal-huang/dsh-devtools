@@ -93,20 +93,35 @@ export function stats(times) {
   }
 }
 
-/** 计算配对差值统计（candidate - baseline）与抗噪显著性判定。 */
+/** 计算配对差值统计（candidate - baseline）与抗噪显著性判定（仅纳入双方均有限的配对样本）。 */
 export function computePairedDelta(mainTimes, baseTimes, { minNoiseFloorMs = 15 } = {}) {
-  const count = Math.min(mainTimes.length, baseTimes.length)
+  const mainArr = Array.isArray(mainTimes) ? mainTimes : []
+  const baseArr = Array.isArray(baseTimes) ? baseTimes : []
+  const slotCount = Math.min(mainArr.length, baseArr.length)
   const deltas = []
-  for (let i = 0; i < count; i += 1) {
-    deltas.push(round1(mainTimes[i] - baseTimes[i]))
+  const pairedBase = []
+  for (let i = 0; i < slotCount; i += 1) {
+    const m = mainArr[i]
+    const b = baseArr[i]
+    if (
+      typeof m === 'number' &&
+      Number.isFinite(m) &&
+      typeof b === 'number' &&
+      Number.isFinite(b)
+    ) {
+      deltas.push(round1(m - b))
+      pairedBase.push(b)
+    }
   }
   const dStats = stats(deltas)
-  const bStats = stats(baseTimes)
+  const bStats = stats(pairedBase)
   const baseIqr = bStats.iqrMs ?? 0
   const thresholdMs = round1(Math.max(2 * baseIqr, minNoiseFloorMs))
-  const significant = dStats.p50Ms != null ? Math.abs(dStats.p50Ms) > thresholdMs : false
+  const significant =
+    deltas.length > 0 && dStats.p50Ms != null ? Math.abs(dStats.p50Ms) > thresholdMs : false
   return {
-    pairs: count,
+    pairs: deltas.length,
+    droppedPairs: slotCount - deltas.length,
     deltasMs: deltas,
     meanMs: dStats.meanMs,
     trimmedMeanMs: dStats.trimmedMeanMs,
@@ -192,21 +207,27 @@ function resolveBenchConfigs(config, baseline, runs) {
   return { absConfig, absB }
 }
 
+function isPassedRun(result) {
+  return Boolean(result && !result.failed && result.exitCode === 0)
+}
+
 function buildBaselineSummary(main, baseRaw, useInterleaved) {
   if (!baseRaw) return { base: null, pairedDelta: null }
   const pairedDelta = useInterleaved
     ? computePairedDelta(
-        main.results.map((r) => r.ms),
-        baseRaw.results.map((r) => r.ms),
+        main.results.map((r) => (isPassedRun(r) ? r.ms : null)),
+        baseRaw.results.map((r) => (isPassedRun(r) ? r.ms : null)),
       )
     : null
+  const mainPassStats = stats(main.results.filter(isPassedRun).map((r) => r.ms))
+  const basePassStats = stats(baseRaw.results.filter(isPassedRun).map((r) => r.ms))
   const deltaMeanMs =
-    main.stats.meanMs != null && baseRaw.stats.meanMs != null
-      ? round1(main.stats.meanMs - baseRaw.stats.meanMs)
+    mainPassStats.meanMs != null && basePassStats.meanMs != null
+      ? round1(mainPassStats.meanMs - basePassStats.meanMs)
       : null
   const deltaP95Ms =
-    main.stats.p95Ms != null && baseRaw.stats.p95Ms != null
-      ? round1(main.stats.p95Ms - baseRaw.stats.p95Ms)
+    mainPassStats.p95Ms != null && basePassStats.p95Ms != null
+      ? round1(mainPassStats.p95Ms - basePassStats.p95Ms)
       : null
   const base = { ...baseRaw, deltaMeanMs, deltaP95Ms, ...(pairedDelta ? { pairedDelta } : {}) }
   return { base, pairedDelta }

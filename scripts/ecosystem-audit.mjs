@@ -392,8 +392,13 @@ function resolveExtractedPkgDir(extractDir) {
 
 function computeStaticStatus(publish, hasDshBundle, sec, transitive) {
   if (publish.errors.length > 0) return 'fail'
-  const hasTransitiveHit = Boolean(transitive && transitive.hits.length > 0)
-  if (publish.warnings.length > 0 || !hasDshBundle || sec.risk !== 'none' || hasTransitiveHit) {
+  const hasTransitiveIssue = Boolean(
+    transitive &&
+    (transitive.hits.length > 0 ||
+      transitive.truncated ||
+      (Array.isArray(transitive.errors) && transitive.errors.length > 0)),
+  )
+  if (publish.warnings.length > 0 || !hasDshBundle || sec.risk !== 'none' || hasTransitiveIssue) {
     return 'warn'
   }
   return 'pass'
@@ -508,14 +513,17 @@ async function releaseProtectedHome(entry) {
   } catch (err) {
     console.error(`[audit][cleanup-warn] ${entry.reason}: ${String(err.message || err)}`)
   } finally {
-    await entry.releaseSlot().catch(() => {})
+    if (typeof entry.releaseSlot === 'function') {
+      await entry.releaseSlot().catch(() => {})
+    }
   }
 }
 
 async function withProtectedHome(kind, reason, fn) {
   const home = await createTempHome(kind)
-  const releaseSlot = await acquireSlot({ slots: 0, home })
+  let releaseSlot = null
   try {
+    releaseSlot = await acquireSlot({ slots: 0, home })
     return await fn(home)
   } finally {
     await releaseProtectedHome({ home, releaseSlot, reason })
@@ -830,8 +838,9 @@ async function provisionSubject({
   cleanupList,
 }) {
   const home = await createTempHome('bench')
-  const releaseSlot = await acquireSlot({ slots: 0, home })
-  cleanupList.push({ home, releaseSlot, reason: `bench-${slugify(id)}` })
+  const cleanupEntry = { home, releaseSlot: null, reason: `bench-${slugify(id)}` }
+  cleanupList.push(cleanupEntry)
+  cleanupEntry.releaseSlot = await acquireSlot({ slots: 0, home })
   const env = buildIsolatedEnv(home, storeHome, mock.url)
   const workDir = join(home, 'work')
   await seedWorkspace(home)

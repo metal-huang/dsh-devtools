@@ -112,6 +112,7 @@ test('runBench interleaved: 偶数轮 baseline->candidate、奇数轮反转，�
     // 显著性负面测试：噪声（baseIqr=25 => threshold=50）大于差值（deltaP50=12）时 significant=false
     const noisy = computePairedDelta([112, 137, 87, 162, 110, 130], [100, 125, 75, 150, 98, 118])
     assert.equal(noisy.p50Ms, 12)
+    assert.equal(noisy.droppedPairs, 0)
     assert.equal(noisy.significant, false)
 
     // CLI --interleaved --dry-run 校验
@@ -133,6 +134,93 @@ test('runBench interleaved: 偶数轮 baseline->candidate、奇数轮反转，�
     )
     assert.equal(cli.status, 0, cli.stderr)
     assert.match(cli.stdout, /interleaved=true/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('computePairedDelta: 仅基于有效配对样本计算 IQR/阈值并过滤 null/NaN（P2 回归）', () => {
+  // 未配对的尾部 baseline=1000 不得污染 baseIqr（有效配对 baseline 仅 [100] -> baseIqr=0, threshold=15）
+  const uneven = computePairedDelta([120], [100, 1000])
+  assert.equal(uneven.pairs, 1)
+  assert.equal(uneven.droppedPairs, 0)
+  assert.deepEqual(uneven.deltasMs, [20])
+  assert.equal(uneven.p50Ms, 20)
+  assert.equal(uneven.thresholdMs, 15)
+  assert.equal(uneven.significant, true)
+
+  // null/NaN 不得被隐式转成 0 参与差值计算
+  const nullPair = computePairedDelta([null], [100])
+  assert.equal(nullPair.pairs, 0)
+  assert.equal(nullPair.droppedPairs, 1)
+  assert.deepEqual(nullPair.deltasMs, [])
+  assert.equal(nullPair.p50Ms, null)
+  assert.equal(nullPair.meanMs, null)
+  assert.equal(nullPair.trimmedMeanMs, null)
+  assert.equal(nullPair.significant, false)
+
+  const mixed = computePairedDelta([140, null, 142, Number.NaN], [100, 900, 102, 500])
+  assert.equal(mixed.pairs, 2)
+  assert.equal(mixed.droppedPairs, 2)
+  assert.deepEqual(mixed.deltasMs, [40, 40])
+  assert.equal(mixed.p50Ms, 40)
+  assert.equal(mixed.thresholdMs, 15)
+  assert.equal(mixed.significant, true)
+})
+
+test('runBench interleaved: 失败轮次不计入配对显著性，全失败时返回 null 与 significant=false（P2 回归）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-failed-pairs-'))
+  const mainCfg = join(dir, 'main.config.mjs')
+  const baseCfg = join(dir, 'base.config.mjs')
+  writeFileSync(mainCfg, 'export default {}\n')
+  writeFileSync(baseCfg, 'export default {}\n')
+  try {
+    // 全部 candidate 1ms 快速崩溃 vs baseline 200ms 成功：不得误报“提速 -199ms 且 significant=true”
+    const allFail = runBench({
+      config: mainCfg,
+      baseline: baseCfg,
+      runs: 3,
+      interleaved: true,
+      _runOnce: (_cfg, meta) =>
+        meta.role === 'candidate'
+          ? { ms: 1, exitCode: 1, failed: true, lane: 'http' }
+          : { ms: 200, exitCode: 0, failed: false, lane: 'http' },
+    })
+    assert.equal(allFail.pairedDelta.pairs, 0)
+    assert.equal(allFail.pairedDelta.droppedPairs, 3)
+    assert.equal(allFail.pairedDelta.p50Ms, null)
+    assert.equal(allFail.pairedDelta.meanMs, null)
+    assert.equal(allFail.pairedDelta.trimmedMeanMs, null)
+    assert.equal(allFail.pairedDelta.significant, false)
+    assert.equal(allFail.baseline.deltaMeanMs, null)
+    assert.equal(allFail.baseline.deltaP95Ms, null)
+
+    // 部分轮次失败时仅保留双方同轮均成功的样本
+    const partial = runBench({
+      config: mainCfg,
+      baseline: baseCfg,
+      runs: 4,
+      interleaved: true,
+      _runOnce: (_cfg, meta) => {
+        if (meta.round === 1 && meta.role === 'candidate') {
+          return { ms: 1, exitCode: 1, failed: true, lane: 'http' }
+        }
+        if (meta.round === 2 && meta.role === 'baseline') {
+          return { ms: 1, exitCode: 0, failed: true, lane: 'http' }
+        }
+        return {
+          ms: meta.role === 'candidate' ? 140 : 100,
+          exitCode: 0,
+          failed: false,
+          lane: 'http',
+        }
+      },
+    })
+    assert.equal(partial.pairedDelta.pairs, 2)
+    assert.equal(partial.pairedDelta.droppedPairs, 2)
+    assert.deepEqual(partial.pairedDelta.deltasMs, [40, 40])
+    assert.equal(partial.pairedDelta.p50Ms, 40)
+    assert.equal(partial.pairedDelta.significant, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

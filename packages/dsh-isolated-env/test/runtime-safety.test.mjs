@@ -344,6 +344,52 @@ test('safeRemoveHome 子项遇 EBUSY 时先删子项、最后删 marker 与根�
   }
 })
 
+test('safeRemoveHome 根目录删除失败时自动恢复 owner marker，残留目录仍可被后续安全回收（P2 回归）', async () => {
+  const { rm } = await import('node:fs/promises')
+  const home = await createTempHome('rootfail')
+  const markerPath = join(home, '.dsh-isolated-env-owner.json')
+  const originalMarker = readFileSync(markerPath, 'utf8')
+  writeFileSync(join(home, 'child.txt'), 'temp')
+
+  let failRoot = true
+  const mockRm = async (target, opts) => {
+    if (target === home && failRoot) {
+      const err = new Error('EBUSY: root directory locked')
+      err.code = 'EBUSY'
+      throw err
+    }
+    return rm(target, opts)
+  }
+
+  const origErr = console.error
+  console.error = () => {}
+  try {
+    const failed = await safeRemoveHome(home, {
+      reason: 'root-fail-test',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(failed.removed, false)
+    assert.match(failed.error, /EBUSY/)
+    assert.equal(existsSync(home), true)
+    assert.equal(existsSync(markerPath), true, '根目录删除失败后必须恢复 owner marker')
+    assert.equal(readFileSync(markerPath, 'utf8'), originalMarker)
+
+    // 锁释放后无需 allowLegacyUnowned，常规 safeRemoveHome 即可正常回收
+    failRoot = false
+    const recovered = await safeRemoveHome(home, {
+      reason: 'root-fail-recover',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(recovered.removed, true)
+    assert.equal(existsSync(home), false)
+  } finally {
+    console.error = origErr
+    if (existsSync(home)) rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('legacy CLI dry-run 可预览，真删需 yes+正年龄，并保留 registered/active/.git/坏 marker', async () => {
   const legacy = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-legacy-'))
   const corrupt = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-corrupt-'))

@@ -13,6 +13,7 @@ import {
   inspectFileMagic,
   inspectPackageSecurity,
   inspectTransitiveInstallScripts,
+  satisfiesSemver,
 } from '../src/index.mjs'
 
 const BIN_PATH = fileURLToPath(new URL('../bin/dsh-plugin-publish-check.mjs', import.meta.url))
@@ -410,4 +411,16 @@ test('checkPublish 对干净工作区包保持 0 error 与 0 安全误报', () =
     const expectedWarnings = d.name === 'dsh-plugin-toolchain' ? ['运行时 dependencies'] : []
     assert.deepEqual(r.warnings, expectedWarnings, `${d.name} warnings 与预期不符`)
   }
+})
+
+test('satisfiesSemver：范围 comparator 正确忽略 +build 构建元数据（SemVer 2.0.0 §10）', () => {
+  assert.equal(satisfiesSemver('1.2.3', '^1.2.3+build.1'), true)
+  assert.equal(satisfiesSemver('1.5.0', '^1.2.3+build.1'), true)
+  assert.equal(satisfiesSemver('2.0.0', '^1.2.3+build.1'), false)
+  assert.equal(satisfiesSemver('1.2.9', '~1.2.3+20261218'), true)
+  assert.equal(satisfiesSemver('1.3.0', '~1.2.3+20261218'), false)
+  assert.equal(satisfiesSemver('1.2.3+other', '=1.2.3+build.1'), true)
+  assert.equal(satisfiesSemver('1.2.3', '>=1.2.3+build.1 <2.0.0+meta'), true)
+  assert.equal(satisfiesSemver('1.2.2', '>=1.2.3+build.1'), false)
+  assert.equal(satisfiesSemver('1.2.3-rc.1+sha.abc', '^1.2.3-rc.1+build.9'), true)
 })
