@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
 import { checkProcessFailure, runSelfcheck } from '../../../gate/selfcheck.mjs'
 
 const SELFCHECK_URL = new URL('../../../gate/selfcheck.mjs', import.meta.url).href
+const PACKAGE_COUNT = readdirSync(new URL('../../../packages', import.meta.url), {
+  withFileTypes: true,
+}).filter((d) => d.isDirectory()).length
 
 test('selfcheck 进程判定：启动失败、信号、非零/空退出码都不能算成功', () => {
   assert.match(checkProcessFailure({ error: new Error('spawn failed') }), /启动失败/)
@@ -43,6 +47,6 @@ test('真实故障注入：publish-check 子进程全部因非法 NODE_OPTIONS �
   const out = (r.stdout || '') + (r.stderr || '')
   assert.notEqual(r.status, 0, out)
   assert.match(out, /执行失败（异常退出: status=9）/)
-  assert.match(out, /selfcheck FAIL: 13 package\(s\) with errors/)
+  assert.match(out, new RegExp(`selfcheck FAIL: ${PACKAGE_COUNT} package\\(s\\) with errors`))
   assert.doesNotMatch(out, /selfcheck ok/)
 })

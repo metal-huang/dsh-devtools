@@ -4,7 +4,25 @@
 
 **面向 DeepSeek Harness（DSH）插件作者的端到端测试、隔离运行环境、性能基准与质量门禁工具链。**
 
-本仓库面向插件开发者，在开发、测试、诊断与 CI 发版阶段作为 `devDependencies` 或 CLI 使用——区别于普通用户在 DSH 运行时安装的 Profiler、Token 观测或 MCP 调试面板类 DevTools 插件。13 个可组合包，一个目标：让插件验证从靠猜变成可重复检查。
+本仓库既提供**统一轻量 DSH 插件入口（`dsh-plugin-toolchain`）**，也提供面向插件作者的可组合 `devDependencies` 与 CLI，服务于开发、测试、诊断与 CI 发版全流程——区别于普通用户在 DSH 运行时安装的 Profiler、Token 观测或 MCP 调试面板类 DevTools 插件。14 个可组合包，一个目标：让插件验证从靠猜变成可重复检查。
+
+### 统一入口（推荐）
+
+直接在 DSH 中安装轻量统一插件（内置 `dsh-plugin-toolchain` 技能 + 4 个纯只读 Agent 工具，零重型依赖、零安装脚本）：
+
+```bash
+dsh plugin add dsh-plugin-toolchain
+```
+
+也可跨 Agent 安装技能，或直接运行统一 CLI：
+
+```bash
+npx skills add metal-huang/dsh-plugin-toolchain
+npx dsh-plugin-toolchain list
+npx dsh-plugin-toolchain publish-check --dir . --pack
+```
+
+### 重型 E2E 运行器（按需调用）
 
 ```bash
 npm i -D dsh-plugin-e2e        # DSH 插件的端到端测试
@@ -15,6 +33,7 @@ npx dsh-plugin-e2e run         # 隔离 dsh web + mock 模型 + Playwright
 
 ## 适用场景
 
+- **想在 DSH 里一次装齐工具链技能、4 个只读诊断/检查工具与统一 CLI？** → **[`dsh-plugin-toolchain`](./packages/dsh-plugin-toolchain)**（`dsh plugin add dsh-plugin-toolchain`，内置原生 `SkillProvider` 与 4 个只读工具，零 Playwright/浏览器重依赖）。
 - **需要临时隔离 DSH 实例，不想污染本机真实 `~/.dsh`？** → [`dsh-isolated-env`](./packages/dsh-isolated-env)（临时 `DSH_HOME`、shipped profile、插件接线、mock provider、预置工作区、安全清理与并发闸门）。
 - **要在本地和 CI 跑可重复的浏览器 / HTTP / stdio 端到端测试？** → [`dsh-plugin-e2e`](./packages/dsh-plugin-e2e)（隔离 `dsh web` + 脚本化 mock 模型 + Playwright + 截图/trace/断言）。
 - **需要量化插件给每轮对话带来的耗时开销？** → [`dsh-plugin-bench`](./packages/dsh-plugin-bench)（按 E2E 配置连跑 N 次，统计 min/mean/p50/p95/max 延迟并与基线对比）。
@@ -22,6 +41,12 @@ npx dsh-plugin-e2e run         # 隔离 dsh web + mock 模型 + Playwright
 - **准备发 npm 或在 Windows / Linux / macOS 跨系统协作？** → [`dsh-plugin-publish-check`](./packages/dsh-plugin-publish-check)（校验元数据、bin shebang 与真实打包入口）与 [`dsh-plugin-gate-kit`](./packages/dsh-plugin-gate-kit)（拦截跨 OS 原生 `node_modules` 错位）。
 
 ## 包一览
+
+### 统一入口
+
+| 包 | 做什么 |
+|---|---|
+| **[dsh-plugin-toolchain](./packages/dsh-plugin-toolchain)** | 统一轻量 DSH 插件入口（`dsh plugin add dsh-plugin-toolchain`）：原生 `SkillProvider`、4 个只读 Agent 工具（`diagnose` / `publish-check` / `compat` / `preflight`）与统一 CLI。零重依赖。 |
 
 ### 核心
 

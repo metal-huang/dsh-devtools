@@ -4,7 +4,25 @@ English | [简体中文](./README.zh-CN.md)
 
 **The End-to-End Testing, Isolated Runtime, Benchmarking & Quality Gate Toolchain for DeepSeek Harness (DSH) Plugin Authors.**
 
-This repository provides `devDependencies` and CLIs for plugin authors developing, testing, diagnosing, and shipping DSH plugins — distinct from end-user runtime DevTools plugins (such as in-app profilers, token inspectors, or MCP debug panels). 13 composable packages, one goal: turn plugin verification from guesswork into repeatable checks.
+This repository provides both a **unified lightweight DSH plugin entry (`dsh-plugin-toolchain`)** and composable `devDependencies` / CLIs for plugin authors developing, testing, diagnosing, and shipping DSH plugins — distinct from end-user runtime DevTools plugins (such as in-app profilers, token inspectors, or MCP debug panels). 14 composable packages, one goal: turn plugin verification from guesswork into repeatable checks.
+
+### Unified Entry (Recommended)
+
+Install the lightweight plugin directly in DSH (adds the bundled `dsh-plugin-toolchain` skill + 4 read-only Agent tools, zero heavy deps / zero install scripts):
+
+```bash
+dsh plugin add dsh-plugin-toolchain
+```
+
+Or install the skill into other coding agents / run the unified CLI directly:
+
+```bash
+npx skills add metal-huang/dsh-plugin-toolchain
+npx dsh-plugin-toolchain list
+npx dsh-plugin-toolchain publish-check --dir . --pack
+```
+
+### Heavy E2E Runner (On Demand)
 
 ```bash
 npm i -D dsh-plugin-e2e        # end-to-end testing for DSH plugins
@@ -15,6 +33,7 @@ npx dsh-plugin-e2e run         # isolated dsh web + mock model + Playwright
 
 ## When to use
 
+- **Want one lightweight DSH plugin + Agent skill + CLI for the whole toolchain?** → **[`dsh-plugin-toolchain`](./packages/dsh-plugin-toolchain)** (`dsh plugin add dsh-plugin-toolchain`, bundles native `SkillProvider`, 4 read-only Agent tools, and unified CLI; zero Playwright/browser deps).
 - **Need a throwaway DSH instance without touching your real `~/.dsh`?** → [`dsh-isolated-env`](./packages/dsh-isolated-env) (temp `DSH_HOME`, shipped profile, plugin wiring, mock provider, seeded workspace, safe cleanup, concurrency gate).
 - **Want repeatable browser / HTTP / stdio E2E tests in local dev and CI?** → [`dsh-plugin-e2e`](./packages/dsh-plugin-e2e) (isolated `dsh web` + scripted mock LLM + Playwright + screenshots, traces, and assertions).
 - **Need to measure whether your plugin slows down turns?** → [`dsh-plugin-bench`](./packages/dsh-plugin-bench) (run an E2E config N times for min/mean/p50/p95/max latency and baseline diffs).
@@ -22,6 +41,12 @@ npx dsh-plugin-e2e run         # isolated dsh web + mock model + Playwright
 - **Shipping to npm or collaborating across Windows / Linux / macOS?** → [`dsh-plugin-publish-check`](./packages/dsh-plugin-publish-check) (verifies package metadata, bin shebangs, and packed tarball entries) and [`dsh-plugin-gate-kit`](./packages/dsh-plugin-gate-kit) (catches cross-OS native `node_modules` mismatches).
 
 ## Packages
+
+### Entry
+
+| Package | What it does |
+|---|---|
+| **[dsh-plugin-toolchain](./packages/dsh-plugin-toolchain)** | Unified lightweight DSH plugin entry (`dsh plugin add dsh-plugin-toolchain`): native `SkillProvider`, 4 read-only Agent tools (`diagnose` / `publish-check` / `compat` / `preflight`), and unified CLI. Zero heavy deps. |
 
 ### Core
 

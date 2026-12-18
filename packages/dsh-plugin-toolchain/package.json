@@ -1,0 +1,74 @@
+{
+  "name": "dsh-plugin-toolchain",
+  "version": "0.1.0",
+  "private": false,
+  "license": "MIT",
+  "type": "module",
+  "description": "Unified DeepSeek Harness (DSH) plugin entry, native SkillProvider, read-only Agent tools, and CLI for the 14-package DSH plugin development & QA toolchain.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugin-toolchain",
+    "dsh-skill",
+    "dsh-tools",
+    "diagnostics",
+    "publish-check",
+    "compatibility",
+    "preflight"
+  ],
+  "icon": "./icon.svg",
+  "bin": {
+    "dsh-plugin-toolchain": "bin/dsh-plugin-toolchain.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.mjs",
+      "default": "./src/index.mjs"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "dsh-plugin-compat": "^0.2.12",
+    "dsh-plugin-diagnose": "^0.2.12",
+    "dsh-plugin-gate-kit": "^0.1.5",
+    "dsh-plugin-publish-check": "^0.1.5",
+    "dsh-plugin-repro": "^0.1.5"
+  },
+  "files": [
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "cordis.patch.yml",
+    "icon.svg",
+    "assets/",
+    "skills/",
+    "bin/",
+    "src/",
+    "types/"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
+    "directory": "packages/dsh-plugin-toolchain"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
+  },
+  "dshTestedOn": [
+    "0.2.2-rc.5",
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4"
+  ]
+}
