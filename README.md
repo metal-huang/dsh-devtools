@@ -120,13 +120,13 @@ If you maintain a DSH plugin with coding agents, paste this block into your plug
 ## This repository
 
 ```bash
-npm install
-npm run check          # gate: preflight + deps + lint + dup + format + tests + selfcheck (publish-contract CLI per package) + consumer smoke
-npm run selfcheck      # dogfood: publish-check every package
-npm run e2e:smoke      # one-shot e2e smoke: scaffold -> build -> e2e, safe path, auto create/clean temp homes
-npm run publish:plan   # dependency-ordered publish plan (offline)
-npm run publish:dry    # per-package npm publish --dry-run
-npm run publish:packages  # real publish, dependency order, stops on first failure
+pnpm install
+pnpm run check          # gate: preflight + deps + lint + dup + format + tests + selfcheck (publish-contract CLI per package) + consumer smoke
+pnpm run selfcheck      # dogfood: publish-check every package
+pnpm run e2e:smoke      # one-shot e2e smoke: scaffold -> build -> e2e, safe path, auto create/clean temp homes
+pnpm run publish:plan   # dependency-ordered publish plan (offline)
+pnpm run publish:dry    # per-package npm publish --dry-run
+pnpm run publish:packages  # real publish, dependency order, stops on first failure
 ```
 
 **What `e2e:smoke` proves:** it uses this repo's `scaffold-kit` to generate a temporary plugin, then drives a real isolated DSH and browser with this repo's own E2E/mock tools. This is a **toolchain self-check**, not a product self-test: the generated plugin is not one of this repository's published packages, and this command does not establish E2E coverage of the repository's own product behavior.

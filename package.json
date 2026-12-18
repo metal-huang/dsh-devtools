@@ -3,9 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "workspaces": [
-    "packages/*"
-  ],
+  "packageManager": "pnpm@11.1.3",
   "scripts": {
     "prepare": "husky",
     "preflight": "node gate/preflight.mjs",
@@ -17,8 +15,8 @@
     "format:check": "node gate/format_check.mjs",
     "dup:check": "node gate/dup_check.mjs",
     "test": "node gate/run_tests.mjs",
-    "check:fast": "npm run preflight && npm run deps:check && npm run package:check && npm run script:safety && npm run lint && npm run dup:check && npm run format:check",
-    "check": "npm run check:fast && npm test && npm run selfcheck && npm run smoke:consumer",
+    "check:fast": "pnpm run preflight && pnpm run deps:check && pnpm run package:check && pnpm run script:safety && pnpm run lint && pnpm run dup:check && pnpm run format:check",
+    "check": "pnpm run check:fast && pnpm test && pnpm run selfcheck && pnpm run smoke:consumer",
     "selfcheck": "node gate/selfcheck.mjs",
     "selfcheck:e2e": "node gate/e2e-selfcheck.mjs",
     "e2e:smoke": "node gate/e2e-selfcheck.mjs",
@@ -31,6 +29,11 @@
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
     "@eslint/js": "^9.0.0",
+    "dsh-isolated-env": "workspace:*",
+    "dsh-llm-mock": "workspace:*",
+    "dsh-plugin-compat": "workspace:*",
+    "dsh-plugin-gate-kit": "workspace:*",
+    "dsh-plugin-publish-check": "workspace:*",
     "eslint": "^9.0.0",
     "eslint-config-prettier": "^10.0.0",
     "globals": "^15.0.0",
