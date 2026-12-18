@@ -390,6 +390,75 @@ test('safeRemoveHome 根目录删除失败时自动恢复 owner marker，残留�
   }
 })
 
+test('safeRemoveHome marker 备份读取失败时中止删除，恢复写回失败时显式上报并跨重试保留备份（R2 回归）', async () => {
+  const { rm, writeFile } = await import('node:fs/promises')
+  const homeReadFail = await createTempHome('markerread')
+  const markerReadPath = join(homeReadFail, '.dsh-isolated-env-owner.json')
+  const homeWriteFail = await createTempHome('markerwrite')
+  const markerWritePath = join(homeWriteFail, '.dsh-isolated-env-owner.json')
+  const originalWriteMarker = readFileSync(markerWritePath, 'utf8')
+
+  const origErr = console.error
+  const errLogs = []
+  console.error = (...args) => errLogs.push(args.join(' '))
+  try {
+    // 1. 备份读取失败 -> 不得删掉磁盘上的 marker
+    let rmCalledOnMarker = false
+    const resRead = await safeRemoveHome(homeReadFail, {
+      reason: 'marker-read-fail',
+      _readFileFn: async () => {
+        const err = new Error('EACCES: cannot read marker backup')
+        err.code = 'EACCES'
+        throw err
+      },
+      _rmFn: async (target, opts) => {
+        if (target === markerReadPath) rmCalledOnMarker = true
+        return rm(target, opts)
+      },
+      _delayMs: 0,
+    })
+    assert.equal(resRead.removed, false)
+    assert.match(resRead.error, /EACCES/)
+    assert.equal(rmCalledOnMarker, false, '备份读取失败时严禁删除 marker')
+    assert.equal(existsSync(markerReadPath), true)
+
+    // 2. 第 1 次恢复写回失败 -> 显式上报错误；跨重试保留内存备份，第 2 次恢复成功写回
+    let writeAttempts = 0
+    const resWrite = await safeRemoveHome(homeWriteFail, {
+      reason: 'marker-restore-fail',
+      _rmFn: async (target, opts) => {
+        if (target === homeWriteFail) {
+          const err = new Error('EBUSY: root locked')
+          err.code = 'EBUSY'
+          throw err
+        }
+        return rm(target, opts)
+      },
+      _writeFileFn: async (target, data, enc) => {
+        writeAttempts += 1
+        if (writeAttempts === 1) {
+          const err = new Error('EPERM: transient restore failure')
+          err.code = 'EPERM'
+          throw err
+        }
+        return writeFile(target, data, enc)
+      },
+      _delayMs: 0,
+    })
+    assert.equal(resWrite.removed, false)
+    assert.ok(
+      errLogs.some((l) => l.includes('恢复 .dsh-isolated-env-owner.json 失败')),
+      '恢复失败必须显式打日志上报',
+    )
+    assert.equal(existsSync(markerWritePath), true, '跨重试保留备份后应成功写回 marker')
+    assert.equal(readFileSync(markerWritePath, 'utf8'), originalWriteMarker)
+  } finally {
+    console.error = origErr
+    if (existsSync(homeReadFail)) rmSync(homeReadFail, { recursive: true, force: true })
+    if (existsSync(homeWriteFail)) rmSync(homeWriteFail, { recursive: true, force: true })
+  }
+})
+
 test('legacy CLI dry-run 可预览，真删需 yes+正年龄，并保留 registered/active/.git/坏 marker', async () => {
   const legacy = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-legacy-'))
   const corrupt = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-corrupt-'))

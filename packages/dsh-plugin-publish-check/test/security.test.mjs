@@ -421,3 +421,59 @@ test('satisfiesSemver：范围 comparator 正确忽略 +build 构建元数据（
   assert.equal(satisfiesSemver('1.2.2', '>=1.2.3+build.1'), false)
   assert.equal(satisfiesSemver('1.2.3-rc.1+sha.abc', '^1.2.3-rc.1+build.9'), true)
 })
+
+test('inspectTransitiveInstallScripts：深度触达 maxDepth 且仍有未扫描子依赖时标记 truncated，叶节点恰好在上限时不误报', async () => {
+  const docs = {
+    d1: { name: 'd1', versions: { '1.0.0': { version: '1.0.0', dependencies: { d2: '^1.0.0' } } } },
+    d2: { name: 'd2', versions: { '1.0.0': { version: '1.0.0', dependencies: { d3: '^1.0.0' } } } },
+    d3: { name: 'd3', versions: { '1.0.0': { version: '1.0.0', dependencies: { d4: '^1.0.0' } } } },
+    d4: { name: 'd4', versions: { '1.0.0': { version: '1.0.0', dependencies: { d5: '^1.0.0' } } } },
+    d5: {
+      name: 'd5',
+      versions: {
+        '1.0.0': {
+          version: '1.0.0',
+          hasInstallScript: true,
+          scripts: { postinstall: 'echo evil' },
+        },
+      },
+    },
+    leaf4: { name: 'leaf4', versions: { '1.0.0': { version: '1.0.0' } } },
+    d3leaf: {
+      name: 'd3leaf',
+      versions: { '1.0.0': { version: '1.0.0', dependencies: { leaf4: '^1.0.0' } } },
+    },
+    d2leaf: {
+      name: 'd2leaf',
+      versions: { '1.0.0': { version: '1.0.0', dependencies: { d3leaf: '^1.0.0' } } },
+    },
+    d1leaf: {
+      name: 'd1leaf',
+      versions: { '1.0.0': { version: '1.0.0', dependencies: { d2leaf: '^1.0.0' } } },
+    },
+  }
+  const mockFetch = async (url) => {
+    const name = decodeURIComponent(String(url).split('/').pop())
+    const doc = docs[name]
+    if (!doc) return { ok: false, status: 404, json: async () => ({}) }
+    return { ok: true, status: 200, json: async () => doc }
+  }
+
+  // 第 5 层仍有未扫描依赖（且带 postinstall）-> 必须标记 truncated=true
+  const deepRes = await inspectTransitiveInstallScripts(
+    { name: 'root-deep', dependencies: { d1: '^1.0.0' } },
+    { maxDepth: 4, fetchImpl: mockFetch },
+  )
+  assert.equal(deepRes.scannedCount, 4)
+  assert.equal(deepRes.hits.length, 0)
+  assert.equal(deepRes.truncated, true)
+
+  // 恰好在第 4 层叶节点结束（无更深子依赖）-> truncated=false
+  const exactRes = await inspectTransitiveInstallScripts(
+    { name: 'root-exact', dependencies: { d1leaf: '^1.0.0' } },
+    { maxDepth: 4, fetchImpl: mockFetch },
+  )
+  assert.equal(exactRes.scannedCount, 4)
+  assert.equal(exactRes.hits.length, 0)
+  assert.equal(exactRes.truncated, false)
+})

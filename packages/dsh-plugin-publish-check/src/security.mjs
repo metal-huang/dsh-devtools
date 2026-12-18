@@ -530,6 +530,19 @@ async function resolveInstallScriptDetail(verObj, depName, version, ctx) {
   }
 }
 
+function hasUnscannedDeps(verObj, parentPath, state) {
+  const groups = [verObj?.dependencies || {}, verObj?.optionalDependencies || {}]
+  for (const map of groups) {
+    for (const [depName, rawRange] of Object.entries(map)) {
+      const norm = normalizeDepEntry(depName, rawRange)
+      if (!norm || parentPath.includes(norm.name)) continue
+      const edgeKey = `${norm.name}::${norm.range}`
+      if (!state.seenEdges.has(edgeKey)) return true
+    }
+  }
+  return false
+}
+
 function enqueueDeps(verObj, parentPath, nextDepth, parentOptional, state) {
   const groups = [
     [verObj?.dependencies || {}, false],
@@ -609,6 +622,8 @@ async function processQueueItem(item, ctx, state) {
   }
   if (item.depth < state.maxDepth) {
     enqueueDeps(verObj, item.path, item.depth + 1, item.optional, state)
+  } else if (hasUnscannedDeps(verObj, item.path, state)) {
+    state.truncated = true
   }
 }
 
@@ -639,7 +654,11 @@ export async function inspectTransitiveInstallScripts(
     maxDepthReached: 0,
     truncated: false,
   }
-  enqueueDeps(pkg, [rootName], 1, false, state)
+  if (maxDepth >= 1) {
+    enqueueDeps(pkg, [rootName], 1, false, state)
+  } else if (hasUnscannedDeps(pkg, [rootName], state)) {
+    state.truncated = true
+  }
 
   const ctx = { baseUrl: String(registryUrl).replace(/\/$/, ''), timeoutMs, fetchImpl }
   const workerCount = Math.max(1, Math.min(concurrency, 16))

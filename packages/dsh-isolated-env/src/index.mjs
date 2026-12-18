@@ -645,9 +645,29 @@ async function homeOwnerMarkerState(dir) {
  * - 真删失败：打 [cleanup][FAILED] 大声报错并返回失败，不静默吞、不中断流程。
  * @returns {Promise<{removed:boolean, skipped?:boolean, dryRun?:boolean, entries?:string[], error?:string}>}
  */
+async function assertRemovableMarker(abs, allowLegacyUnowned) {
+  const markerState = await homeOwnerMarkerState(abs)
+  if (markerState === 'invalid') {
+    throw new Error(`拒绝删除：home 所有权 marker 损坏或不受支持 → ${abs}`)
+  }
+  if (markerState === 'missing' && !allowLegacyUnowned) {
+    throw new Error(
+      `拒绝删除：home 缺少 ${HOME_OWNER_MARKER}；旧目录只能经显式 legacy 清理 → ${abs}`,
+    )
+  }
+}
+
 export async function safeRemoveHome(
   dir,
-  { reason = 'cleanup', dryRun, allowLegacyUnowned = false, _rmFn = rm, _delayMs } = {},
+  {
+    reason = 'cleanup',
+    dryRun,
+    allowLegacyUnowned = false,
+    _rmFn = rm,
+    _readFileFn = readFile,
+    _writeFileFn = writeFile,
+    _delayMs,
+  } = {},
 ) {
   const abs = assertDeletableHome(dir)
   const useDry = dryRun === undefined ? isDryRunEnabled() : Boolean(dryRun)
@@ -663,22 +683,19 @@ export async function safeRemoveHome(
   if (names.includes('.git')) {
     throw new Error(`拒绝删除：目录含 .git（疑似非临时目录）→ ${abs}`)
   }
-  const markerState = await homeOwnerMarkerState(abs)
-  if (markerState === 'invalid') {
-    throw new Error(`拒绝删除：home 所有权 marker 损坏或不受支持 → ${abs}`)
-  }
-  if (markerState === 'missing' && !allowLegacyUnowned) {
-    throw new Error(
-      `拒绝删除：home 缺少 ${HOME_OWNER_MARKER}；旧目录只能经显式 legacy 清理 → ${abs}`,
-    )
-  }
+  await assertRemovableMarker(abs, allowLegacyUnowned)
   if (useDry) {
     console.log(
       `[cleanup][dry-run] 将删除 ${abs}（${names.length} 项：${previewEntries(names)}） reason=${reason}`,
     )
     return { removed: false, dryRun: true, entries: names }
   }
-  const r = await rmTreeWithRetry(abs, { rmFn: _rmFn, delayMs: _delayMs })
+  const r = await rmTreeWithRetry(abs, {
+    rmFn: _rmFn,
+    readFileFn: _readFileFn,
+    writeFileFn: _writeFileFn,
+    delayMs: _delayMs,
+  })
   return { ...r, entries: names }
 }
 
@@ -688,27 +705,28 @@ function previewEntries(names) {
   return names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '')
 }
 
-/** 根目录删除失败且目录仍在时，尽力写回原 owner marker，防止残留目录失主。 */
-async function restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw) {
-  if (savedMarkerRaw === null) return
+function errMsg(err) {
+  return (err && err.message) || String(err)
+}
+
+/** 根目录删除失败且目录仍在时，写回原 owner marker 并显式上报恢复失败，防止残留目录静默失主。 */
+async function restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw, writeFileFn) {
+  if (savedMarkerRaw === null) return null
   const stillExists = await stat(abs).then(
     () => true,
     () => false,
   )
-  if (stillExists) {
-    await writeFile(markerPath, savedMarkerRaw, 'utf8').catch(() => {})
+  if (!stillExists) return null
+  try {
+    await writeFileFn(markerPath, savedMarkerRaw, 'utf8')
+    return null
+  } catch (restoreErr) {
+    console.error(`[cleanup][FAILED] ${abs} 恢复 ${HOME_OWNER_MARKER} 失败: ${errMsg(restoreErr)}`)
+    return restoreErr
   }
 }
 
-/** 先删除 owner marker 外的全部子条目，最后才删 marker 与根目录；遇 EBUSY 时保留或恢复所有权凭据。 */
-async function removeHomeTreeOnce(abs, rmFn) {
-  let names
-  try {
-    names = await readdir(abs)
-  } catch (e) {
-    if (e && e.code === 'ENOENT') return
-    throw e
-  }
+async function removeNonMarkerChildren(abs, names, rmFn) {
   let hasMarker = false
   let firstChildErr = null
   for (const name of names) {
@@ -723,29 +741,57 @@ async function removeHomeTreeOnce(abs, rmFn) {
     }
   }
   if (firstChildErr) throw firstChildErr
+  return hasMarker
+}
+
+/** 先删除 owner marker 外的全部子条目，最后才删 marker 与根目录；遇 EBUSY 时保留或恢复所有权凭据。 */
+async function removeHomeTreeOnce(abs, rmFn, { readFileFn, writeFileFn, savedMarkerRef }) {
+  let names
+  try {
+    names = await readdir(abs)
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return
+    throw e
+  }
+  const hasMarker = await removeNonMarkerChildren(abs, names, rmFn)
   const markerPath = join(abs, HOME_OWNER_MARKER)
-  let savedMarkerRaw = null
   if (hasMarker) {
-    savedMarkerRaw = await readFile(markerPath, 'utf8').catch(() => null)
+    // 备份读取失败时严禁继续删除 marker，避免后续根目录删除失败导致残留目录失主。
+    if (savedMarkerRef.raw === null) {
+      savedMarkerRef.raw = await readFileFn(markerPath, 'utf8')
+    }
     await rmFn(markerPath, { force: true })
   }
   try {
     await rmFn(abs, { recursive: true, force: true })
   } catch (rootErr) {
-    await restoreOwnerMarkerIfPresent(abs, markerPath, savedMarkerRaw)
+    const restoreErr = await restoreOwnerMarkerIfPresent(
+      abs,
+      markerPath,
+      savedMarkerRef.raw,
+      writeFileFn,
+    )
+    if (restoreErr) {
+      throw new Error(`${errMsg(rootErr)}; 恢复 ${HOME_OWNER_MARKER} 失败: ${errMsg(restoreErr)}`)
+    }
     throw rootErr
   }
 }
 
 /** 带重试地递归删除；Windows 先等句柄释放。失败打 [cleanup][FAILED] 但不抛（不中断流程）。 */
-async function rmTreeWithRetry(abs, { rmFn = rm, delayMs } = {}) {
-  const winWait = delayMs !== undefined ? delayMs : 500
-  const retryWait = delayMs !== undefined ? delayMs : 300
+async function rmTreeWithRetry(
+  abs,
+  { rmFn = rm, readFileFn = readFile, writeFileFn = writeFile, delayMs } = {},
+) {
+  const winWait = delayMs ?? 500
+  const retryWait = delayMs ?? 300
   if (process.platform === 'win32' && winWait > 0) await new Promise((r) => setTimeout(r, winWait))
+  const savedMarkerRef = { raw: null }
+  const io = { readFileFn, writeFileFn, savedMarkerRef }
   let lastErr
   for (let i = 0; i < 3; i += 1) {
     try {
-      await removeHomeTreeOnce(abs, rmFn)
+      await removeHomeTreeOnce(abs, rmFn, io)
       return { removed: true }
     } catch (e) {
       lastErr = e
@@ -753,9 +799,9 @@ async function rmTreeWithRetry(abs, { rmFn = rm, delayMs } = {}) {
     }
   }
   console.error(
-    `[cleanup][FAILED] ${abs} 删除失败（已重试 3 次，保留现场未中断）: ${(lastErr && lastErr.message) || lastErr}`,
+    `[cleanup][FAILED] ${abs} 删除失败（已重试 3 次，保留现场未中断）: ${errMsg(lastErr)}`,
   )
-  return { removed: false, error: String((lastErr && lastErr.message) || lastErr) }
+  return { removed: false, error: errMsg(lastErr) }
 }
 
 /** 临时 home 命名格式：`<包名前缀>-tmptest-<kind>-<随机后缀>`（kind 如 web / stdio）。 */
