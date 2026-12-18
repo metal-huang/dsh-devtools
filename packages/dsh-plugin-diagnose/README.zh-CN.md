@@ -2,7 +2,16 @@
 
 [English](./README.md) | 简体中文
 
-回答「我的 DSH 插件装了，为什么界面上没有」：版本感知 + 文件级检查（依赖声明、安装/悬空链接、`dsh.bundle`、patch 文件、`client.js`），可选接官方 `--dump-config` 补充警告。检查逻辑来自 [`dsh-plugin-compat`](../dsh-plugin-compat)。
+回答「我的 DSH 插件装了，为什么界面上没有」：版本感知 + 文件级检查（依赖声明、安装/悬空链接、`dsh.bundle`、patch 文件、`client.js`），可选接官方 `--dump-config` 补充警告。检查逻辑来自 [`dsh-plugin-compat`](https://www.npmjs.com/package/dsh-plugin-compat)。
+
+> 属于 [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) —— 面向 DeepSeek Harness（DSH）插件作者的 13 包测试、隔离运行环境、性能基准与质量门禁工具链。
+
+| 阶段 | 工具包 |
+|---|---|
+| **脚手架与单测** | [dsh-plugin-scaffold-kit](https://www.npmjs.com/package/dsh-plugin-scaffold-kit) · [dsh-plugin-testkit](https://www.npmjs.com/package/dsh-plugin-testkit) |
+| **隔离环境与 E2E** | [dsh-plugin-e2e](https://www.npmjs.com/package/dsh-plugin-e2e) · [dsh-isolated-env](https://www.npmjs.com/package/dsh-isolated-env) · [dsh-llm-mock](https://www.npmjs.com/package/dsh-llm-mock) · [dsh-plugin-ui-actions](https://www.npmjs.com/package/dsh-plugin-ui-actions) · [dsh-session-assert](https://www.npmjs.com/package/dsh-session-assert) |
+| **基准与诊断** | [dsh-plugin-bench](https://www.npmjs.com/package/dsh-plugin-bench) · [dsh-plugin-compat](https://www.npmjs.com/package/dsh-plugin-compat) · **dsh-plugin-diagnose**（当前包） · [dsh-plugin-repro](https://www.npmjs.com/package/dsh-plugin-repro) |
+| **发布与门禁** | [dsh-plugin-publish-check](https://www.npmjs.com/package/dsh-plugin-publish-check) · [dsh-plugin-gate-kit](https://www.npmjs.com/package/dsh-plugin-gate-kit) |
 
 ## 安装
 

@@ -1,8 +1,10 @@
-# dsh-devtools
+# dsh-plugin-toolchain
 
 [English](./README.md) | 简体中文
 
-一套用于**开发、测试、诊断、发布 DeepSeek Harness（DSH）插件**的工具箱。13 个包，一个目标：让插件开发不再靠猜。
+**面向 DeepSeek Harness（DSH）插件作者的端到端测试、隔离运行环境、性能基准与质量门禁工具链。**
+
+本仓库面向插件开发者，在开发、测试、诊断与 CI 发版阶段作为 `devDependencies` 或 CLI 使用——区别于普通用户在 DSH 运行时安装的 Profiler、Token 观测或 MCP 调试面板类 DevTools 插件。13 个可组合包，一个目标：让插件验证从靠猜变成可重复检查。
 
 ```bash
 npm i -D dsh-plugin-e2e        # DSH 插件的端到端测试
@@ -11,13 +13,17 @@ npx dsh-plugin-e2e init        # 生成 e2e.config.mjs + spec 骨架
 npx dsh-plugin-e2e run         # 隔离 dsh web + mock 模型 + Playwright
 ```
 
-## 为什么做这个
+## 适用场景
 
-写 DSH 插件本身不难，难的是回答：**它真在真实界面里跑通了吗？我插件装了为什么没生效？还跟最新的 DSH 兼容吗？发出去的包会不会在用户那儿崩？** 这个仓库用一组小而可组合的工具回答这些问题，而不是一个大而全的框架。
+- **需要临时隔离 DSH 实例，不想污染本机真实 `~/.dsh`？** → [`dsh-isolated-env`](./packages/dsh-isolated-env)（临时 `DSH_HOME`、shipped profile、插件接线、mock provider、预置工作区、安全清理与并发闸门）。
+- **要在本地和 CI 跑可重复的浏览器 / HTTP / stdio 端到端测试？** → [`dsh-plugin-e2e`](./packages/dsh-plugin-e2e)（隔离 `dsh web` + 脚本化 mock 模型 + Playwright + 截图/trace/断言）。
+- **需要量化插件给每轮对话带来的耗时开销？** → [`dsh-plugin-bench`](./packages/dsh-plugin-bench)（按 E2E 配置连跑 N 次，统计 min/mean/p50/p95/max 延迟并与基线对比）。
+- **插件装好了，但界面里没生效？** → [`dsh-plugin-diagnose`](./packages/dsh-plugin-diagnose)（检查依赖、链接、`dsh.bundle`、patch、`client.js` 与官方 `--dump-config` 告警）。
+- **准备发 npm 或在 Windows / Linux / macOS 跨系统协作？** → [`dsh-plugin-publish-check`](./packages/dsh-plugin-publish-check)（校验元数据、bin shebang 与真实打包入口）与 [`dsh-plugin-gate-kit`](./packages/dsh-plugin-gate-kit)（拦截跨 OS 原生 `node_modules` 错位）。
 
 ## 包一览
 
-### 核心（同版本发布）
+### 核心
 
 | 包 | 做什么 |
 |---|---|
@@ -70,6 +76,22 @@ npx dsh-plugin-publish-check check --dir . --pack
 npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh "$DSH_CLI"
 ```
 
+## 可直接粘贴到插件仓库 AGENTS.md / CLAUDE.md 的片段
+
+如果你使用编码 Agent 维护自己的 DSH 插件，可直接将下面片段粘贴到插件仓库的 `AGENTS.md` 或 `CLAUDE.md`：
+
+```markdown
+## DSH 插件开发工具链（`dsh-plugin-toolchain`）
+- 初始化新 UI 插件骨架：`npx dsh-plugin-scaffold-kit init --dir . --name <pkg>`
+- 跨平台原生依赖预检（防跨 OS `node_modules` 错位）：`npx dsh-plugin-gate-kit preflight`
+- 排查前先确认 DSH 运行时兼容：`npx dsh-plugin-compat check`
+- 诊断“插件已安装但未生效”：`npx dsh-plugin-diagnose --profile-dir <profile> --plugin <pkg>`
+- 运行隔离 E2E（禁止直连真实 `~/.dsh`，禁止手写临时目录删除）：`npx dsh-plugin-e2e run`
+- 测量插件每轮耗时并与基线对比：`npx dsh-plugin-bench run --config e2e.config.mjs --runs 5`
+- 发版前元数据与打包契约校验：`npx dsh-plugin-publish-check check --dir . --pack`
+- 收集脱敏 bug 复现包：`npx dsh-plugin-repro collect --plugin . --profile-dir <profile>`
+```
+
 ## 本仓库自身
 
 ```bash
@@ -85,7 +107,7 @@ npm run publish:packages  # 真发布，按依赖序，失败即停
 **`e2e:smoke` 验证的边界**：它用本仓库 `scaffold-kit` 临时生成一个插件，再用本仓库的 E2E/mock 工具驱动真实隔离 DSH 与浏览器。这是**工具链自举闭环**，不是本仓库产品自测——被测插件不是本仓库任何发布包，不能据此宣称本仓库自身产品功能已有 E2E 覆盖。
 
 - `gate/` —— 本仓库自己的门禁（lint / 重复代码 / 格式 / 依赖边 / 消费者冒烟）。
-- `docs/` —— 规范、测试记录、待办。
+- `docs/` —— 实现说明（`docs/impl/`）与 E2E 测试规范/CI 模板（`docs/test/`）。
 - `AGENTS.md` —— 在本仓库工作的 agent 与人的规则。
 
 ## 关于安全

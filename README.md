@@ -1,8 +1,10 @@
-# dsh-devtools
+# dsh-plugin-toolchain
 
 English | [简体中文](./README.zh-CN.md)
 
-A toolbox for **developing, testing, diagnosing and publishing DeepSeek Harness (DSH) plugins**. 13 packages, one goal: make plugin development stop being guesswork.
+**The End-to-End Testing, Isolated Runtime, Benchmarking & Quality Gate Toolchain for DeepSeek Harness (DSH) Plugin Authors.**
+
+This repository provides `devDependencies` and CLIs for plugin authors developing, testing, diagnosing, and shipping DSH plugins — distinct from end-user runtime DevTools plugins (such as in-app profilers, token inspectors, or MCP debug panels). 13 composable packages, one goal: turn plugin verification from guesswork into repeatable checks.
 
 ```bash
 npm i -D dsh-plugin-e2e        # end-to-end testing for DSH plugins
@@ -11,13 +13,17 @@ npx dsh-plugin-e2e init        # generate e2e.config.mjs + a spec skeleton
 npx dsh-plugin-e2e run         # isolated dsh web + mock model + Playwright
 ```
 
-## Why
+## When to use
 
-Writing a DSH plugin is easy until you need to answer: *does it actually work in the real UI? why is my plugin installed but not showing up? is it still compatible with the newest DSH? will the published package break for users?* This repo answers those with small, composable tools instead of one giant framework.
+- **Need a throwaway DSH instance without touching your real `~/.dsh`?** → [`dsh-isolated-env`](./packages/dsh-isolated-env) (temp `DSH_HOME`, shipped profile, plugin wiring, mock provider, seeded workspace, safe cleanup, concurrency gate).
+- **Want repeatable browser / HTTP / stdio E2E tests in local dev and CI?** → [`dsh-plugin-e2e`](./packages/dsh-plugin-e2e) (isolated `dsh web` + scripted mock LLM + Playwright + screenshots, traces, and assertions).
+- **Need to measure whether your plugin slows down turns?** → [`dsh-plugin-bench`](./packages/dsh-plugin-bench) (run an E2E config N times for min/mean/p50/p95/max latency and baseline diffs).
+- **Plugin installed, but nothing shows up in DSH?** → [`dsh-plugin-diagnose`](./packages/dsh-plugin-diagnose) (checks deps, links, `dsh.bundle`, patch file, `client.js`, and official `--dump-config` warnings).
+- **Shipping to npm or collaborating across Windows / Linux / macOS?** → [`dsh-plugin-publish-check`](./packages/dsh-plugin-publish-check) (verifies package metadata, bin shebangs, and packed tarball entries) and [`dsh-plugin-gate-kit`](./packages/dsh-plugin-gate-kit) (catches cross-OS native `node_modules` mismatches).
 
 ## Packages
 
-### Core (versioned together)
+### Core
 
 | Package | What it does |
 |---|---|
@@ -70,6 +76,22 @@ npx dsh-plugin-publish-check check --dir . --pack
 npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh "$DSH_CLI"
 ```
 
+## Drop-in snippet for your plugin's AGENTS.md / CLAUDE.md
+
+If you maintain a DSH plugin with coding agents, paste this block into your plugin repository's `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+## DSH Plugin Toolchain (`dsh-plugin-toolchain`)
+- Scaffold a new UI plugin: `npx dsh-plugin-scaffold-kit init --dir . --name <pkg>`
+- Cross-OS native `node_modules` preflight: `npx dsh-plugin-gate-kit preflight`
+- Check DSH runtime compatibility: `npx dsh-plugin-compat check`
+- Diagnose "installed but not taking effect": `npx dsh-plugin-diagnose --profile-dir <profile> --plugin <pkg>`
+- Run isolated E2E (never target real `~/.dsh`; never hand-write temp-home deletion): `npx dsh-plugin-e2e run`
+- Benchmark per-turn latency vs. baseline: `npx dsh-plugin-bench run --config e2e.config.mjs --runs 5`
+- Validate publish metadata and tarball entries: `npx dsh-plugin-publish-check check --dir . --pack`
+- Collect a redacted bug-report bundle: `npx dsh-plugin-repro collect --plugin . --profile-dir <profile>`
+```
+
 ## This repository
 
 ```bash
@@ -85,7 +107,7 @@ npm run publish:packages  # real publish, dependency order, stops on first failu
 **What `e2e:smoke` proves:** it uses this repo's `scaffold-kit` to generate a temporary plugin, then drives a real isolated DSH and browser with this repo's own E2E/mock tools. This is a **toolchain self-check**, not a product self-test: the generated plugin is not one of this repository's published packages, and this command does not establish E2E coverage of the repository's own product behavior.
 
 - `gate/` — this repo's own gate (lint / duplication / format / dependency edges / consumer smoke).
-- `docs/` — specs, test notes, backlog.
+- `docs/` — implementation notes (`docs/impl/`) and E2E testing guides & CI templates (`docs/test/`).
 - `AGENTS.md` — rules for agents and humans working here.
 
 ## Notes on safety
