@@ -1,103 +1,114 @@
-# DSH 热门插件静态体检与隔离运行时延迟实测报告
+# DSH 热门插件离线安全体检与云端延迟实测报告
 
-本报告基于 `dsh-plugin-toolchain` 对 `awesome-dsh-plugin` 公开目录中 30 天下载量前 30 的 npm 社区插件及 3 个 `author-repo` 对照包执行离线打包体检与隔离运行时延迟测量。完整机器可读原始数据见 [data.json](./data.json)，静态交互报告页见 [index.html](./index.html)。
+本报告基于 `dsh-plugin-toolchain` 对 `awesome-dsh-plugin` 公开目录中 30 天下载量前 30 的 npm 社区插件及 3 个作者对照包执行两阶段实测：阶段 A 在零安装、零代码执行前提下检查包内二进制魔数夹带、脚本型可执行文件、安装钩子与传递依赖风险；阶段 B 在独占空闲的 Google Colab Linux 虚拟机中，以随机区组交替抽样方式测量多轮冷启动与稳态对话延迟。完整机器可读数据见 [data.json](./data.json)，交互式图表与筛选页面见 [index.html](./index.html)。
 
 ## 摘要
 
-- **样本规模**：社区 Top 30（取自 `awesome-dsh-plugin.com/plugins.json` 2026-12-17 快照的 8,601 个 npm 已发布插件，按 30 天合并下载量降序去重，0 跳包），另按相同口径纳入 3 个工具链作者本人的已发布包（`@metal-huang/dsh-workspace-split`、`dsh-prompt-wit`、`dsh-session-recap`，标记 `author-repo`）。
-- **静态体检（社区 Top 30）**：30 个包全部声明了 `dsh.bundle`，其中 27 个声明了客户端 UI 入口。`dsh-plugin-publish-check` 原始结果为 7 个零提示、18 个含警告、5 个含错误；复核 npm registry packument 后，5 个报错中的 4 个为 `./bin` 路径前缀（现代 npm 10.9–11.19 已自动规范化并保留 bin），实际跨平台阻断缺陷为 1 项（`dsh-union-search` 的 `bin/restore.js` 缺少 `#!/usr/bin/env node` shebang）。
-- **体积与依赖（社区 Top 30）**：解压体积中位数 3.71 MiB（最小 408.1 KiB，最大 134.69 MiB）；9/30 为零运行时依赖；0/30 在自身 `package.json` 携带 `preinstall`/`install`/`postinstall` 生命周期脚本；2/30 在 tarball 内直接携带平台原生二进制（`dsh-remote` 内嵌 `node_modules/ssh2/util/pagent.exe`，`dsh-ops` 内嵌 46 个跨平台运行时二进制）。
-- **隔离运行时与延迟（DSH `0.3.0-rc.4`）**：3 次独立空载隔离基线中位数为 Web 冷启动 `2048.7 ms`、SDK 启动 `1614.0 ms`、Mock-LLM 单轮对话 `p50 = 46.5 ms`（`max = 147.6 ms`）。参测的 21 个插件（18 个社区包 + 3 个作者对照包）中，20 个顺利安装并跑通 Web/SDK 启动与 3 轮 Mock-LLM 对话，1 个（`dsh-agent-compare@4.0.0`）因 `engines.dsh` 显式上限为 `0.3.0-rc.2` 被 DSH `0.3.0-rc.4` 版本守卫拒绝。
-- **启动与对话增量（17 个运行成功的社区包）**：Web 冷启动增量中位数 `+363.1 ms`（范围 `+38.7 ms` 至 `+964.8 ms`），SDK 启动增量中位数 `+174.1 ms`（范围 `+47.5 ms` 至 `+763.2 ms`），Mock-LLM 单轮 p50 增量中位数 `+0.3 ms`（除 `billion-context` 三轮均高于基线 `+31.1 ms` 外，多数社区包落在 `±10 ms` 区间内）。
+- **样本规模**：社区 Top 30（取自 `awesome-dsh-plugin.com/plugins.json` 2026-12-17 快照的 8,600 个 npm 已发布插件，总收录 16,186 条，按 30 天合并下载量降序去重），另按相同脚本与口径纳入 3 个作者对照包（`@metal-huang/dsh-workspace-split`、`dsh-prompt-wit`、`dsh-session-recap`）。
+- **离线安全与打包纯度（社区 Top 30）**：30/30 声明 `dsh.bundle`，27/30 声明前端入口；综合结论为 **7 通过 / 22 含提醒 / 1 阻断缺陷**（阻断项：`dsh-union-search`）。检出 tarball 内嵌平台原生二进制 2 包（`dsh-remote` 1 个、`dsh-ops` 49 个；其中 1 包内含无/非常规扩展名二进制，由文件头魔数识别）、脚本型可执行文件 7 包、WASM 模块 0 包；顶层 `preinstall/install/postinstall` 为 0/30，静态传递依赖树中检出安装钩子 **1/30** 包（`dsh-remote`）。
+- **体积与冗余（社区 Top 30）**：解压体积中位数 3.20 MiB（最小 408.1 KiB，最大 134.69 MiB）；9/30 为零运行时依赖；1 个包将 `node_modules/` 直接打入 tarball，3 个包残留 `.map` 源码映射。
+- **云端独占基线（DSH `0.3.0-rc.4`，20 轮启动 + 30 轮稳态对话）**：空载 Web 冷启动 `p50 = 4065.8 ms`（均值 `4560.3 ms`、10% 截尾均值 `4314.6 ms`、IQR `543.7 ms`）；空载 SDK 启动 `p50 = 2703.5 ms`（均值 `2900.3 ms`、IQR `478.1 ms`）；丢弃每组前 3 轮预热后的 30 轮稳态 Mock-LLM 对话 `p50 = 111.8 ms`（均值 `117.8 ms`、IQR `13.2 ms`）。
+- **启动与稳态对话增量（17 个运行成功的社区包）**：Web 冷启动配对中位增量中位数 `+674.2 ms`（范围 `+67.8 ms` 至 `+2016.4 ms`，其中 6/17 个超过统计噪声门限）；SDK 启动配对中位增量中位数 `+343.1 ms`；稳态单轮 Mock-LLM 延迟配对中位增量中位数 `+2.1 ms`（3/17 个显著慢于基线：`billion-context` +64.6 ms、`dsh-context` +26.8 ms、`dsh-llm-openai-completions` +40.1 ms）。
 
-## 测试环境与样本筛选
+## 按角色查阅
+
+- **DSH 普通用户**：安装社区插件前，优先查看下表的「安全信号」「传递依赖钩子」与「Web 启动增量（显著性）」。可在本地零安装、零代码执行复查任意 npm 包：
+
+```bash
+npx dsh-plugin-publish-check audit <npm包名> --deps-tree
+```
+
+- **DSH 插件作者**：发版前自检包体纯度与协议完整性，或安装统一插件 `dsh-plugin-toolchain`（原生 Skill + 5 个只读体检工具 + 分档初始化 `init --profile minimal|e2e`）：
+
+```bash
+npx dsh-plugin-toolchain init --dir . --profile minimal
+```
+
+## 测试环境、隔离边界与实验设计
 
 | 项目 | 实测值 |
 | --- | --- |
-| 操作系统 / 架构 | `win32 10.0.26200 (x64)` |
-| CPU | `AMD Ryzen 7 9700X 8-Core Processor`（16 逻辑线程） |
-| Node.js | `v24.19.0` |
-| DSH CLI | `0.3.0-rc.4`（`ELECTRON_RUN_AS_NODE=1` 无头模式） |
-| 插件目录快照 | `awesome-dsh-plugin.com/plugins.json`（更新日期 `2026-12-17`，16,186 条总收录 / 8,601 条 npm 包） |
-| 采样时间 | `2026-12-18T11:01:02Z` |
+| 运行平台 | Google Colab 一次性独占虚拟机（`linux 6.6.159+ (x64)`） |
+| CPU | `Intel(R) Xeon(R) CPU @ 2.20GHz`（2 vCPU） |
+| Node.js | `v24.24.0` |
+| DSH CLI | `0.3.0-rc.4`（compat 判定 `OK`，`ELECTRON_RUN_AS_NODE=1` 无头模式） |
+| 采样设计 | 随机区组交替抽样（`randomized-block-interleaved`）：20 轮交替冷启动（Web + SDK），3 个区组共 30 轮稳态对话（每组先丢弃 3 轮预热） |
+| 主机负载 (1m/5m/15m loadavg) | `2.29, 1.01, 0.53` → `2.87, 2.75, 2.6` |
+| 插件目录快照 | `awesome-dsh-plugin.com/plugins.json`（更新日期 `2026-12-17`，16,186 条总收录 / 8,600 条 npm 包） |
+| 采样时间 | `2026-12-18T15:50:12.747Z` |
 | 模型通道 | `dsh-llm-mock` 本地回环 OpenAI 兼容服务端（零外部 API 调用） |
-| 数据隔离 | 每个测试单元使用 `dsh-isolated-env` 独立临时 `DSH_HOME` 与独立临时 `PNPM_HOME`，结束后自动调用 `safeRemoveHome` 清理，零触碰用户目录与桌面端 |
+| 状态隔离 | 每个受测实例由 `dsh-isolated-env` 分配独立临时 `DSH_HOME` / `PNPM_HOME` / XDG 目录并在测后自动清理；该层负责进程目录状态隔离，与云端一次性虚拟机共同隔离本机并发负载 |
 
-**阶段 B 筛选规则**：从社区 Top 30 中排除 tarball 内嵌原生二进制的 2 个高风险包（`#8 dsh-remote`、`#27 dsh-ops`），按 30 天下载量顺选前 18 个社区包，另纳入 3 个 `author-repo` 对照包，共 21 个包参与隔离安装与延迟基准。
+**阶段 B 筛选规则**：从社区 Top 30 中排除阶段 A 检出高风险二进制或安装钩子的 2 个包（`#8 dsh-remote`、`#27 dsh-ops`），按 30 天下载量顺选前 18 个社区包，另纳入 3 个作者对照包，共 21 个包参与云端基准。
 
-## 阶段 A：Top 30 静态打包体检要点
+## 阶段 A：Top 30 离线安全与打包纯度要点
 
-- **包体积分化明显**：最大 5 个社区包为 `dsh-ops`（134.69 MiB，含 46 个 Windows/Linux 可执行与 DLL 文件）、`dsh-pet`（77.23 MiB，含中文字体与桌宠 `.webm` 动画）、`dsh-better-sidebar`（22.58 MiB，同时打入构建产物与 3.5 MiB 生成源码）、`dsh-prime-memory`（15.53 MiB）和 `dsh-context-compression-improved`（13.40 MiB，含两份 6.4 MiB `tokenizer.json`）。最小 5 个社区包在 `408.1 KiB – 1.46 MiB` 区间。
-- **依赖数量分布**：9/30 社区包为零运行时依赖（直接打包产物）；`dsh-mnemon` 声明 23 个运行时依赖（拆分式 provider/source/strategy 子包架构）；其余 20 个社区包依赖数在 1–6 个之间。
-- **打包产物冗余**：3 个社区包在 tarball 中保留了 `.map` source map（`dsh-perm-gate`、`dsh-thinking-levels`、`dsh-cheso-design`）；1 个社区包将 `node_modules/` 直接打包进 tarball（`dsh-remote`）。
-- **作者对照包（3 个）**：`@metal-huang/dsh-workspace-split`（499.1 KiB）、`dsh-prompt-wit`（133.4 KiB）、`dsh-session-recap`（179.2 KiB）均为零运行时依赖，静态体检 0 错误、0 警告。
+- **原生二进制与脚本夹带**：魔数扫描检出 2 个社区包直接携带平台可执行/动态库二进制（`dsh-remote` 1 个、`dsh-ops` 49 个）；脚本型可执行文件 7 包（`dsh-mobile-plugin`、`dsh-remote`、`dsh-better-sidebar`、`dsh-browser-cdp`、`dsh-windows-parallel-mcp`、`@liustack/modlens`、`dsh-ops`）；WASM 模块 0 包（无）。
+- **自身与传递依赖安装钩子**：顶层 `package.json` 声明 `preinstall/install/postinstall` 的社区包为 0 个；经 npm packument 静态遍历传递依赖树，1 个社区包的下游依赖存在安装脚本（`dsh-remote` (ssh2@1.17.0, cpu-features@0.0.10)）。
+- **包体积分化**：最大 5 个社区包为 `dsh-ops`（134.69 MiB）、`dsh-pet`（77.23 MiB）、`dsh-better-sidebar`（22.58 MiB）、`dsh-prime-memory`（15.53 MiB）、`dsh-context-compression-improved`（13.40 MiB）；最小 5 个社区包在 408.1 KiB – 1.47 MiB 区间。
+- **冗余产物与作者对照**：1 个社区包打入 `node_modules/`（`dsh-remote`），3 个包残留 `.map`（`dsh-perm-gate`、`dsh-thinking-levels`、`dsh-cheso-design`）。3 个作者对照包（`@metal-huang/dsh-workspace-split` 499.1 KiB、`dsh-prompt-wit` 133.4 KiB、`dsh-session-recap` 184.2 KiB）均为零运行时依赖，离线体检与安全扫描零阻断、零告警。
 
-## 阶段 B：DSH 0.3.0-rc.4 隔离运行时与延迟基准
+## 阶段 B：DSH 0.3.0-rc.4 云端隔离运行时基准（20 轮启动 / 30 轮稳态对话）
 
-空载基线（3 次独立全新隔离 `DSH_HOME`，每次 3 轮 Mock-LLM 对话）：
+显著性判定规则：配对中位差值绝对值大于 `max(2 × 基线 IQR, 噪声下限)`（冷启动下限 `15 ms`，单轮对话下限 `10 ms`）记为「显著」，否则记为「噪声内」。
 
-- `web --dump-config` 告警：`0`；Web 冷启动中位数：`2048.7 ms`（原始值 `2048.7 / 2100.5 / 2043.5 ms`）
-- `sdk --dump-config` 告警：`0`；SDK 初始化启动中位数：`1614.0 ms`（原始值 `1602.7 / 1614.0 / 1617.9 ms`）
-- Mock-LLM 单轮耗时：`p50 = 46.5 ms`、`max = 147.6 ms`（3 次冷首轮 `129.9–147.6 ms`，稳态轮次 `40.3–52.5 ms`）
+| 排名 | npm 包（版本） | 解压体积 | 安装耗时 | Web 启动增量 p50（均值 / 显著性） | SDK 启动增量 p50（均值） | 30 轮稳态单轮增量 p50（均值 / 显著性） | 备注 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| #6 | `dsh-skillpie@2.3.2` | 1.93 MiB | 3548.4 ms | +2016.4 ms（+1811.2 ms / 显著） | +1198.7 ms（+1562.8 ms） | -7.7 ms（-1.7 ms / 噪声内） | Web/SDK 0 告警 |
+| #4 | `dsh-tokenbank@0.3.27` | 1.47 MiB | 2815.4 ms | +1717.7 ms（+1790.3 ms / 显著） | +1288.7 ms（+1478.6 ms） | -2.6 ms（-0.1 ms / 噪声内） | Web/SDK 0 告警 |
+| #2 | `billion-context@0.1.219` | 9.80 MiB | 10879.0 ms | +1469.2 ms（+1378.9 ms / 显著） | +1060.4 ms（+1245.9 ms） | +64.6 ms（+78.7 ms / 显著） | SDK告警 4 |
+| #5 | `dsh-windows-mcp@0.2.24` | 408.1 KiB | 4313.0 ms | +1410.9 ms（+1695.2 ms / 显著） | +1224.3 ms（+1332.9 ms） | +20.2 ms（+15.4 ms / 噪声内） | Web/SDK 0 告警 |
+| #17 | `dsh-prime-memory@0.34.0` | 15.53 MiB | 3749.0 ms | +1322.7 ms（+1122.7 ms / 显著） | +350.0 ms（+612.6 ms） | +2.1 ms（+5.5 ms / 噪声内） | Web/SDK 0 告警 |
+| #7 | `dsh-context@0.97.0` | 1.63 MiB | 3683.0 ms | +1194.2 ms（+919.8 ms / 显著） | +267.3 ms（+540.9 ms） | +26.8 ms（+32.7 ms / 显著） | Web/SDK 0 告警 |
+| #15 | `dsh-union-search@0.41.83` | 983.9 KiB | 3655.9 ms | +961.3 ms（+976.5 ms / 噪声内） | +452.1 ms（+696.7 ms） | -1.0 ms（+7.9 ms / 噪声内） | Web/SDK 0 告警 |
+| #1 | `dsh-mobile-plugin@0.5.202` | 9.47 MiB | 4509.9 ms | +679.9 ms（+827.4 ms / 噪声内） | +343.1 ms（+401.9 ms） | -2.8 ms（+10.2 ms / 噪声内） | Web/SDK 0 告警 |
+| #11 | `dsh-browser-cdp@1.33.0` | 4.57 MiB | 2994.3 ms | +674.2 ms（+936.1 ms / 噪声内） | +603.3 ms（+765.6 ms） | -5.8 ms（-3.0 ms / 噪声内） | Web/SDK 0 告警 |
+| #19 | `dsh-connect-workbuddy@5.41.0` | 6.20 MiB | 3133.2 ms | +496.4 ms（+711.9 ms / 噪声内） | +294.1 ms（+448.3 ms） | +8.4 ms（+18.5 ms / 噪声内） | Web/SDK 0 告警 |
+| #3 | `dshmarket@1.88.4` | 4.22 MiB | 4470.1 ms | +454.2 ms（+597.3 ms / 噪声内） | +218.6 ms（+419.5 ms） | -4.3 ms（-3.9 ms / 噪声内） | Web/SDK 0 告警 |
+| #10 | `dsh-better-sidebar@0.35.1` | 22.58 MiB | 3118.9 ms | +369.2 ms（+279.6 ms / 噪声内） | +59.1 ms（+181.8 ms） | +13.1 ms（+27.5 ms / 噪声内） | Web/SDK 0 告警 |
+| #18 | `dsh-perm-gate@5.10.84` | 3.20 MiB | 3040.8 ms | +340.2 ms（+675.2 ms / 噪声内） | +115.3 ms（+271.9 ms） | +1.8 ms（+4.9 ms / 噪声内） | Web/SDK 0 告警 |
+| #14 | `dsh-cost-meter@1.9.120` | 10.13 MiB | 4074.0 ms | +324.0 ms（+674.5 ms / 噪声内） | +454.4 ms（+604.0 ms） | +5.9 ms（+14.5 ms / 噪声内） | Web/SDK 0 告警 |
+| #12 | `dsh-pet@0.4.14` | 77.23 MiB | 8579.1 ms | +305.9 ms（+333.0 ms / 噪声内） | +32.3 ms（+149.1 ms） | -5.8 ms（-5.7 ms / 噪声内） | Web/SDK 0 告警 |
+| 作者对照 | `dsh-prompt-wit@0.4.4` | 133.4 KiB | 2592.9 ms | +183.1 ms（+63.7 ms / 噪声内） | +45.0 ms（+218.6 ms） | +3.7 ms（+4.3 ms / 噪声内） | 作者对照 |
+| #16 | `dsh-llm-openai-completions@0.5.0` | 495.2 KiB | 3042.8 ms | +154.8 ms（+128.8 ms / 噪声内） | +173.2 ms（+320.0 ms） | +40.1 ms（+39.7 ms / 显著） | Web/SDK 0 告警 |
+| 作者对照 | `@metal-huang/dsh-workspace-split@0.1.18` | 499.1 KiB | 2927.2 ms | +143.2 ms（+107.6 ms / 噪声内） | +390.4 ms（+372.5 ms） | -5.2 ms（-8.7 ms / 噪声内） | 作者对照 |
+| 作者对照 | `dsh-session-recap@0.1.1` | 184.2 KiB | 2584.6 ms | +88.2 ms（+141.2 ms / 噪声内） | +25.5 ms（+147.5 ms） | +1.4 ms（+0.9 ms / 噪声内） | 作者对照 |
+| #13 | `dsh-windows-parallel-mcp@0.39.0` | 4.53 MiB | 3475.0 ms | +67.8 ms（+454.9 ms / 噪声内） | +62.7 ms（+219.5 ms） | +5.4 ms（+6.1 ms / 噪声内） | Web/SDK 0 告警 |
+| #9 | `dsh-agent-compare@4.0.0` | 2.04 MiB | 1221.6 ms | — | — | — | 版本守卫拒绝（engines.dsh: `>=0.2.1-rc.3 <0.3.0-0 || =0.3.0-rc.1 || =0.3.0-rc.2`） |
 
-全部 21 个参测插件隔离实测结果（按 Web 冷启动增量排序；未成功安装条目置底）：
+全部 20 个跑通稳态对话的插件均恰好触发 39 次 Mock-LLM 请求（含 3 组 × 3 轮预热 + 30 轮实测），未出现静默额外模型调用。
 
-| 排名 | npm 包（版本） | 解压体积 | 安装耗时 | Web 启动增量 | SDK 启动增量 | 单轮 p50（增量） | 3 轮原始值 (ms) | 备注 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| #2 | `billion-context@0.1.219` | 9.80 MiB | 4125.5 ms | +964.8 ms | +763.2 ms | 77.6 ms (+31.1) | `308.8, 68.9, 77.6` | SDK 模板 4 条 `preset-*` patch 缺失；Web 0 告警 |
-| #19 | `dsh-connect-workbuddy@5.41.0` | 6.20 MiB | 1777.0 ms | +568.3 ms | +566.9 ms | 53.9 ms (+7.4) | `183.1, 53.9, 42.3` | Web/SDK 均 0 告警 |
-| #6 | `dsh-skillpie@2.3.2` | 1.93 MiB | 2482.3 ms | +472.1 ms | +372.6 ms | 46.8 ms (+0.3) | `210.9, 46.8, 41.6` | Web/SDK 均 0 告警 |
-| #17 | `dsh-prime-memory@0.34.0` | 15.53 MiB | 2744.2 ms | +441.9 ms | +291.4 ms | 47.4 ms (+0.9) | `146.7, 41.2, 47.4` | 依赖 `@node-rs/jieba`、`sqlite-vec` 预编译包，未触发构建阻塞 |
-| #4 | `dsh-tokenbank@0.3.26` | 1.46 MiB | 1471.8 ms | +438.5 ms | +315.5 ms | 44.1 ms (-2.4) | `207.2, 42.9, 44.1` | 零依赖，Web/SDK 均 0 告警 |
-| #15 | `dsh-union-search@0.41.83` | 983.9 KiB | 2392.1 ms | +410.0 ms | +294.9 ms | 48.9 ms (+2.4) | `241.5, 48.9, 45.3` | Web/SDK 均 0 告警 |
-| #18 | `dsh-perm-gate@5.10.84` | 3.20 MiB | 1915.5 ms | +397.4 ms | +174.1 ms | 44.6 ms (-1.9) | `143.2, 44.6, 44.5` | Web/SDK 均 0 告警 |
-| #1 | `dsh-mobile-plugin@0.5.202` | 9.47 MiB | 4487.4 ms | +380.3 ms | +67.3 ms | 44.3 ms (-2.2) | `142.8, 44.3, 41.8` | Web/SDK 均 0 告警 |
-| #5 | `dsh-windows-mcp@0.2.24` | 408.1 KiB | 1363.8 ms | +363.1 ms | +377.6 ms | 46.8 ms (+0.3) | `137.7, 46.8, 42.3` | 真实 stderr 0 告警（暴露 `compat` 工具误报，见下节） |
-| #14 | `dsh-cost-meter@1.9.120` | 10.13 MiB | 1999.2 ms | +299.1 ms | +197.8 ms | 45.2 ms (-1.3) | `141.7, 45.2, 43.1` | Web/SDK 均 0 告警 |
-| #7 | `dsh-context@0.97.0` | 1.63 MiB | 1500.6 ms | +191.3 ms | +128.3 ms | 55.5 ms (+9.0) | `135.8, 55.5, 42.3` | Web/SDK 均 0 告警 |
-| #13 | `dsh-windows-parallel-mcp@0.39.0` | 4.53 MiB | 1616.3 ms | +189.7 ms | +95.7 ms | 45.5 ms (-1.0) | `137.4, 45.5, 43.8` | 零依赖，Web/SDK 均 0 告警 |
-| #3 | `dshmarket@1.88.4` | 4.22 MiB | 1639.9 ms | +147.0 ms | +123.4 ms | 46.9 ms (+0.4) | `137.7, 46.2, 46.9` | Web/SDK 均 0 告警 |
-| #10 | `dsh-better-sidebar@0.35.1` | 22.58 MiB | 2258.9 ms | +141.7 ms | +49.2 ms | 41.6 ms (-4.9) | `131.2, 41.6, 40.4` | 体积较大但后端启动开销低 |
-| #12 | `dsh-pet@0.4.14` | 77.23 MiB | 7031.6 ms | +134.3 ms | +89.1 ms | 46.4 ms (-0.1) | `140.2, 46.4, 44.2` | 体积主要为静态字体与视频，启动与轮次开销低 |
-| `author-repo` | `dsh-prompt-wit@0.4.4` | 133.4 KiB | 1423.3 ms | +113.2 ms | +13.7 ms | 47.9 ms (+1.4) | `131.9, 47.9, 41.9` | 作者对照包，Web/SDK 均 0 告警 |
-| #11 | `dsh-browser-cdp@1.33.0` | 4.57 MiB | 1628.6 ms | +111.9 ms | +132.9 ms | 44.9 ms (-1.6) | `143.5, 44.6, 44.9` | Web/SDK 均 0 告警 |
-| `author-repo` | `dsh-session-recap@0.1.0` | 179.2 KiB | 1460.6 ms | +44.7 ms | +7.8 ms | 78.9 ms (+32.4) | `168.7, 78.9, 46.3` | 作者对照包；第 2 轮单次抖动，第 3 轮回落至 `46.3 ms` |
-| `author-repo` | `@metal-huang/dsh-workspace-split@0.1.18` | 499.1 KiB | 1513.6 ms | +41.8 ms | +45.9 ms | 52.2 ms (+5.7) | `140.7, 52.2, 47.2` | 作者对照包，Web/SDK 均 0 告警 |
-| #16 | `dsh-llm-openai-completions@0.5.0` | 495.2 KiB | 1536.6 ms | +38.7 ms | +47.5 ms | 56.3 ms (+9.8) | `149.1, 56.3, 54.0` | 无前端入口，Web 冷启动增量最小 |
-| #9 | `dsh-agent-compare@4.0.0` | 2.04 MiB | 678.0 ms | — | — | — | — | 安装被拒：`engines.dsh` 上限 `0.3.0-rc.2`，与本机 `0.3.0-rc.4` 不匹配 |
+未完成安装的样本：`dsh-agent-compare@4.0.0`（声明 `engines.dsh: >=0.2.1-rc.3 <0.3.0-0 || =0.3.0-rc.1 || =0.3.0-rc.2`，被 DSH `0.3.0-rc.4` 版本守卫拒绝）。
 
-全部 20 个成功运行的插件在 3 轮对话中均恰好触发 3 次 Mock-LLM 请求，未出现静默额外模型调用。
+## 工具链自查与本版修复记录
 
-## 工具链自查记录
+首次生态扫描暴露的 6 项工具链自身短板已在本版全部修复并补齐自动化回归测试：
 
-在真实社区 30 包样本上运行本仓工具后，暴露出以下 6 项自身误报或功能短板（后续将在工具包源码中跟进修复）：
-
-1. **`dsh-plugin-publish-check` 误报 `files` 否定模式**：`packages/dsh-plugin-publish-check/src/index.mjs` 未跳过 `!` 开头的排除条目，对 `dsh-agent-compare` 产生 10 条“files 项不存在”误报。
-2. **`dsh-plugin-publish-check` 对 `./bin` 过严报错**：将 `./` 开头的 `bin` 路径一律记为 `error` 并提示“npm 发布时会移除该 bin”；实测 4 个用 npm 10.9–11.19 发布的社区包在 registry 中均已自动规范化并保留 bin，应降级为 `warn` 并修正提示。
-3. **`dsh-plugin-publish-check` 缺少安全与膨胀检查**：`--pack` 模式执行 `npm pack --dry-run --json` 时未加 `--ignore-scripts`（审计陌生第三方目录存在触发 `prepack`/`prepare` 风险），且尚未检测 `preinstall`/`install`/`postinstall` 生命周期脚本、tarball 内嵌 `node_modules/` 与 `.map` 体积膨胀。
-4. **`dsh-plugin-compat` 的 `extractWarnings` 正则误报**：`packages/dsh-plugin-compat/src/capabilities.mjs` 将 `stdout` 与 `stderr` 拼接后用 `/error:/i` 匹配，将 `dsh-windows-mcp` 合法 YAML 配置键 `failOnStartupError: false` 误判为配置告警（本审计脚本已改为仅检查 `stderr` 并单独记录误报项）。
-5. **`dsh-plugin-compat` 版本清单滞后**：`dshTestedOn` 仍停留在 `["0.2.2-rc.5", "0.2.3-alpha.2"]`，在当前 `0.3.0-rc.4` 上返回 `WARN`。
-6. **`dsh-isolated-env` 清理与并发保护短板**：Windows 下 `rmTreeWithRetry` 遇到子进程句柄短暂 `EBUSY` 时，递归删除会先移除根目录 `.dsh-isolated-env-owner.json`，导致残留目录失去所有权标记；此外直接调用 `createTempHome()` 而不配合 `acquireSlot()` 时，同机并发 `sweep()` 会清理活跃目录（本审计脚本已通过 `acquireSlot({ slots: 0, home })` 规避）。
+1. `dsh-plugin-publish-check` 跳过 `package.json#files` 中 `!` 开头的排除模式，消除对 `dsh-agent-compare` 的 10 条误报。
+2. `dsh-plugin-publish-check` 将 `./bin` 路径前缀降级为 `warn`，与现代 npm 自动规范化行为对齐，保留缺失 shebang 等真实阻断 `error`。
+3. `dsh-plugin-publish-check` 为 `--pack` 追加 `--ignore-scripts`，并新增零执行离线安全验包命令 `audit`（PE/ELF/Mach-O/WASM 魔数、脚本可执行文件、顶层及传递依赖安装钩子、`node_modules/` 与 `.map`）。
+4. `dsh-plugin-compat` 的 `extractWarnings` 改为仅匹配 `stderr`，消除将合法 YAML 配置键 `failOnStartupError: false` 误判为告警的问题。
+5. `dsh-plugin-compat` 的 `dshTestedOn` 更新至包含 `0.3.0-rc.4`。
+6. `dsh-isolated-env` 修复清理遇 `EBUSY`/根目录删除失败时的 owner marker 保护与活 PID 防护；`dsh-plugin-bench` 新增交替配对执行、均值/截尾均值/IQR/标准差及主机 `loadavg` 采集。
 
 ## 已知局限
 
-- **单插件单次测量与抖动**：阶段 B 对每个插件运行 1 次独立隔离安装、1 次 Web 冷启动、1 次 SDK 冷启动与 3 轮 Mock-LLM 对话。`±5 ms` 范围内的单轮差值落在系统调度噪声内；`dsh-session-recap` 的第 2 轮 `78.9 ms` 推高了 3 值中位数，需更多轮次重复以区分瞬时抖动与稳定开销。
-- **版本约束排除**：`dsh-agent-compare@4.0.0` 在 `0.3.0-rc.4` 下因严格的 `engines.dsh` 上限未参与运行时基准，不代表其代码在声明兼容版本下存在故障。
-- **未覆盖前端与真实工具执行**：本次仅测量无头 CLI 启动与空对话链路，未包含浏览器 DOM/React 渲染、WebGL/Canvas 资源加载或需要外部凭据的真实 MCP/工具调用。
-- **高风险二进制包静态止步**：`dsh-remote` 与 `dsh-ops` 因 tarball 内直接携带平台可执行/DLL 二进制，未自动执行隔离安装。
+- **无头 CLI 范围**：阶段 B 仅测量无头 CLI 冷启动与本地 Mock-LLM 文本回环轮次，不含浏览器端 React 渲染、WebGL/Canvas 资源加载或需外部凭据的真实 MCP/工具调用。
+- **云端虚拟化残余波动**：Google Colab 属于共享宿主机上的独占虚拟机，残余调度抖动通过 20 轮/30 轮随机区组配对、IQR 显著性门限与每轮 `loadavg` 记录量化控制。
+- **高风险包静态止步**：阶段 A 检出 tarball 内嵌原生二进制或高风险安装钩子的社区包未进入自动安装阶段。
+- **版本上限拒绝**：声明 `engines.dsh` 上限低于当前 DSH 版本的插件在安装时被版本守卫拒绝，不代表其在兼容版本存在功能缺陷。
 
 ## 本地复现
 
-在仓库根目录安装依赖后运行（默认通过 `dsh-isolated-env` 创建并自动清理独占临时 `DSH_HOME`，严禁手写清理命令或复用用户主目录）：
+全部脚本均通过 `dsh-isolated-env` 创建并自动回收独占临时目录，不触碰用户真实主目录：
 
 ```bash
-# 仅跑阶段 A 静态打包体检（无需安装 DSH CLI）
+# 仅运行阶段 A 离线安全与打包体检（无需安装 DSH CLI）
 node scripts/ecosystem-audit.mjs --static-only --top 30 --out docs/report/data.json
 
-# 完整复现阶段 A + 阶段 B（通过 --dsh-cli 或环境变量 DSH_CLI 指定本地 dsh 可执行文件）
+# 完整复现 20 轮交替冷启动 + 30 轮稳态对话基准（需 Node 24+ 与 DSH CLI）
 node scripts/ecosystem-audit.mjs \
-  --dsh-cli "$DSH_CLI" \
-  --top 30 --bench-limit 18 --baseline-runs 3 --turn-runs 3 \
+  --top 30 --bench-limit 18 --boot-rounds 20 --warmup-turns 3 --turn-runs 30 --turn-blocks 3 \
   --out docs/report/data.json
 
 # 本地预览交互报告页
