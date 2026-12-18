@@ -452,6 +452,36 @@ test('safeRemoveHome marker 备份读取失败时中止删除，恢复写回失�
     )
     assert.equal(existsSync(markerWritePath), true, '跨重试保留备份后应成功写回 marker')
     assert.equal(readFileSync(markerWritePath, 'utf8'), originalWriteMarker)
+
+    // 3. 恢复前 stat 遇到非 ENOENT 错误（如 EACCES）不得静默跳过，必须显式记日志并合并报错
+    const homeStatFail = await createTempHome('markerstat')
+    try {
+      const resStat = await safeRemoveHome(homeStatFail, {
+        reason: 'marker-stat-fail',
+        _rmFn: async (target, opts) => {
+          if (target === homeStatFail) {
+            const err = new Error('EBUSY: root locked')
+            err.code = 'EBUSY'
+            throw err
+          }
+          return rm(target, opts)
+        },
+        _statFn: async () => {
+          const err = new Error('EACCES: stat permission denied')
+          err.code = 'EACCES'
+          throw err
+        },
+        _delayMs: 0,
+      })
+      assert.equal(resStat.removed, false)
+      assert.match(resStat.error, /EACCES/)
+      assert.ok(
+        errLogs.some((l) => l.includes('核对目录状态以恢复 .dsh-isolated-env-owner.json 失败')),
+        'stat 非 ENOENT 失败必须显式上报',
+      )
+    } finally {
+      if (existsSync(homeStatFail)) rmSync(homeStatFail, { recursive: true, force: true })
+    }
   } finally {
     console.error = origErr
     if (existsSync(homeReadFail)) rmSync(homeReadFail, { recursive: true, force: true })
