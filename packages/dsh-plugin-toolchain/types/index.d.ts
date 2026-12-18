@@ -166,6 +166,7 @@ export const BOOTSTRAP_PROFILES: readonly BootstrapProfile[]
 export const FALLBACK_PACKAGE_VERSIONS: Readonly<Record<string, string>>
 export function resolveToolchainPackageVersions(): Record<string, string>
 export function renderMinimalE2eConfig(): string
+export function renderMinimalE2eSpec(): string
 
 export interface TierBootstrapResult {
   resolvedDir: string
@@ -317,6 +318,9 @@ export interface AuditTransitiveInstallScriptsReport {
   hitCount: number
   hits: AuditTransitiveHit[]
   truncated: boolean
+  errorCount: number
+  errors: string[]
+  complete: boolean
 }
 
 export interface AuditFindingItem {

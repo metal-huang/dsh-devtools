@@ -19,7 +19,7 @@
 |---|---|---|---|
 | **`host`** | DSH 宿主 profile（普通用户与插件作者） | `dsh plugin add dsh-plugin-toolchain` | `dsh-plugin-toolchain`（仅随包携带 L1 纯 JS 轻量包） |
 | **`minimal`** | 目标插件仓 `devDependencies`（零浏览器依赖） | `npx dsh-plugin-toolchain init --dir . --profile minimal` | `dsh-plugin-testkit`、`dsh-isolated-env`、`dsh-llm-mock`、`dsh-session-assert`、`dsh-plugin-publish-check`、`dsh-plugin-gate-kit` |
-| **`e2e`** | 目标插件仓 `devDependencies`（叠加在 `minimal` 之上） | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`、`dsh-plugin-ui-actions`、`dsh-plugin-bench`、`playwright-core`（若缺 `dsh-e2e.config.mjs` 则生成最小模板） |
+| **`e2e`** | 目标插件仓 `devDependencies`（叠加在 `minimal` 之上） | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`、`dsh-plugin-ui-actions`、`dsh-plugin-bench`、`playwright-core`（若缺 `dsh-e2e.config.mjs` 与 `e2e/smoke.spec.mjs` 则自动生成最小可运行模板） |
 
 ## 快速上手
 
@@ -47,7 +47,7 @@ npx dsh-plugin-toolchain init --dir . --profile minimal
 pnpm install
 ```
 
-需要浏览器 E2E 与 `--interleaved` 交替配对 A/B 基准时改用 `--profile e2e`。`init` 非破坏性合并 `devDependencies` 与脚本（除非显式 `--force`，绝不覆盖已有条目；已存在的 `dsh-e2e.config.mjs` 始终保留）。
+需要浏览器 E2E（自动补齐 `dsh-e2e.config.mjs` 与 `e2e/smoke.spec.mjs`）与延迟基准时改用 `--profile e2e`（默认 `bench` 跑单配置延迟；对比基线时传 `--baseline <baseline.config.mjs> --interleaved`）。`init` 非破坏性合并 `devDependencies` 与脚本（除非显式 `--force`，绝不覆盖已有条目；已存在的 `dsh-e2e.config.mjs` 与 `e2e/smoke.spec.mjs` 始终保留）。
 
 ### 4. 跨 Agent 安装技能
 

@@ -19,7 +19,7 @@ Only remember one package name: **`dsh-plugin-toolchain`**. Installing it inside
 |---|---|---|---|
 | **`host`** | DSH profile (end users & authors) | `dsh plugin add dsh-plugin-toolchain` | `dsh-plugin-toolchain` (bundles L1 pure-JS packages only) |
 | **`minimal`** | Plugin repo `devDependencies` (zero browser deps) | `npx dsh-plugin-toolchain init --dir . --profile minimal` | `dsh-plugin-testkit`, `dsh-isolated-env`, `dsh-llm-mock`, `dsh-session-assert`, `dsh-plugin-publish-check`, `dsh-plugin-gate-kit` |
-| **`e2e`** | Plugin repo `devDependencies` (extends `minimal`) | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench`, `playwright-core` (+ minimal `dsh-e2e.config.mjs` if missing) |
+| **`e2e`** | Plugin repo `devDependencies` (extends `minimal`) | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench`, `playwright-core` (+ minimal `dsh-e2e.config.mjs` and `e2e/smoke.spec.mjs` if missing) |
 
 ## Quick Start
 
@@ -47,7 +47,7 @@ npx dsh-plugin-toolchain init --dir . --profile minimal
 pnpm install
 ```
 
-Switch `--profile minimal` to `--profile e2e` when you want Playwright browser E2E and `--interleaved` paired A/B benchmarking. `init` never overwrites existing dependency versions, scripts, or `dsh-e2e.config.mjs` unless `--force` is passed for `package.json` entries (existing `dsh-e2e.config.mjs` is always preserved).
+Switch `--profile minimal` to `--profile e2e` when you want Playwright browser E2E (`dsh-e2e.config.mjs` + `e2e/smoke.spec.mjs`) and benchmarking (default `bench` runs single-config latency; pass `--baseline <baseline.config.mjs> --interleaved` for paired A/B). `init` never overwrites existing dependency versions, scripts, or template files unless `--force` is passed for `package.json` entries (existing `dsh-e2e.config.mjs` and `e2e/smoke.spec.mjs` are always preserved).
 
 ### 4. Cross-Agent Skill Installation
 

@@ -233,7 +233,7 @@ function formatAuditHuman(r) {
   if (r.transitiveInstallScripts) {
     const t = r.transitiveInstallScripts
     lines.push(
-      `  transitiveInstallScripts: checked=${t.checkedCount} hits=${t.hitCount} truncated=${t.truncated}`,
+      `  transitiveInstallScripts: checked=${t.checkedCount} hits=${t.hitCount} errors=${t.errorCount} truncated=${t.truncated} complete=${t.complete}`,
     )
   }
   for (const f of r.findings) lines.push(`  [${f.severity}] ${f.code} (${f.path}): ${f.detail}`)

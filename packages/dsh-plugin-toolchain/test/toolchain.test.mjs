@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import {
   AUDIT_OUTPUT_SCHEMA,
@@ -1080,8 +1080,6 @@ describe('SKILL.md <-> code / CLI / package matrix consistency gate', () => {
 })
 
 describe('dsh_toolchain_audit_package & runAuditPackage (offline zero-exec)', () => {
-  const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
-
   it('audits clean and hostile remote npm tarballs + transitive depsTree offline', async () => {
     const cleanTgzUrl = 'https://registry.npmjs.org/demo-clean/-/demo-clean-1.0.0.tgz'
     const cleanPkg = {
@@ -1172,10 +1170,89 @@ describe('dsh_toolchain_audit_package & runAuditPackage (offline zero-exec)', ()
     assert.equal(riskyRes.installScripts.postinstall, 'node evil.js')
     assert.equal(riskyRes.transitiveInstallScripts.checkedCount, 2)
     assert.equal(riskyRes.transitiveInstallScripts.hitCount, 1)
+    assert.equal(riskyRes.transitiveInstallScripts.errorCount, 0)
+    assert.deepEqual(riskyRes.transitiveInstallScripts.errors, [])
+    assert.equal(riskyRes.transitiveInstallScripts.complete, true)
     assert.equal(riskyRes.transitiveInstallScripts.hits[0].name, 'dep-b')
     assert.ok(riskyRes.findings.some((f) => f.code === 'transitive-install-script'))
     assert.ok(matchesSchema(AUDIT_OUTPUT_SCHEMA, riskyRes))
   })
+
+  it('marks ok=false and complete=false when depsTree scan has fetch errors or truncation (P1)', async () => {
+    // 1) 传递依赖查不到 / 404 时，errorCount > 0 且 complete=false，顶层 ok 必须为 false
+    const errRes = await withTempDir(async (tmp) => {
+      writeFileSync(
+        join(tmp, 'package.json'),
+        JSON.stringify({
+          name: 'clean-with-broken-dep',
+          version: '1.0.0',
+          license: 'MIT',
+          description: 'clean local pkg',
+          repository: { type: 'git', url: 'https://github.com/example/clean' },
+          exports: { '.': './index.mjs' },
+          files: ['index.mjs', 'README.md'],
+          dependencies: { 'missing-dep': '^1.0.0' },
+        }),
+      )
+      writeFileSync(join(tmp, 'index.mjs'), 'export const ok = true\n')
+      writeFileSync(join(tmp, 'README.md'), '# clean\n')
+      return runAuditPackage({
+        dir: tmp,
+        depsTree: true,
+        fetchImpl: makeMockFetch({ packuments: {} }),
+      })
+    })
+    assert.equal(errRes.ok, false)
+    assert.equal(errRes.transitiveInstallScripts.complete, false)
+    assert.equal(errRes.transitiveInstallScripts.errorCount, 1)
+    assert.equal(errRes.transitiveInstallScripts.errors.length, 1)
+    assert.match(errRes.transitiveInstallScripts.errors[0], /missing-dep/)
+    assert.ok(errRes.findings.some((f) => f.code === 'transitive-scan-incomplete'))
+    assert.ok(matchesSchema(AUDIT_OUTPUT_SCHEMA, errRes))
+
+    // 2) 传递依赖数量超过上限触发 truncated=true 时，complete=false 且 ok=false
+    const manyDeps = {}
+    const manyPackuments = {}
+    for (let i = 0; i < 65; i += 1) {
+      const dep = `clean-leaf-${i}`
+      manyDeps[dep] = '^1.0.0'
+      manyPackuments[dep] = {
+        'dist-tags': { latest: '1.0.0' },
+        versions: { '1.0.0': { name: dep, version: '1.0.0' } },
+      }
+    }
+    const truncRes = await withTempDir(async (tmp) => {
+      writeFileSync(
+        join(tmp, 'package.json'),
+        JSON.stringify({
+          name: 'clean-with-many-deps',
+          version: '1.0.0',
+          license: 'MIT',
+          description: 'clean local pkg',
+          repository: { type: 'git', url: 'https://github.com/example/clean' },
+          exports: { '.': './index.mjs' },
+          files: ['index.mjs', 'README.md'],
+          dependencies: manyDeps,
+        }),
+      )
+      writeFileSync(join(tmp, 'index.mjs'), 'export const ok = true\n')
+      writeFileSync(join(tmp, 'README.md'), '# clean\n')
+      return runAuditPackage({
+        dir: tmp,
+        depsTree: true,
+        fetchImpl: makeMockFetch({ packuments: manyPackuments }),
+      })
+    })
+    assert.equal(truncRes.ok, false)
+    assert.equal(truncRes.transitiveInstallScripts.truncated, true)
+    assert.equal(truncRes.transitiveInstallScripts.complete, false)
+    assert.ok(truncRes.findings.some((f) => f.code === 'transitive-scan-incomplete'))
+    assert.ok(matchesSchema(AUDIT_OUTPUT_SCHEMA, truncRes))
+  })
+})
+
+describe('dsh_toolchain_audit_package local dir, cancellation, and guardrails', () => {
+  const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
 
   it('audits local directory via Agent tool, supports AbortSignal cancellation, and rejects invalid inputs', async () => {
     const localRes = await tools.dsh_toolchain_audit_package.execute({ dir: PKG_DIR })
@@ -1270,7 +1347,7 @@ describe('dsh_toolchain_audit_package & runAuditPackage (offline zero-exec)', ()
 
 describe('Tiered bootstrap (init --profile minimal|e2e) & new CLI subcommands', () => {
   it('bootstraps minimal and e2e profiles non-destructively and protects existing files', async () => {
-    await withTempDir((tmp) => {
+    await withTempDir(async (tmp) => {
       const pkgFile = join(tmp, 'package.json')
       const initialPkg = {
         name: 'my-dsh-plugin',
@@ -1293,30 +1370,52 @@ describe('Tiered bootstrap (init --profile minimal|e2e) & new CLI subcommands', 
       const appliedMin = applyTierBootstrap({ dir: tmp, profile: 'minimal' })
       assert.equal(appliedMin.applied, true)
       assert.equal(existsSync(join(tmp, 'dsh-e2e.config.mjs')), false)
+      assert.equal(existsSync(join(tmp, 'e2e', 'smoke.spec.mjs')), false)
       const afterMin = JSON.parse(readFileSync(pkgFile, 'utf8'))
       assert.equal(afterMin.devDependencies['dsh-isolated-env'], '^9.9.9')
       assert.equal(afterMin.scripts.preflight, 'custom-preflight')
       assert.ok(afterMin.devDependencies['dsh-plugin-testkit'])
       assert.ok(afterMin.scripts['check:publish'])
 
-      // apply e2e creates missing dsh-e2e.config.mjs and adds Playwright + bench
+      // dry-run e2e plans both dsh-e2e.config.mjs and e2e/smoke.spec.mjs without writing
+      const planE2e = planTierBootstrap({ dir: tmp, profile: 'e2e' })
+      assert.deepEqual(
+        planE2e.filesToCreate.map((f) => f.path),
+        ['dsh-e2e.config.mjs', 'e2e/smoke.spec.mjs'],
+      )
+      assert.equal(existsSync(join(tmp, 'dsh-e2e.config.mjs')), false)
+      assert.equal(existsSync(join(tmp, 'e2e', 'smoke.spec.mjs')), false)
+
+      // apply e2e creates both config & runnable spec, and uses clean single-config bench script
       const appliedE2e = applyTierBootstrap({ dir: tmp, profile: 'e2e' })
-      assert.equal(appliedE2e.filesToCreate.length, 1)
+      assert.equal(appliedE2e.filesToCreate.length, 2)
       const cfgPath = join(tmp, 'dsh-e2e.config.mjs')
       assert.ok(existsSync(cfgPath))
+      const cfgMod = await import(`${pathToFileURL(cfgPath).href}?t=${Date.now()}`)
+      const specPath = join(tmp, cfgMod.default.spec)
+      assert.ok(existsSync(specPath), `generated config spec missing on disk: ${specPath}`)
+      const specMod = await import(`${pathToFileURL(specPath).href}?t=${Date.now()}`)
+      assert.equal(typeof specMod.default, 'function')
+
       const afterE2e = JSON.parse(readFileSync(pkgFile, 'utf8'))
       for (const pkgName of TOOLCHAIN_TIERS.e2e.packages) {
         assert.ok(afterE2e.devDependencies[pkgName], `missing e2e devDep ${pkgName}`)
       }
       assert.ok(afterE2e.scripts['test:e2e'])
-      assert.ok(afterE2e.scripts.bench)
+      assert.equal(
+        afterE2e.scripts.bench,
+        'dsh-plugin-bench run --config ./dsh-e2e.config.mjs --runs 5',
+      )
 
-      // custom dsh-e2e.config.mjs is NEVER overwritten, even with force=true
+      // custom dsh-e2e.config.mjs & e2e/smoke.spec.mjs are NEVER overwritten, even with force=true
       const customCfg = 'export default { custom: true }\n'
+      const customSpec = 'export default async function () { return "custom" }\n'
       writeFileSync(cfgPath, customCfg, 'utf8')
+      writeFileSync(specPath, customSpec, 'utf8')
       const forced = applyTierBootstrap({ dir: tmp, profile: 'e2e', force: true })
       assert.equal(readFileSync(cfgPath, 'utf8'), customCfg)
-      assert.equal(forced.skippedFiles.length, 1)
+      assert.equal(readFileSync(specPath, 'utf8'), customSpec)
+      assert.equal(forced.skippedFiles.length, 2)
       const afterForce = JSON.parse(readFileSync(pkgFile, 'utf8'))
       assert.equal(
         afterForce.devDependencies['dsh-isolated-env'],
@@ -1377,6 +1476,7 @@ describe('Tiered bootstrap (init --profile minimal|e2e) & new CLI subcommands', 
       assert.equal(initReal.code, 0)
       assert.equal(JSON.parse(initReal.stdout).applied, true)
       assert.ok(existsSync(join(repoDir, 'dsh-e2e.config.mjs')))
+      assert.ok(existsSync(join(repoDir, 'e2e', 'smoke.spec.mjs')))
     })
 
     assert.equal((await captureCli(['init', '--profile', 'invalid'])).code, 2)

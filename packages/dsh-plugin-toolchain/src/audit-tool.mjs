@@ -173,8 +173,19 @@ export const AUDIT_OUTPUT_SCHEMA = {
               },
             },
             truncated: { type: 'boolean' },
+            errorCount: { type: 'integer' },
+            errors: { type: 'array', items: { type: 'string' } },
+            complete: { type: 'boolean' },
           },
-          required: ['checkedCount', 'hitCount', 'hits', 'truncated'],
+          required: [
+            'checkedCount',
+            'hitCount',
+            'hits',
+            'truncated',
+            'errorCount',
+            'errors',
+            'complete',
+          ],
         },
         { type: 'null' },
       ],
@@ -296,6 +307,15 @@ export function summarizeSecurityReport(sec) {
   }
 }
 
+function formatTransitiveError(err) {
+  if (typeof err === 'string') return err
+  if (err && typeof err === 'object') {
+    const scope = err.name ? `${err.name}${err.range ? `@${err.range}` : ''}: ` : ''
+    return `${scope}${err.error || err.message || JSON.stringify(err)}`
+  }
+  return String(err)
+}
+
 function normalizeTransitiveReport(raw) {
   if (!raw || typeof raw !== 'object') return null
   const hits = (raw.hits || []).map((h) => ({
@@ -307,11 +327,17 @@ function normalizeTransitiveReport(raw) {
     scripts: normalizeInstallScripts(h.scripts),
     implicitGyp: Boolean(h.implicitGyp),
   }))
+  const errors = Array.isArray(raw.errors) ? raw.errors.map(formatTransitiveError) : []
+  const truncated = Boolean(raw.truncated)
+  const errorCount = errors.length
   return {
     checkedCount: Number.isInteger(raw.scannedCount) ? raw.scannedCount : 0,
     hitCount: hits.length,
     hits,
-    truncated: Boolean(raw.truncated),
+    truncated,
+    errorCount,
+    errors,
+    complete: !truncated && errorCount === 0,
   }
 }
 
@@ -387,10 +413,32 @@ function collectAuditFindings(rawFindings, transitiveInstallScripts) {
       detail: `${h.name}@${h.version} (${Object.keys(h.scripts).join(', ') || 'implicit gyp'})`,
     })
   }
+  if (transitiveInstallScripts && !transitiveInstallScripts.complete) {
+    findings.push({
+      severity: 'medium',
+      code: 'transitive-scan-incomplete',
+      path: 'dependencies',
+      detail: `truncated=${transitiveInstallScripts.truncated}, errors=${transitiveInstallScripts.errorCount}`,
+    })
+  }
   return findings
 }
 
-function buildAuditEnvelope({ mode, target, version, publish, sec, transitiveRaw }) {
+function isTransitiveScanPassing(depsTreeRequested, transitiveInstallScripts) {
+  if (!depsTreeRequested) return true
+  if (!transitiveInstallScripts) return false
+  return transitiveInstallScripts.complete && transitiveInstallScripts.hitCount === 0
+}
+
+function buildAuditEnvelope({
+  mode,
+  target,
+  version,
+  publish,
+  sec,
+  transitiveRaw,
+  depsTreeRequested = false,
+}) {
   const safeSec = sec || EMPTY_SECURITY_REPORT
   const nativeBinaries = normalizeNativeBinaries(safeSec.nativeBinaries)
   const disguisedBinaries = nativeBinaries
@@ -405,12 +453,14 @@ function buildAuditEnvelope({ mode, target, version, publish, sec, transitiveRaw
     errors: (publish?.errors || []).map(String),
     warnings: (publish?.warnings || []).map(String),
   }
-  const ok =
-    risk === 'none' &&
-    publishCheck.errors.length === 0 &&
-    (!transitiveInstallScripts || transitiveInstallScripts.hitCount === 0)
+  const transitiveOk = isTransitiveScanPassing(depsTreeRequested, transitiveInstallScripts)
+  const ok = risk === 'none' && publishCheck.errors.length === 0 && transitiveOk
   const versionStr = toNullableStr(version)
-  const summary = `Audit (${mode}) ${target}${versionStr ? `@${versionStr}` : ''}: risk=${risk}, findings=${findings.length}, publishErrors=${publishCheck.errors.length}`
+  const depsSuffix =
+    depsTreeRequested && (!transitiveInstallScripts || !transitiveInstallScripts.complete)
+      ? ', depsTree=incomplete'
+      : ''
+  const summary = `Audit (${mode}) ${target}${versionStr ? `@${versionStr}` : ''}: risk=${risk}, findings=${findings.length}, publishErrors=${publishCheck.errors.length}${depsSuffix}`
   return {
     ok,
     target,
@@ -518,6 +568,7 @@ export async function runAuditPackage({
         publish: res.publish,
         sec: res.security,
         transitiveRaw: res.transitiveInstallScripts,
+        depsTreeRequested: Boolean(depsTree),
       })
     } finally {
       scoped.dispose()
@@ -552,5 +603,6 @@ export async function runAuditPackage({
     publish,
     sec: publish.security,
     transitiveRaw,
+    depsTreeRequested: Boolean(depsTree),
   })
 }

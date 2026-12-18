@@ -56,6 +56,7 @@ import {
   applyTierBootstrap,
   planTierBootstrap,
   renderMinimalE2eConfig,
+  renderMinimalE2eSpec,
   resolveToolchainPackageVersions,
 } from './bootstrap.mjs'
 import { collectRepro, redact } from 'dsh-plugin-repro'
@@ -141,6 +142,7 @@ export {
   planTierBootstrap,
   applyTierBootstrap,
   renderMinimalE2eConfig,
+  renderMinimalE2eSpec,
   resolveToolchainPackageVersions,
   collectRepro,
   redact,
