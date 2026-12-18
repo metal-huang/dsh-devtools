@@ -98,7 +98,10 @@ export interface ResolvedCliInfo {
 
 export function createAbortError(message?: string, cause?: unknown): Error
 export function createTimeoutError(command: string, timeoutMs: number): Error & { code: 'ETIMEDOUT' }
-export function killProcessTree(child: unknown): Promise<void>
+export function killProcessTree(
+  child: unknown,
+  options?: { taskkillTimeoutMs?: number },
+): Promise<void>
 export function runAsyncCommand(
   command: string,
   args?: readonly string[],
@@ -244,10 +247,16 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<{
 }>
 
 export function validateToolArgs(schema: Record<string, unknown>, args: unknown): Record<string, unknown>
+export function isFullAbsolutePath(value: unknown, platform?: NodeJS.Platform): boolean
 export function resolveSessionCwd(ctx: unknown, exec?: unknown): string | null
 export function resolveTargetDir(
   rawValue: unknown,
-  options?: { field?: string; baseCwd?: string | null; allowDefault?: boolean },
+  options?: {
+    field?: string
+    baseCwd?: string | null
+    allowDefault?: boolean
+    platform?: NodeJS.Platform
+  },
 ): string
 
 export function runDiagnose(options?: {

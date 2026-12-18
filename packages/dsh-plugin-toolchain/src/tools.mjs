@@ -1,6 +1,6 @@
 // 4 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
 import { existsSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clientEntryPath, compareVer, extractWarnings, readJson } from 'dsh-plugin-compat'
 import { runFileChecks } from 'dsh-plugin-diagnose'
@@ -159,20 +159,64 @@ export function resolveSessionCwd(ctx, exec) {
   return optionalNonEmpty(exec?.agent?.cwd)
 }
 
+const WIN32_DRIVE_ABS_RE = /^[A-Za-z]:[\\/]/
+const WIN32_DRIVE_REL_RE = /^[A-Za-z]:(?![\\/])/
+const WIN32_UNC_RE = /^(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+/
+const WIN32_ROOT_REL_RE = /^[\\/](?![\\/])/
+
+export function isFullAbsolutePath(value, platform = process.platform) {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  if (platform === 'win32') {
+    return WIN32_DRIVE_ABS_RE.test(trimmed) || WIN32_UNC_RE.test(trimmed)
+  }
+  return trimmed.startsWith('/')
+}
+
+function validateBaseCwd(baseCwd, platform) {
+  if (baseCwd === null || baseCwd === undefined) return null
+  const trimmed = optionalNonEmpty(baseCwd)
+  if (!trimmed || !isFullAbsolutePath(trimmed, platform)) {
+    throw new Error(
+      `invalid arguments: session cwd must be a full absolute path (got ${JSON.stringify(baseCwd)})`,
+    )
+  }
+  return trimmed
+}
+
+function resolveExplicitDir(trimmed, { field, normalizedBase, platform }) {
+  const pathMod = platform === 'win32' ? win32 : posix
+  if (platform === 'win32' && WIN32_DRIVE_REL_RE.test(trimmed)) {
+    throw new Error(
+      `invalid arguments: "${field}" must not be a drive-relative path ("${trimmed}")`,
+    )
+  }
+  if (isFullAbsolutePath(trimmed, platform)) return pathMod.normalize(trimmed)
+  if (platform === 'win32' && WIN32_ROOT_REL_RE.test(trimmed)) {
+    throw new Error(
+      `invalid arguments: "${field}" must include a drive letter or UNC host on Windows ("${trimmed}")`,
+    )
+  }
+  if (normalizedBase) return pathMod.resolve(normalizedBase, trimmed)
+  throw new Error(
+    `invalid arguments: "${field}" is a relative path ("${trimmed}") but no session cwd is available; pass a full absolute path`,
+  )
+}
+
 export function resolveTargetDir(
   rawValue,
-  { field = 'dir', baseCwd = null, allowDefault = true } = {},
+  { field = 'dir', baseCwd = null, allowDefault = true, platform = process.platform } = {},
 ) {
+  const normalizedBase = validateBaseCwd(baseCwd, platform)
   if (rawValue !== undefined) {
     const trimmed = optionalNonEmpty(rawValue)
     if (!trimmed) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
-    if (isAbsolute(trimmed)) return resolve(trimmed)
-    if (baseCwd) return resolve(baseCwd, trimmed)
-    throw new Error(
-      `invalid arguments: "${field}" is a relative path ("${trimmed}") but no session cwd is available; pass an absolute path`,
-    )
+    return resolveExplicitDir(trimmed, { field, normalizedBase, platform })
   }
-  if (allowDefault && baseCwd) return resolve(baseCwd)
+  if (allowDefault && normalizedBase) {
+    return (platform === 'win32' ? win32 : posix).normalize(normalizedBase)
+  }
   throw new Error(
     `invalid arguments: "${field}" is required when no explicit path or session cwd is available`,
   )

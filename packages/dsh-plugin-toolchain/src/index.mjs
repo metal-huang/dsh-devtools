@@ -23,6 +23,7 @@ import {
 import {
   TOOL_OUTPUT_SCHEMAS,
   createToolchainTools,
+  isFullAbsolutePath,
   registerToolchainTools,
   resolveSessionCwd,
   resolveTargetDir,
@@ -89,6 +90,7 @@ export {
   runAsyncDsh,
   TOOL_OUTPUT_SCHEMAS,
   createToolchainTools,
+  isFullAbsolutePath,
   registerToolchainTools,
   resolveSessionCwd,
   resolveTargetDir,

@@ -22,10 +22,12 @@ import {
   createToolchainTools,
   inject,
   installBundledSkill,
+  isFullAbsolutePath,
   name,
   parseSkillFrontmatter,
   readBundledSkill,
   registerToolchainTools,
+  resolveTargetDir,
   runAsyncCommand,
   runCompat,
   runDiagnose,
@@ -392,6 +394,61 @@ describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
     )
     assert.equal(viaWorkingDir.resolvedDir, PKG_DIR)
     assert.equal(viaWorkingDir.ok, true)
+  })
+
+  it('rejects Windows drive-relative, root-relative, and relative baseCwd while allowing full/UNC paths (F09)', () => {
+    assert.equal(isFullAbsolutePath('C:\\workspace\\pkg', 'win32'), true)
+    assert.equal(isFullAbsolutePath('C:/workspace/pkg', 'win32'), true)
+    assert.equal(isFullAbsolutePath('\\\\server\\share\\pkg', 'win32'), true)
+    assert.equal(isFullAbsolutePath('//server/share/pkg', 'win32'), true)
+    assert.equal(isFullAbsolutePath('/profiles/web', 'win32'), false)
+    assert.equal(isFullAbsolutePath('\\profiles\\web', 'win32'), false)
+    assert.equal(isFullAbsolutePath('D:sub', 'win32'), false)
+    assert.equal(isFullAbsolutePath('/opt/pkg', 'linux'), true)
+    assert.equal(isFullAbsolutePath('sub/pkg', 'linux'), false)
+
+    assert.throws(
+      () => resolveTargetDir('D:sub', { baseCwd: 'C:/session', platform: 'win32' }),
+      /drive-relative/,
+    )
+    assert.throws(
+      () => resolveTargetDir('/profiles/web', { baseCwd: 'C:/session', platform: 'win32' }),
+      /drive letter or UNC/,
+    )
+    assert.throws(
+      () => resolveTargetDir('\\profiles\\web', { baseCwd: 'C:/session', platform: 'win32' }),
+      /drive letter or UNC/,
+    )
+    assert.throws(
+      () => resolveTargetDir('.', { baseCwd: 'relative', platform: 'win32' }),
+      /session cwd must be a full absolute path/,
+    )
+    assert.throws(
+      () => resolveTargetDir(undefined, { baseCwd: 'relative', platform: 'win32' }),
+      /session cwd must be a full absolute path/,
+    )
+
+    assert.equal(
+      resolveTargetDir('C:/workspace/sub/../pkg', { platform: 'win32' }),
+      'C:\\workspace\\pkg',
+    )
+    assert.equal(
+      resolveTargetDir('\\\\server\\share\\pkg', { platform: 'win32' }),
+      '\\\\server\\share\\pkg',
+    )
+    assert.equal(
+      resolveTargetDir('//server/share/pkg', { platform: 'win32' }),
+      '\\\\server\\share\\pkg',
+    )
+    assert.equal(
+      resolveTargetDir('sub/pkg', { baseCwd: 'C:\\session', platform: 'win32' }),
+      'C:\\session\\sub\\pkg',
+    )
+    assert.equal(resolveTargetDir('/opt/pkg', { platform: 'linux' }), '/opt/pkg')
+    assert.equal(
+      resolveTargetDir('sub/pkg', { baseCwd: '/opt/session', platform: 'linux' }),
+      '/opt/session/sub/pkg',
+    )
   })
 
   it('distinguishes skipped_no_node_modules, clean node_modules, and mismatch in preflight (F01/F03)', async () => {
