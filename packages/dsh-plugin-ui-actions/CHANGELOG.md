@@ -1,5 +1,11 @@
 # dsh-plugin-ui-actions
 
+## 0.2.13
+
+### Patch Changes
+
+- f2b1ab4: Update repository metadata to `metal-huang/dsh-plugin-toolchain`, add task-oriented npm keywords, and add the 13-package toolchain matrix to package READMEs.
+
 ## 0.2.12
 
 No changes in this release.

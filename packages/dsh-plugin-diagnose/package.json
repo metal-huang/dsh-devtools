@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-diagnose",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "private": false,
   "license": "MIT",
   "type": "module",
@@ -21,7 +21,7 @@
     ".": "./src/index.mjs"
   },
   "dependencies": {
-    "dsh-plugin-compat": "^0.2.11"
+    "dsh-plugin-compat": "^0.2.12"
   },
   "repository": {
     "type": "git",

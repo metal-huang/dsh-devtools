@@ -1,5 +1,11 @@
 # dsh-plugin-testkit
 
+## 0.1.5
+
+### Patch Changes
+
+- f2b1ab4: Update repository metadata to `metal-huang/dsh-plugin-toolchain`, add task-oriented npm keywords, and add the 13-package toolchain matrix to package READMEs.
+
 ## 0.1.4
 
 ### Patch Changes

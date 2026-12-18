@@ -1,5 +1,13 @@
 # dsh-plugin-diagnose
 
+## 0.2.12
+
+### Patch Changes
+
+- f2b1ab4: Update repository metadata to `metal-huang/dsh-plugin-toolchain`, add task-oriented npm keywords, and add the 13-package toolchain matrix to package READMEs.
+- Updated dependencies [f2b1ab4]
+  - dsh-plugin-compat@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes
