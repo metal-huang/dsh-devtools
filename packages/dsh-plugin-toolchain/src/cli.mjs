@@ -1,5 +1,7 @@
 // 统一 CLI：聚合 list / diagnose / publish-check / compat / preflight / repro / print-skill / install-skill。
+import { fingerprint } from 'dsh-plugin-compat'
 import { collectRepro } from 'dsh-plugin-repro'
+import { resolveExistingDshCli } from './async-proc.mjs'
 import { TOOLCHAIN_PACKAGES, formatPackageMatrix } from './catalog.mjs'
 import { installBundledSkill, readBundledSkill } from './skill-provider.mjs'
 import { runCompat, runDiagnose, runPreflight, runPublishCheck } from './tools.mjs'
@@ -13,9 +15,9 @@ export const USAGE = [
   '  diagnose [--profile-dir <dir>] [--plugin <pkg>] [--dsh <cli>] [--dump] [--json]',
   '      Diagnose why a plugin installed in a DSH profile is not taking effect.',
   '  publish-check [--dir <dir>] [--pack] [--json]',
-  '      Validate npm publish & DSH bundle contracts for a plugin directory.',
-  '  compat [--mode <version|check|fingerprint|manifest>] [--dir <pluginDir>] [--dsh <cli>] [--profile <name>] [--json]',
-  '      Probe DSH version / capability fingerprint or inspect a plugin manifest.',
+  '      Validate npm publish & DSH bundle contracts for a plugin directory (--pack runs npm pack --dry-run).',
+  '  compat [--mode <manifest|runtime|fingerprint>] [--dir <pluginDir>] [--dsh <cli>] [--profile <name>] [--json]',
+  '      Inspect a plugin manifest, probe DSH runtime version/capabilities, or capture a profile fingerprint.',
   '  preflight [--dir <dir>] [--json]',
   '      Check target node_modules for cross-OS native dependency mismatches.',
   '  repro [--out <dir>] [--plugin <dir>] [--profile-dir <dir>] [--dsh <cli>] [--logs <dir>] [--note <text>] [--json]',
@@ -79,26 +81,29 @@ function handleList(rest, io) {
   return 0
 }
 
-function handleDiagnose(rest, io) {
+async function handleDiagnose(rest, io) {
   const { values, flags } = parseOptions(rest, {
     valueFlags: ['--profile-dir', '--plugin', '--dsh'],
     boolFlags: ['--dump', '--json'],
   })
-  const res = runDiagnose({
-    profileDir: values['profile-dir'] || process.cwd(),
+  const res = await runDiagnose({
+    profileDir: values['profile-dir'] ?? process.cwd(),
     plugin: values.plugin || null,
     dshCli: values.dsh || null,
     dump: Boolean(flags.dump),
+    baseCwd: process.cwd(),
   })
   emitOutput(
     io,
     res,
     (r) =>
       [
-        `diagnose: profile=${r.profileDir}${r.plugin ? `  plugin=${r.plugin}` : ''}`,
+        `diagnose: profile=${r.resolvedDir}${r.plugin ? `  plugin=${r.plugin}` : ''}`,
         ...(r.dshVersion ? [`diagnose: dsh=${r.dshVersion}`] : []),
         ...formatCheckLines(r.checks),
-        ...r.dumpWarnings.map((w) => `  ⚠ dump: ${w}`),
+        ...(r.dumpStatus !== 'not_requested'
+          ? [`  dumpStatus=${r.dumpStatus}${r.dumpReason ? ` (${r.dumpReason})` : ''}`]
+          : []),
         `=== ${r.ok ? 'OK' : `FAIL (${r.issueCount} issue(s))`} ===`,
       ].join('\n'),
     flags.json,
@@ -111,14 +116,19 @@ function handlePublishCheck(rest, io) {
     valueFlags: ['--dir'],
     boolFlags: ['--pack', '--json'],
   })
-  const res = runPublishCheck({ dir: values.dir || '.', pack: Boolean(flags.pack) })
+  const res = runPublishCheck({
+    dir: values.dir,
+    pack: Boolean(flags.pack),
+    baseCwd: process.cwd(),
+  })
   emitOutput(
     io,
     res,
     (r) =>
       [
-        `publish-check: ${r.dir}`,
+        `publish-check (${r.mode}): ${r.resolvedDir}`,
         ...formatCheckLines(r.checks),
+        ...(r.packSkippedNote ? [`  note: ${r.packSkippedNote}`] : []),
         `=== ${r.ok ? 'PASS' : `FAIL (${r.errorCount} error(s))`}${r.warningCount ? `  ⚠ ${r.warningCount}` : ''} ===`,
       ].join('\n'),
     flags.json,
@@ -126,31 +136,59 @@ function handlePublishCheck(rest, io) {
   return res.ok ? 0 : 1
 }
 
-function handleCompat(rest, io) {
+function handleFingerprintCompat(values, flags, io) {
+  const cliInfo = resolveExistingDshCli(values.dsh || null)
+  if (!cliInfo.found || !cliInfo.cli) {
+    const res = {
+      ok: false,
+      mode: 'fingerprint',
+      verdict: 'UNAVAILABLE',
+      summary: 'Compat (fingerprint): UNAVAILABLE — dsh CLI not found',
+      dshCli: cliInfo.cli,
+      signature: null,
+    }
+    emitOutput(io, res, (r) => r.summary, flags.json)
+    return 1
+  }
+  const fp = fingerprint({ dshCli: cliInfo.cli, profile: values.profile || 'web' })
+  const ok = Boolean(fp.versionOk && fp.capabilities?.dumpConfig?.supported)
+  const res = {
+    ok,
+    mode: 'fingerprint',
+    verdict: ok ? 'OK' : 'UNKNOWN',
+    summary: `Compat (fingerprint): ${ok ? 'OK' : 'UNKNOWN'} version=${fp.version || '-'} signature=${fp.signature || '-'}`,
+    ...fp,
+  }
+  emitOutput(io, res, (r) => r.summary, flags.json)
+  return ok ? 0 : 1
+}
+
+async function handleCompat(rest, io) {
   const { values, flags } = parseOptions(rest, {
     valueFlags: ['--mode', '--dir', '--dsh', '--profile'],
     boolFlags: ['--json'],
   })
-  const allowedModes = ['version', 'check', 'fingerprint', 'manifest']
-  if (values.mode && !allowedModes.includes(values.mode)) {
-    throw new Error(`Invalid --mode "${values.mode}" (expected: ${allowedModes.join(', ')})`)
+  const mode = values.mode || 'manifest'
+  const allowedModes = ['manifest', 'runtime', 'fingerprint']
+  if (!allowedModes.includes(mode)) {
+    throw new Error(`Invalid --mode "${mode}" (expected: ${allowedModes.join(', ')})`)
   }
-  const res = runCompat({
-    mode: values.mode || null,
-    pluginDir: values.dir || null,
+  if (mode === 'fingerprint') return handleFingerprintCompat(values, flags, io)
+  const res = await runCompat({
+    mode,
+    dir: values.dir,
     dshCli: values.dsh || null,
-    profile: values.profile || 'web',
+    baseCwd: process.cwd(),
   })
   emitOutput(
     io,
     res,
     (r) => {
-      const lines = [`compat (${r.mode}): ${r.ok ? 'OK' : 'FAIL'}  verdict=${r.verdict || '-'}`]
-      if (r.version) lines.push(`  version: ${r.version}`)
-      if (r.signature) lines.push(`  signature: ${r.signature}`)
-      if (r.manifest) {
-        lines.push(`  package: ${r.manifest.name || '(unnamed)'}@${r.manifest.version || '-'}`)
+      const lines = [r.summary]
+      if (r.mode === 'manifest') {
         for (const issue of r.manifest.issues) lines.push(`  ✗ ${issue}`)
+      } else {
+        lines.push(`  cli=${r.dshCli || '(not found)'} (${r.cliSource})`)
       }
       return lines.join('\n')
     },
@@ -164,16 +202,20 @@ function handlePreflight(rest, io) {
     valueFlags: ['--dir'],
     boolFlags: ['--json'],
   })
-  const res = runPreflight({ dir: values.dir || process.cwd() })
+  const res = runPreflight({ dir: values.dir, baseCwd: process.cwd() })
   emitOutput(
     io,
     res,
     (r) =>
       [
-        `preflight: ${r.dir} (${r.platform})`,
+        r.summary,
         ...(r.problems.length
           ? r.problems.map((p) => `  ✗ ${p.pkg}: ${p.detail}`)
-          : ['  ✓ no cross-OS native dependency mismatches']),
+          : [
+              r.checked
+                ? '  ✓ no cross-OS native dependency mismatches'
+                : '  ⚠ skipped (no node_modules)',
+            ]),
       ].join('\n'),
     flags.json,
   )
@@ -236,7 +278,7 @@ const COMMANDS = {
   'install-skill': handleInstallSkill,
 }
 
-export function runCli(
+export async function runCli(
   argv = process.argv.slice(2),
   io = { stdout: (s) => console.log(s), stderr: (s) => console.error(s) },
 ) {
@@ -251,7 +293,7 @@ export function runCli(
     return 2
   }
   try {
-    return handler(rest, io)
+    return await handler(rest, io)
   } catch (error) {
     io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}`)
     return 2

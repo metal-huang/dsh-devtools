@@ -1,6 +1,6 @@
 // dsh-plugin-toolchain 统一 DSH 插件入口与编程式导出。
 // 顶层零强制依赖（inject = []），在 apply() 内通过独立子注入按需挂载 skills 与 tools，
-// 确保在仅有 skills、仅有 tools、两者均在或两者均缺的 DSH 0.2/0.3 组合中都能干净加载。
+// 确保在仅有 skills、仅有 tools、两者均在或两者均缺的 DSH 0.2/0.3 组合中都能干净加载与完整卸载。
 import {
   BUNDLED_SKILL_RANK,
   DEFAULT_SKILL_ENTRY,
@@ -12,9 +12,20 @@ import {
   readBundledSkill,
 } from './skill-provider.mjs'
 import {
+  DEFAULT_PROC_TIMEOUT_MS,
+  createAbortError,
+  createTimeoutError,
+  killProcessTree,
+  resolveExistingDshCli,
+  runAsyncCommand,
+  runAsyncDsh,
+} from './async-proc.mjs'
+import {
   TOOL_OUTPUT_SCHEMAS,
   createToolchainTools,
   registerToolchainTools,
+  resolveSessionCwd,
+  resolveTargetDir,
   runCompat,
   runDiagnose,
   runPreflight,
@@ -30,9 +41,7 @@ export const inject = []
 function attachOptionalService(ctx, serviceName, mount) {
   if (!ctx || typeof ctx !== 'object') return
   if (typeof ctx.inject === 'function') {
-    ctx.inject([serviceName], (scope) => {
-      mount(scope)
-    })
+    ctx.inject([serviceName], (scope) => mount(scope))
     return
   }
   if (ctx[serviceName]) mount(ctx)
@@ -40,7 +49,7 @@ function attachOptionalService(ctx, serviceName, mount) {
 
 /**
  * Mount the bundled SkillProvider and 4 read-only Agent tools when their services exist.
- * Returns void to honor Cordis fiber effect semantics.
+ * Returns void at the top level while child ctx.inject callbacks return idempotent disposers.
  */
 export function apply(ctx, config = {}) {
   const cfg = config && typeof config === 'object' ? config : {}
@@ -50,15 +59,15 @@ export function apply(ctx, config = {}) {
   if (cfg.skills !== false) {
     attachOptionalService(ctx, 'skills', (scope) => {
       if (scope?.skills && typeof scope.skills.registerProvider === 'function') {
-        scope.skills.registerProvider(() => new ToolchainSkillProvider(skillEntry))
+        const dispose = scope.skills.registerProvider(() => new ToolchainSkillProvider(skillEntry))
+        return typeof dispose === 'function' ? dispose : undefined
       }
+      return undefined
     })
   }
 
   if (cfg.tools !== false) {
-    attachOptionalService(ctx, 'tools', (scope) => {
-      registerToolchainTools(scope)
-    })
+    attachOptionalService(ctx, 'tools', (scope) => registerToolchainTools(scope))
   }
 }
 
@@ -71,9 +80,18 @@ export {
   isSkillName,
   parseSkillFrontmatter,
   readBundledSkill,
+  DEFAULT_PROC_TIMEOUT_MS,
+  createAbortError,
+  createTimeoutError,
+  killProcessTree,
+  resolveExistingDshCli,
+  runAsyncCommand,
+  runAsyncDsh,
   TOOL_OUTPUT_SCHEMAS,
   createToolchainTools,
   registerToolchainTools,
+  resolveSessionCwd,
+  resolveTargetDir,
   runCompat,
   runDiagnose,
   runPreflight,

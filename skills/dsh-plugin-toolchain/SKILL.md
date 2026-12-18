@@ -13,29 +13,31 @@ Use this workflow whenever you build, debug, verify, benchmark, or release a Dee
 2. **Never launch Electron Desktop** unless the user explicitly asks for desktop-lane verification. Prefer headless `dsh web` / `dsh --dump-config` / Playwright browser lanes.
 3. **Never hand-write shell deletion commands** (do not run `Remove-Item`, `rm -rf`, or `rmdir /s` against test homes) and **never assign `$home = ...` in PowerShell** (case-insensitive collision with built-in read-only `$HOME`). Delegate temp-home cleanup to `safeRemoveHome` inside `dsh-isolated-env`.
 4. **Never leak secrets**: `dsh-plugin-repro` performs heuristic redaction, but always review generated repro bundles before posting to public issues.
-5. **Never publish packages without explicit user approval**: run `dsh_toolchain_publish_check` (`pack: true`) and `npm publish --dry-run` first.
+5. **Never publish packages without explicit user approval**: run `dsh_toolchain_publish_check` for fast static validation, then run `npx dsh-plugin-toolchain publish-check --dir <dir> --pack` and `npm publish --dry-run` in a terminal before asking for release approval.
 
-## Decision Matrix: Built-In Tools vs. On-Demand `npx`
+## Decision Matrix: Built-In Tools vs. On-Demand CLI / `npx`
 
-### 1. Fast Read-Only Checks (Use Built-In Agent Tools Directly)
+### 1. Read-Only Agent Tools (Use Directly Inside DSH)
 
-These four tools are bundled inside `dsh-plugin-toolchain`, strictly read-only, and concurrency-safe:
+These four tools are bundled inside `dsh-plugin-toolchain` and never modify user files or create temporary directories:
 
-| Situation | Built-in Tool | Key Inputs |
-|---|---|---|
-| Plugin installed in a profile but not showing up or not taking effect | `dsh_toolchain_diagnose` | `profileDir` (required), `plugin`, `dshCli`, `dump` |
-| Checking npm publish metadata, bin shebangs, `dsh.bundle`, `cordis.patch.yml`, and packed tarball entries | `dsh_toolchain_publish_check` | `dir` (required), `pack: true` for `npm pack --dry-run` |
-| Probing DSH CLI version / capability fingerprint or validating a plugin's DSH manifest | `dsh_toolchain_compat` | `mode` (`manifest` / `version` / `check` / `fingerprint`), `pluginDir`, `dshCli`, `profile` |
-| Catching cross-OS native `node_modules` contamination (e.g., Linux optional binaries on Windows) | `dsh_toolchain_preflight` | `dir` (required) |
+| Situation | Built-in Tool | Concurrency & Scope | Key Inputs |
+|---|---|---|---|
+| Plugin installed in a profile but not showing up or not taking effect | `dsh_toolchain_diagnose` | Pure FS parallel-safe when `dump: false` (default); exclusive async cancellable subprocess (15s timeout) when `dump: true` or `dshCli` is passed | `profileDir` (required), `plugin`, `dshCli`, `dump` |
+| Checking npm publish metadata, bin shebangs, exports, `files`, `dsh.bundle`, `cordis.patch.yml`, and client bundle | `dsh_toolchain_publish_check` | Pure FS static read-only, parallel-safe (never runs `npm pack` or lifecycle scripts; use CLI `--pack` in a terminal for tarball dry-run) | `dir` (optional; falls back to session `cwd`) |
+| Validating a plugin's DSH manifest or probing installed DSH CLI version & flags | `dsh_toolchain_compat` | `mode: "manifest"` (default): pure FS parallel-safe; `mode: "runtime"`: exclusive async cancellable `dsh --version` / `--help` probe (15s timeout, zero temp dirs) | `mode` (`manifest` \| `runtime`), `dir`, `dshCli` |
+| Catching cross-OS native `node_modules` contamination (e.g., Linux binaries on Windows) | `dsh_toolchain_preflight` | Pure FS parallel-safe; returns `status: "skipped_no_node_modules"` (`checked: false`) when `node_modules` does not exist | `dir` (optional; falls back to session `cwd`) |
 
-Prefer these tools over shelling out whenever you only need read-only inspection.
+Path resolution rule: explicit `dir`/`profileDir` must be non-empty; omitting `dir` uses the active session `cwd` and fails loudly if unavailable (never silently falling back to host `process.cwd()`). All filesystem tools report `resolvedDir`.
 
-### 2. Heavy / Write / Browser / Isolated Runtime Tasks (Invoke On Demand via `npx`)
+### 2. Terminal / Heavy / Browser / Isolated Runtime Tasks (Invoke On Demand via CLI / `npx`)
 
-Heavy packages (`playwright-core`, browser binaries, scaffolding, isolated servers) are intentionally kept out of `dsh-plugin-toolchain`'s runtime dependencies so installing the plugin in DSH stays fast and free of install scripts. Call them on demand:
+Heavy packages (`playwright-core`, browser binaries, scaffolding, isolated servers) and subprocess-heavy checks (`npm pack --dry-run`, profile capability fingerprinting) stay outside the pure read-only Agent path so installing the plugin in DSH stays fast and free of install scripts:
 
 | Lifecycle Stage | Command / Package | When to Use |
 |---|---|---|
+| Full tarball dry-run (`npm pack --dry-run`) | `npx dsh-plugin-toolchain publish-check --dir . --pack` | Verifying all declared `exports`/`bin`/`main`/`types` entries actually land in the npm tarball. |
+| Profile capability fingerprint (temp home probe) | `npx dsh-plugin-toolchain compat --mode fingerprint --dsh "$DSH_CLI"` | Capturing config/schema SHA fingerprints across DSH versions. |
 | Scaffold a new UI plugin | `npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin` | Starting a new DSH plugin repo with `dsh.bundle`, `cordis.patch.yml`, host/client halves, build script, E2E config, and preflight gate. |
 | Fast client unit test (no browser) | `dsh-plugin-testkit` (`npm i -D dsh-plugin-testkit`) | Testing a plugin's web client slot registrations in a Node sandbox (`window.__ModuleLoader__` + React stub). |
 | Isolated DSH instance (programmatic) | `dsh-isolated-env` (`npm i -D dsh-isolated-env`) | Starting a throwaway `dsh web` with temp `DSH_HOME`, linked plugin, mock LLM provider, seeded workspace, concurrency slot semaphore, and safe cleanup. |
@@ -47,12 +49,12 @@ Heavy packages (`playwright-core`, browser binaries, scaffolding, isolated serve
 
 ## Recommended Plugin Engineering Loop
 
-1. **Preflight & Manifest**: Run `dsh_toolchain_preflight` on the plugin repo and `dsh_toolchain_compat` (`mode: "manifest"`) to confirm `node_modules` OS parity and `dsh.bundle` / `cordis.patch.yml` / `engines.dsh` declarations.
+1. **Preflight & Manifest**: Run `dsh_toolchain_preflight` (confirm `checked: true` once dependencies are installed) and `dsh_toolchain_compat` (`mode: "manifest"`) to verify `node_modules` OS parity and `dsh.bundle` / `cordis.patch.yml` / `engines.dsh`.
 2. **Unit & Client Sandbox**: Run fast `node --test` unit tests (and `dsh-plugin-testkit` for UI plugins).
 3. **Isolated E2E**: Run `npx dsh-plugin-e2e run` (or `dsh-isolated-env` smoke) against an isolated temp `DSH_HOME`; verify `--dump-config` reports zero patch/config errors and UI/tool behavior passes.
-4. **Diagnose Failures**: If a plugin is wired into a profile yet inactive, run `dsh_toolchain_diagnose` with `profileDir` and `plugin` (add `dump: true` + `dshCli` for `--dump-config` warnings).
+4. **Diagnose Failures**: If a plugin is wired into a profile yet inactive, run `dsh_toolchain_diagnose` with `profileDir` and `plugin` (add `dump: true` to inspect async `--dump-config` warnings; if `dsh` is missing, `dumpStatus: "skipped"` explains why).
 5. **Benchmark (Optional)**: Run `npx dsh-plugin-bench run` before and after changes when latency matters.
-6. **Pre-Publish Gate**: Run `dsh_toolchain_publish_check` with `pack: true` to confirm zero errors on metadata, bin shebangs, exports, `files`, and tarball completeness.
+6. **Pre-Publish Gate**: Run `dsh_toolchain_publish_check` for instant static checks, then run `npx dsh-plugin-toolchain publish-check --dir . --pack` in a terminal to verify packed tarball completeness.
 7. **Issue Repro**: If filing an upstream or cross-version bug, collect a redacted bundle with `npx dsh-plugin-toolchain repro --plugin . --profile-dir <dir>`.
 
 ## Unified CLI Quick Reference
@@ -61,7 +63,8 @@ Heavy packages (`playwright-core`, browser binaries, scaffolding, isolated serve
 npx dsh-plugin-toolchain list
 npx dsh-plugin-toolchain preflight --dir .
 npx dsh-plugin-toolchain compat --mode manifest --dir .
-npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg>
+npx dsh-plugin-toolchain compat --mode runtime --dsh "$DSH_CLI"
+npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg> --dump
 npx dsh-plugin-toolchain publish-check --dir . --pack
 npx dsh-plugin-toolchain repro --plugin . --profile-dir <profileDir> --out .
 npx dsh-plugin-toolchain print-skill

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -17,6 +25,10 @@ import {
   name,
   parseSkillFrontmatter,
   readBundledSkill,
+  registerToolchainTools,
+  runAsyncCommand,
+  runCompat,
+  runDiagnose,
 } from '../src/index.mjs'
 import { runCli } from '../src/cli.mjs'
 
@@ -82,7 +94,10 @@ const SCALAR_MATCHERS = {
   boolean: (_s, v) => typeof v === 'boolean',
   integer: (_s, v) => typeof v === 'number' && Number.isInteger(v),
   number: (_s, v) => typeof v === 'number' && Number.isFinite(v),
-  string: (s, v) => typeof v === 'string' && (!s.enum || s.enum.includes(v)),
+  string: (s, v) =>
+    typeof v === 'string' &&
+    (!Object.hasOwn(s, 'const') || v === s.const) &&
+    (!s.enum || s.enum.includes(v)),
 }
 
 function matchesSchema(schema, value) {
@@ -97,29 +112,59 @@ function matchesSchema(schema, value) {
   return scalar ? scalar(schema, value) : true
 }
 
-function withTempDir(fn) {
+async function withTempDir(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-toolchain-test-'))
   try {
-    return fn(dir)
+    return await fn(dir)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 }
 
-function makeFakeCordisContext(initialServices = {}) {
-  const services = { ...initialServices }
-  const pending = []
-  const registeredProviders = []
-  const registeredTools = []
+function writeFakeCli(dir, nameBase, jsBody) {
+  const scriptPath = join(dir, `${nameBase}.mjs`)
+  writeFileSync(scriptPath, jsBody, 'utf8')
+  if (process.platform === 'win32') {
+    const cmdPath = join(dir, `${nameBase}.cmd`)
+    writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${scriptPath}" %*\r\n`, 'utf8')
+    return cmdPath
+  }
+  const shPath = join(dir, `${nameBase}.sh`)
+  writeFileSync(shPath, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, 'utf8')
+  chmodSync(shPath, 0o755)
+  return shPath
+}
 
-  const buildScope = (serviceKey) => {
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 带真实 effect 回收与服务热重载模拟的 Cordis 沙箱上下文。 */
+function makeCordisRuntime(initialServices = {}) {
+  const activeServices = { ...initialServices }
+  const providers = new Map()
+  const tools = new Map()
+  const childFibers = []
+
+  const makeScopeApi = (serviceKey) => {
     if (serviceKey === 'skills') {
       return {
         skills: {
           registerProvider(factory) {
             const p = factory({ signal: new AbortController().signal, invalidate() {} })
-            registeredProviders.push(p)
-            return () => {}
+            if (providers.has(p.name)) throw new Error(`duplicate provider ${p.name}`)
+            providers.set(p.name, p)
+            let undone = false
+            return () => {
+              if (undone) return
+              undone = true
+              providers.delete(p.name)
+            }
           },
         },
       }
@@ -128,8 +173,14 @@ function makeFakeCordisContext(initialServices = {}) {
       return {
         tools: {
           register(def) {
-            registeredTools.push(def)
-            return () => {}
+            if (tools.has(def.name)) throw new Error(`duplicate tool ${def.name}`)
+            tools.set(def.name, def)
+            let undone = false
+            return () => {
+              if (undone) return
+              undone = true
+              tools.delete(def.name)
+            }
           },
         },
       }
@@ -137,32 +188,67 @@ function makeFakeCordisContext(initialServices = {}) {
     return {}
   }
 
-  const ctx = {
-    inject(deps, callback) {
-      const checkAndRun = () => {
-        if (deps.every((d) => services[d])) {
-          const scope = Object.assign({}, ...deps.map((d) => buildScope(d)))
-          callback(scope)
-          return true
+  const createFiber = (deps, callback) => {
+    const fiber = {
+      deps,
+      callback,
+      disposer: null,
+      disposed: false,
+      unload() {
+        if (this.disposer) {
+          const fn = this.disposer
+          this.disposer = null
+          fn()
         }
-        return false
-      }
-      if (!checkAndRun()) pending.push(checkAndRun)
-    },
-    provide(serviceKey) {
-      services[serviceKey] = true
-      for (let i = pending.length - 1; i >= 0; i -= 1) {
-        if (pending[i]()) pending.splice(i, 1)
-      }
-    },
+      },
+      tryStart() {
+        if (this.disposed || this.disposer) return
+        if (!this.deps.every((d) => activeServices[d])) return
+        const scope = Object.assign({}, ...this.deps.map((d) => makeScopeApi(d)))
+        const returned = this.callback(scope)
+        this.disposer = typeof returned === 'function' ? returned : () => {}
+      },
+      dispose() {
+        this.disposed = true
+        this.unload()
+      },
+    }
+    childFibers.push(fiber)
+    fiber.tryStart()
+    return fiber
   }
-  return { ctx, registeredProviders, registeredTools }
+
+  const mountPluginScope = () => {
+    const owned = []
+    return {
+      inject(deps, callback) {
+        const fiber = createFiber(deps, callback)
+        owned.push(fiber)
+        return fiber
+      },
+      dispose() {
+        for (let i = owned.length - 1; i >= 0; i -= 1) owned[i].dispose()
+      },
+    }
+  }
+
+  const setService = (key, available) => {
+    for (const fiber of childFibers) {
+      if (fiber.deps.includes(key)) fiber.unload()
+    }
+    activeServices[key] = available
+    if (available) {
+      for (const fiber of childFibers) fiber.tryStart()
+    }
+  }
+
+  return { providers, tools, mountPluginScope, setService }
 }
 
-function captureCli(argv) {
+async function captureCli(argv) {
   const out = []
   const err = []
-  const code = runCli(argv, {
+  const code = await runCli(argv, {
     stdout: (s) => out.push(String(s)),
     stderr: (s) => err.push(String(s)),
   })
@@ -173,9 +259,7 @@ describe('ToolchainSkillProvider & bundled SKILL.md', () => {
   it('loads bundled SKILL.md matching DSH SkillProvider contract and root mirror', async () => {
     const provider = new ToolchainSkillProvider()
     assert.equal(provider.name, 'dsh-plugin-toolchain')
-    const list = await provider.list()
-    assert.equal(list.length, 1)
-    const [cand] = list
+    const [cand] = await provider.list()
     assert.equal(cand.name, 'dsh-plugin-toolchain')
     assert.equal(cand.rank, BUNDLED_SKILL_RANK)
     assert.equal(cand.rank, 600)
@@ -214,8 +298,8 @@ describe('ToolchainSkillProvider & bundled SKILL.md', () => {
     )
   })
 
-  it('installBundledSkill copies SKILL.md and guards overwrite unless forced', () => {
-    withTempDir((tmp) => {
+  it('installBundledSkill copies SKILL.md and guards overwrite unless forced', async () => {
+    await withTempDir((tmp) => {
       const first = installBundledSkill(tmp)
       assert.ok(existsSync(first.destFile))
       assert.equal(readFileSync(first.destFile, 'utf8'), readBundledSkill().raw)
@@ -227,10 +311,10 @@ describe('ToolchainSkillProvider & bundled SKILL.md', () => {
   })
 })
 
-describe('4 read-only DSH Agent tools', () => {
+describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics', () => {
   const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
 
-  it('declares DSH-compliant schemas, concurrency safety, and defensive presentCall', () => {
+  it('declares DSH-compliant schemas, honest concurrency flags, and defensive presentCall', () => {
     assert.deepEqual(Object.keys(tools).sort(), [
       'dsh_toolchain_compat',
       'dsh_toolchain_diagnose',
@@ -241,7 +325,6 @@ describe('4 read-only DSH Agent tools', () => {
       assertDshSchemaSubset(tool.parameters, `${tool.name}.parameters`)
       assertDshSchemaSubset(tool.output.schema, `${tool.name}.output.schema`)
       assert.equal(typeof tool.isConcurrencySafe, 'function')
-      assert.equal(tool.isConcurrencySafe({}), true)
       for (const weird of [null, undefined, 'bad', {}, { dir: '/x', plugin: 'p' }]) {
         const view = tool.presentCall(weird)
         assert.equal(view.card, 'generic')
@@ -249,34 +332,83 @@ describe('4 read-only DSH Agent tools', () => {
         assert.equal(typeof view.title, 'string')
       }
     }
+
+    assert.equal(tools.dsh_toolchain_publish_check.isConcurrencySafe({ dir: PKG_DIR }), true)
+    assert.equal(tools.dsh_toolchain_preflight.isConcurrencySafe({ dir: PKG_DIR }), true)
+    assert.equal(tools.dsh_toolchain_diagnose.isConcurrencySafe({ profileDir: '/p' }), true)
+    assert.equal(
+      tools.dsh_toolchain_diagnose.isConcurrencySafe({ profileDir: '/p', dump: true }),
+      false,
+    )
+    assert.equal(
+      tools.dsh_toolchain_diagnose.isConcurrencySafe({ profileDir: '/p', dshCli: 'dsh' }),
+      false,
+    )
+    assert.equal(tools.dsh_toolchain_compat.isConcurrencySafe({}), true)
+    assert.equal(tools.dsh_toolchain_compat.isConcurrencySafe({ mode: 'manifest' }), true)
+    assert.equal(tools.dsh_toolchain_compat.isConcurrencySafe({ mode: 'runtime' }), false)
   })
 
-  it('executes dsh_toolchain_publish_check on self (with and without pack) and on invalid dir', async () => {
+  it('enforces static-only publish_check in Agent tool and resolves cwd strictly (F01/F03)', async () => {
     const tool = tools.dsh_toolchain_publish_check
-    const okRes = await tool.execute({ dir: PKG_DIR, pack: true })
-    assert.equal(okRes.ok, true)
-    assert.equal(okRes.errorCount, 0)
-    assert.ok(matchesSchema(tool.output.schema, okRes))
-    const rendered = tool.output.render({ dir: PKG_DIR }, okRes)
-    assert.equal(rendered[0].type, 'text')
-    assert.ok(rendered[0].text.includes('PASS'))
+    await assert.rejects(
+      () => tool.execute({ dir: PKG_DIR, pack: true }),
+      /unknown argument "pack"/,
+    )
+    await assert.rejects(() => tool.execute({ dir: '   ' }), /non-empty path/)
+    await assert.rejects(() => tool.execute({}), /no explicit path or session cwd/)
 
+    const viaExecCwd = await tool.execute({}, { cwd: PKG_DIR })
+    assert.equal(viaExecCwd.ok, true)
+    assert.equal(viaExecCwd.mode, 'static')
+    assert.equal(viaExecCwd.resolvedDir, PKG_DIR)
+    assert.ok(viaExecCwd.packSkippedNote.includes('--pack'))
+    assert.ok(matchesSchema(tool.output.schema, viaExecCwd))
+
+    const ctxWithWd = {
+      get: (k) => (k === 'workingDirectory' ? { get: () => PKG_DIR } : undefined),
+    }
+    const ctxTools = Object.fromEntries(createToolchainTools(ctxWithWd).map((t) => [t.name, t]))
+    const viaWorkingDir = await ctxTools.dsh_toolchain_publish_check.execute(
+      {},
+      { agent: { session: { id: 's1' } } },
+    )
+    assert.equal(viaWorkingDir.resolvedDir, PKG_DIR)
+    assert.equal(viaWorkingDir.ok, true)
+  })
+
+  it('distinguishes skipped_no_node_modules, clean node_modules, and mismatch in preflight (F01/F03)', async () => {
+    const tool = tools.dsh_toolchain_preflight
+    await assert.rejects(() => tool.execute({}), /no explicit path or session cwd/)
     await withTempDir(async (tmp) => {
-      const badRes = await tool.execute({ dir: tmp })
-      assert.equal(badRes.ok, false)
-      assert.ok(badRes.errorCount > 0)
-      assert.ok(matchesSchema(tool.output.schema, badRes))
+      const skipped = await tool.execute({ dir: tmp })
+      assert.equal(skipped.ok, true)
+      assert.equal(skipped.status, 'skipped_no_node_modules')
+      assert.equal(skipped.checked, false)
+      assert.equal(skipped.resolvedDir, tmp)
+      assert.ok(matchesSchema(tool.output.schema, skipped))
+
+      mkdirSync(join(tmp, 'node_modules'), { recursive: true })
+      const clean = await tool.execute({}, { cwd: tmp })
+      assert.equal(clean.ok, true)
+      assert.equal(clean.status, 'ok')
+      assert.equal(clean.checked, true)
+      assert.ok(matchesSchema(tool.output.schema, clean))
+
+      const foreignOs = process.platform === 'win32' ? 'linux' : 'windows'
+      mkdirSync(join(tmp, 'node_modules', `jscpd-${foreignOs}-x64`), { recursive: true })
+      const dirty = await tool.execute({ dir: tmp })
+      assert.equal(dirty.ok, false)
+      assert.equal(dirty.status, 'mismatch')
+      assert.equal(dirty.checked, true)
+      assert.ok(dirty.problemCount >= 1)
+      assert.ok(matchesSchema(tool.output.schema, dirty))
     })
   })
 
-  it('executes dsh_toolchain_diagnose on valid profile, broken plugin, and non-profile dir', async () => {
+  it('reports explicit dumpStatus=skipped and consistent dump warnings in diagnose (F05)', async () => {
     const tool = tools.dsh_toolchain_diagnose
     await withTempDir(async (tmp) => {
-      const nonProf = await tool.execute({ profileDir: tmp })
-      assert.equal(nonProf.ok, false)
-      assert.equal(nonProf.isProfileDir, false)
-      assert.ok(matchesSchema(tool.output.schema, nonProf))
-
       const prof = join(tmp, 'profiles', 'web')
       const modDir = join(prof, 'node_modules', 'demo-plugin')
       mkdirSync(modDir, { recursive: true })
@@ -298,162 +430,290 @@ describe('4 read-only DSH Agent tools', () => {
       )
       writeFileSync(join(modDir, 'cordis.patch.yml'), '- insert: []\n')
 
-      const healthy = await tool.execute({ profileDir: prof, plugin: 'demo-plugin' })
-      assert.equal(healthy.ok, true)
-      assert.equal(healthy.isProfileDir, true)
-      assert.ok(matchesSchema(tool.output.schema, healthy))
+      const skippedDump = await runDiagnose({
+        profileDir: prof,
+        plugin: 'demo-plugin',
+        dump: true,
+        env: { PATH: '' },
+      })
+      assert.equal(skippedDump.ok, true)
+      assert.equal(skippedDump.dumpStatus, 'skipped')
+      assert.match(skippedDump.dumpReason, /dsh CLI not found/i)
+      assert.ok(skippedDump.noteCount >= 1)
+      assert.ok(matchesSchema(tool.output.schema, skippedDump))
 
-      const missing = await tool.execute({ profileDir: prof, plugin: 'absent-plugin' })
-      assert.equal(missing.ok, false)
-      assert.ok(missing.issueCount > 0)
-      assert.ok(matchesSchema(tool.output.schema, missing))
+      const warnCli = writeFakeCli(
+        tmp,
+        'fake-dsh-warn',
+        `const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('0.3.0-rc.4'); process.exit(0) }
+console.log('config: ok')
+console.error('patch: entry foo not found')
+`,
+      )
+      const withWarn = await tool.execute({
+        profileDir: prof,
+        plugin: 'demo-plugin',
+        dshCli: warnCli,
+        dump: true,
+      })
+      assert.equal(withWarn.ok, false)
+      assert.equal(withWarn.dumpStatus, 'warnings')
+      assert.equal(withWarn.dumpWarnings.length, 1)
+      assert.equal(withWarn.issueCount, withWarn.issues.length)
+      assert.equal(withWarn.issueCount, 1)
+      assert.equal(withWarn.dshVersion, '0.3.0-rc.4')
+      assert.ok(matchesSchema(tool.output.schema, withWarn))
     })
   })
 
-  it('executes dsh_toolchain_compat in manifest and version modes', async () => {
+  it('keeps ok/verdict consistent across compat manifest & runtime modes (F01/F07)', async () => {
     const tool = tools.dsh_toolchain_compat
-    const selfManifest = await tool.execute({ pluginDir: PKG_DIR })
-    assert.equal(selfManifest.mode, 'manifest')
-    assert.equal(selfManifest.ok, true)
-    assert.equal(selfManifest.manifest.name, 'dsh-plugin-toolchain')
-    assert.equal(selfManifest.manifest.patchExists, true)
-    assert.ok(matchesSchema(tool.output.schema, selfManifest))
+    const manifestOk = await tool.execute({ mode: 'manifest', dir: PKG_DIR })
+    assert.equal(manifestOk.ok, true)
+    assert.equal(manifestOk.mode, 'manifest')
+    assert.equal(manifestOk.verdict, 'OK')
+    assert.equal(manifestOk.resolvedDir, PKG_DIR)
+    assert.ok(matchesSchema(tool.output.schema, manifestOk))
 
-    const badCli = await tool.execute({
-      mode: 'version',
-      dshCli: 'nonexistent-dsh-binary-xyz-99999',
-    })
-    assert.equal(badCli.ok, false)
-    assert.equal(badCli.verdict, 'UNKNOWN')
-    assert.ok(matchesSchema(tool.output.schema, badCli))
-  })
+    const unavailable = await runCompat({ mode: 'runtime', env: { PATH: '' } })
+    assert.equal(unavailable.ok, false)
+    assert.equal(unavailable.verdict, 'UNAVAILABLE')
+    assert.ok(matchesSchema(tool.output.schema, unavailable))
 
-  it('executes dsh_toolchain_preflight and catches cross-OS native mismatch', async () => {
-    const tool = tools.dsh_toolchain_preflight
     await withTempDir(async (tmp) => {
-      const clean = await tool.execute({ dir: tmp })
-      assert.equal(clean.ok, true)
-      assert.equal(clean.problemCount, 0)
-      assert.ok(matchesSchema(tool.output.schema, clean))
+      const okCli = writeFakeCli(
+        tmp,
+        'fake-dsh-ok',
+        `const a = process.argv.slice(2)
+if (a.includes('--version')) console.log('0.3.0-rc.4')
+else console.log('Usage: dsh --dump-config --dump-config-schema plugin')
+`,
+      )
+      const rtOk = await tool.execute({ mode: 'runtime', dshCli: okCli })
+      assert.equal(rtOk.ok, true)
+      assert.equal(rtOk.verdict, 'OK')
+      assert.equal(rtOk.capabilities.hasDumpConfig, true)
+      assert.equal(rtOk.capabilities.hasPluginCommand, true)
+      assert.ok(matchesSchema(tool.output.schema, rtOk))
 
-      const foreignOs = process.platform === 'win32' ? 'linux' : 'windows'
-      mkdirSync(join(tmp, 'node_modules', `jscpd-${foreignOs}-x64`), { recursive: true })
-      const dirty = await tool.execute({ dir: tmp })
-      assert.equal(dirty.ok, false)
-      assert.ok(dirty.problemCount >= 1)
-      assert.ok(matchesSchema(tool.output.schema, dirty))
+      const oldCli = writeFakeCli(
+        tmp,
+        'fake-dsh-old',
+        `console.log(process.argv.includes('--version') ? '0.1.0' : 'Usage: dsh')`,
+      )
+      const rtOld = await tool.execute({ mode: 'runtime', dshCli: oldCli })
+      assert.equal(rtOld.ok, false)
+      assert.equal(rtOld.verdict, 'UNSUPPORTED')
+      assert.ok(matchesSchema(tool.output.schema, rtOld))
     })
-  })
-
-  it('rejects invalid args, unknown args, and pre-aborted signals', async () => {
-    const tool = tools.dsh_toolchain_preflight
-    await assert.rejects(() => tool.execute({}), /missing required argument "dir"/)
-    await assert.rejects(() => tool.execute({ dir: '.', extra: 1 }), /unknown argument "extra"/)
-    const ac = new AbortController()
-    ac.abort()
-    await assert.rejects(() => tool.execute({ dir: '.' }, { signal: ac.signal }), /aborted/)
   })
 })
 
-describe('Cordis apply(ctx) optional service degradation', () => {
-  it('declares plugin identity with zero hard top-level inject', () => {
-    assert.equal(name, 'dsh-plugin-toolchain')
-    assert.deepEqual(inject, [])
+describe('Async subprocess cancellation & timeout control (F02/F06)', () => {
+  it('aborts an in-flight slow subprocess promptly and terminates child without leaking', async () => {
+    await withTempDir(async (tmp) => {
+      const pidFile = join(tmp, 'slow.pid')
+      const slowCode = `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 10000)`
+      const ac = new AbortController()
+      const start = Date.now()
+      const timer = setTimeout(() => ac.abort(new Error('user cancelled')), 150)
+      try {
+        await assert.rejects(
+          () =>
+            runAsyncCommand(process.execPath, ['--input-type=module', '-e', slowCode], {
+              signal: ac.signal,
+              timeoutMs: 10000,
+            }),
+          (err) => err?.name === 'AbortError',
+        )
+      } finally {
+        clearTimeout(timer)
+      }
+      const elapsed = Date.now() - start
+      assert.ok(elapsed < 3000, `abort took too long: ${elapsed}ms`)
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, 'utf8').trim())
+        assert.equal(isPidAlive(pid), false, `child pid ${pid} leaked after abort`)
+      }
+    })
   })
 
-  it('mounts both, skills-only, tools-only, neither, and late-provided services cleanly', () => {
-    const both = makeFakeCordisContext({ skills: true, tools: true })
-    assert.equal(apply(both.ctx), undefined)
-    assert.equal(both.registeredProviders.length, 1)
-    assert.equal(both.registeredTools.length, 4)
-
-    const skillsOnly = makeFakeCordisContext({ skills: true })
-    apply(skillsOnly.ctx)
-    assert.equal(skillsOnly.registeredProviders.length, 1)
-    assert.equal(skillsOnly.registeredTools.length, 0)
-
-    const toolsOnly = makeFakeCordisContext({ tools: true })
-    apply(toolsOnly.ctx)
-    assert.equal(toolsOnly.registeredProviders.length, 0)
-    assert.equal(toolsOnly.registeredTools.length, 4)
-
-    const delayed = makeFakeCordisContext()
-    apply(delayed.ctx)
-    assert.equal(delayed.registeredProviders.length, 0)
-    assert.equal(delayed.registeredTools.length, 0)
-    delayed.ctx.provide('skills')
-    assert.equal(delayed.registeredProviders.length, 1)
-    delayed.ctx.provide('tools')
-    assert.equal(delayed.registeredTools.length, 4)
-
-    const disabled = makeFakeCordisContext({ skills: true, tools: true })
-    apply(disabled.ctx, { skills: false, tools: false })
-    assert.equal(disabled.registeredProviders.length, 0)
-    assert.equal(disabled.registeredTools.length, 0)
-
-    let directSkills = 0
-    let directTools = 0
-    apply({
-      skills: {
-        registerProvider: () => {
-          directSkills += 1
-        },
-      },
-      tools: {
-        register: () => {
-          directTools += 1
-        },
-      },
+  it('enforces timeoutMs and kills timed-out subprocess cleanly', async () => {
+    await withTempDir(async (tmp) => {
+      const pidFile = join(tmp, 'timeout.pid')
+      const slowCode = `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 10000)`
+      const start = Date.now()
+      await assert.rejects(
+        () =>
+          runAsyncCommand(process.execPath, ['--input-type=module', '-e', slowCode], {
+            timeoutMs: 180,
+          }),
+        (err) => err?.name === 'TimeoutError' && err?.code === 'ETIMEDOUT',
+      )
+      const elapsed = Date.now() - start
+      assert.ok(elapsed < 3000, `timeout cleanup took too long: ${elapsed}ms`)
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, 'utf8').trim())
+        assert.equal(isPidAlive(pid), false, `child pid ${pid} leaked after timeout`)
+      }
     })
-    assert.equal(directSkills, 1)
-    assert.equal(directTools, 4)
+  })
+
+  it('cancels in-flight dsh_toolchain_compat(runtime) and dsh_toolchain_diagnose(dump) via exec.signal', async () => {
+    const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
+    await withTempDir(async (tmp) => {
+      const slowCli = writeFakeCli(tmp, 'slow-dsh', 'setTimeout(() => {}, 10000)')
+      const abortRun = async (fn) => {
+        const ac = new AbortController()
+        const timer = setTimeout(() => ac.abort(), 150)
+        const start = Date.now()
+        try {
+          await assert.rejects(
+            () => fn(ac.signal),
+            (err) => err?.name === 'AbortError',
+          )
+        } finally {
+          clearTimeout(timer)
+        }
+        assert.ok(Date.now() - start < 3000)
+      }
+      await abortRun((signal) =>
+        tools.dsh_toolchain_compat.execute({ mode: 'runtime', dshCli: slowCli }, { signal }),
+      )
+      await abortRun((signal) =>
+        tools.dsh_toolchain_diagnose.execute(
+          { profileDir: tmp, dshCli: slowCli, dump: true },
+          { signal },
+        ),
+      )
+    })
+  })
+})
+
+describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration rollback (F06)', () => {
+  it('unloads provider & tools on dispose, remounts cleanly, and handles hot-reload without duplicates', () => {
+    assert.equal(name, 'dsh-plugin-toolchain')
+    assert.deepEqual(inject, [])
+
+    const rt = makeCordisRuntime({ skills: true, tools: true })
+    const scope1 = rt.mountPluginScope()
+    assert.equal(apply(scope1), undefined)
+    assert.equal(rt.providers.size, 1)
+    assert.equal(rt.tools.size, 4)
+
+    // Hot-reload tools & skills services: unload + re-mount without duplicate errors
+    rt.setService('tools', false)
+    assert.equal(rt.tools.size, 0)
+    assert.equal(rt.providers.size, 1)
+    rt.setService('tools', true)
+    assert.equal(rt.tools.size, 4)
+
+    rt.setService('skills', false)
+    assert.equal(rt.providers.size, 0)
+    rt.setService('skills', true)
+    assert.equal(rt.providers.size, 1)
+
+    // Full scope dispose removes everything
+    scope1.dispose()
+    assert.equal(rt.providers.size, 0)
+    assert.equal(rt.tools.size, 0)
+
+    // Remounting into a fresh scope registers each once
+    const scope2 = rt.mountPluginScope()
+    apply(scope2)
+    assert.equal(rt.providers.size, 1)
+    assert.equal(rt.tools.size, 4)
+    scope2.dispose()
+    assert.equal(rt.providers.size, 0)
+    assert.equal(rt.tools.size, 0)
+  })
+
+  it('rolls back already-registered tools if registration throws midway', () => {
+    const active = []
+    const failingCtx = {
+      tools: {
+        register(def) {
+          if (active.length === 2) throw new Error('boom on 3rd tool')
+          active.push(def.name)
+          return () => {
+            const idx = active.indexOf(def.name)
+            if (idx >= 0) active.splice(idx, 1)
+          }
+        },
+      },
+    }
+    assert.throws(() => registerToolchainTools(failingCtx), /boom on 3rd tool/)
+    assert.deepEqual(active, [])
+  })
+
+  it('degrades cleanly for skills-only, tools-only, empty, disabled, and null contexts', () => {
+    const skillsOnly = makeCordisRuntime({ skills: true })
+    apply(skillsOnly.mountPluginScope())
+    assert.equal(skillsOnly.providers.size, 1)
+    assert.equal(skillsOnly.tools.size, 0)
+
+    const toolsOnly = makeCordisRuntime({ tools: true })
+    apply(toolsOnly.mountPluginScope())
+    assert.equal(toolsOnly.providers.size, 0)
+    assert.equal(toolsOnly.tools.size, 4)
+
+    const disabled = makeCordisRuntime({ skills: true, tools: true })
+    apply(disabled.mountPluginScope(), { skills: false, tools: false })
+    assert.equal(disabled.providers.size, 0)
+    assert.equal(disabled.tools.size, 0)
+
     assert.doesNotThrow(() => apply(null))
   })
 })
 
 describe('Unified CLI subcommands & executable bin', () => {
-  it('supports list, print-skill, install-skill, publish-check, compat, preflight, diagnose, repro, help', () => {
-    assert.equal(captureCli(['--help']).code, 0)
+  it('supports list, print-skill, install-skill, publish-check (+ --pack), compat, preflight, diagnose, repro, help', async () => {
+    assert.equal((await captureCli(['--help'])).code, 0)
 
-    const listRes = captureCli(['list', '--json'])
+    const listRes = await captureCli(['list', '--json'])
     assert.equal(listRes.code, 0)
     const parsedList = JSON.parse(listRes.stdout)
     assert.equal(parsedList.count, TOOLCHAIN_PACKAGES.length)
     assert.equal(parsedList.count, 14)
 
-    const skillRes = captureCli(['print-skill'])
+    const skillRes = await captureCli(['print-skill'])
     assert.equal(skillRes.code, 0)
     assert.ok(skillRes.stdout.includes('name: dsh-plugin-toolchain'))
 
-    const pubRes = captureCli(['publish-check', '--dir', PKG_DIR, '--json'])
-    assert.equal(pubRes.code, 0)
-    assert.equal(JSON.parse(pubRes.stdout).ok, true)
+    const pubStatic = await captureCli(['publish-check', '--dir', PKG_DIR, '--json'])
+    assert.equal(pubStatic.code, 0)
+    assert.equal(JSON.parse(pubStatic.stdout).mode, 'static')
 
-    const compatRes = captureCli(['compat', '--mode', 'manifest', '--dir', PKG_DIR, '--json'])
+    const pubPack = await captureCli(['publish-check', '--dir', PKG_DIR, '--pack', '--json'])
+    assert.equal(pubPack.code, 0)
+    assert.equal(JSON.parse(pubPack.stdout).mode, 'pack')
+
+    const compatRes = await captureCli(['compat', '--mode', 'manifest', '--dir', PKG_DIR, '--json'])
     assert.equal(compatRes.code, 0)
     assert.equal(JSON.parse(compatRes.stdout).ok, true)
 
-    withTempDir((tmp) => {
-      const preRes = captureCli(['preflight', '--dir', tmp, '--json'])
+    await withTempDir(async (tmp) => {
+      const preRes = await captureCli(['preflight', '--dir', tmp, '--json'])
       assert.equal(preRes.code, 0)
-      assert.equal(JSON.parse(preRes.stdout).ok, true)
+      assert.equal(JSON.parse(preRes.stdout).status, 'skipped_no_node_modules')
 
-      const diagRes = captureCli(['diagnose', '--profile-dir', tmp, '--json'])
+      const diagRes = await captureCli(['diagnose', '--profile-dir', tmp, '--json'])
       assert.equal(diagRes.code, 1)
       assert.equal(JSON.parse(diagRes.stdout).isProfileDir, false)
 
-      const instRes = captureCli(['install-skill', '--dir', join(tmp, 'skills'), '--json'])
+      const instRes = await captureCli(['install-skill', '--dir', join(tmp, 'skills'), '--json'])
       assert.equal(instRes.code, 0)
       assert.ok(existsSync(JSON.parse(instRes.stdout).destFile))
 
-      const reproRes = captureCli(['repro', '--out', tmp, '--plugin', PKG_DIR, '--json'])
+      const reproRes = await captureCli(['repro', '--out', tmp, '--plugin', PKG_DIR, '--json'])
       assert.equal(reproRes.code, 0)
       assert.ok(existsSync(JSON.parse(reproRes.stdout).dir))
     })
 
-    assert.equal(captureCli(['unknown-cmd']).code, 2)
-    assert.equal(captureCli(['list', '--bad-flag']).code, 2)
-    assert.equal(captureCli(['install-skill']).code, 2)
+    assert.equal((await captureCli(['unknown-cmd'])).code, 2)
+    assert.equal((await captureCli(['list', '--bad-flag'])).code, 2)
+    assert.equal((await captureCli(['install-skill'])).code, 2)
   })
 
   it('executes bin/dsh-plugin-toolchain.mjs via node subprocess', () => {

@@ -4,7 +4,7 @@
 
 **DeepSeek Harness（DSH）14 包插件开发与 QA 工具链的统一插件入口、原生 `SkillProvider`、4 个只读 Agent 工具与轻量统一 CLI。**
 
-在 DSH 中一次安装即可为 Agent 注入全生命周期插件工程指南与零副作用只读检查工具——**零重型依赖**、**零原生安装脚本**（不会向 DSH profile 引入 `playwright-core` 或浏览器二进制）。
+在 DSH 中一次安装即可为 Agent 注入全生命周期插件工程指南与只读检查工具——**零重型依赖**、**零原生安装脚本**（不会向 DSH profile 引入 `playwright-core` 或浏览器二进制）。
 
 ## 快速上手
 
@@ -16,9 +16,9 @@ dsh plugin add dsh-plugin-toolchain
 
 启用后 DSH 自动挂载：
 - **内置技能（`dsh-plugin-toolchain`）**：通过原生 `SkillProvider` 注册（`rank: 600`、`source: 'bundled'`，支持模型与用户双侧调用）
-- **4 个纯只读 Agent 工具**：并发安全（`isConcurrencySafe: () => true`），严格满足 DSH `output.schema` 契约
+- **4 个只读 Agent 工具**：诚实并发安全分级、子进程路径全异步可取消（实时响应 `AbortSignal` + 15s 超时预算）、严格满足 DSH `output.schema` 契约
 
-兼容 DSH `0.2.x` 与 `0.3.x`（`engines.dsh: >=0.2.2-rc.5`）：顶层零强制依赖（`inject = []`），在 `apply()` 内通过独立 `ctx.inject` 按需挂载 `skills` 与 `tools`，无论运行环境仅有 `skills`、仅有 `tools`、两者都在还是两者皆无，都能干净加载不报错。
+兼容 DSH `0.2.x` 与 `0.3.x`（`engines.dsh: >=0.2.2-rc.5`）：顶层零强制依赖（`inject = []`），在 `apply()` 内通过独立 `ctx.inject` 按需挂载 `skills` 与 `tools`，无论运行环境仅有 `skills`、仅有 `tools`、两者都在还是两者皆无，都能干净加载与卸载。
 
 ### 跨 Agent 安装技能
 
@@ -34,14 +34,14 @@ npx dsh-plugin-toolchain install-skill --dir ~/.agents/skills
 
 ## 内置 4 个只读 Agent 工具
 
-全部 4 个工具严格只读（绝不写入、修改或删除用户文件）且并发安全：
+全部 4 个工具绝不创建、修改或删除用户文件，不在 Agent 工具执行期创建临时目录；未传 `dir` 时仅从当前会话 `cwd` 解析（若两者皆无则明确报错，绝不静默回退到宿主 `process.cwd()`），并在结果中回传 `resolvedDir`：
 
-| 工具名 | 底层包 | 职责 |
-|---|---|---|
-| `dsh_toolchain_diagnose` | `dsh-plugin-diagnose` | 诊断目标 DSH profile 中插件为何未生效（依赖、符号链接、`dsh.bundle`、`cordis.patch.yml`、client 产物及可选 `--dump-config` 告警）。 |
-| `dsh_toolchain_publish_check` | `dsh-plugin-publish-check` | 校验目标插件目录的 npm 发布契约与 DSH bundle 元数据（`pack: true` 执行 `npm pack --dry-run --json` 校验真实打入 tarball 的入口文件）。 |
-| `dsh_toolchain_compat` | `dsh-plugin-compat` | 校验插件 DSH 兼容 manifest（`mode: "manifest"`）、探测 DSH CLI 版本（`"version"`）、运行兼容检查（`"check"`）或采集能力指纹（`"fingerprint"`）。 |
-| `dsh_toolchain_preflight` | `dsh-plugin-gate-kit` | 检测目标目录 `node_modules` 是否存在跨 OS 原生可选依赖污染（如 Windows 下混入 Linux 原生包）。 |
+| 工具名 | 底层包 | 并发与子进程行为 | 职责 |
+|---|---|---|---|
+| `dsh_toolchain_diagnose` | `dsh-plugin-diagnose` | 默认（`dump: false` 且未传 `dshCli`）纯文件系统并发安全；传 `dump: true` 或 `dshCli` 时走独占异步可取消 `spawn`（15s 超时），找不到 `dsh` CLI 时显式返回 `dumpStatus: "skipped"`。 | 诊断目标 DSH profile 中插件为何未生效（依赖、符号链接、`dsh.bundle`、`cordis.patch.yml`、client 产物及可选 `--dump-config` 告警）。 |
+| `dsh_toolchain_publish_check` | `dsh-plugin-publish-check` | 固定纯文件系统静态只读检查、并发安全；绝不执行 `npm pack` 或生命周期脚本（需试打包演练时由结果引导在终端执行 CLI `--pack`）。 | 静态校验目标插件目录的 npm 发布契约与 DSH bundle 元数据。 |
+| `dsh_toolchain_compat` | `dsh-plugin-compat` | `mode: "manifest"`（默认）纯文件系统并发安全；`mode: "runtime"` 走独占异步可取消 `dsh --version` + `--help` 探测（15s 超时、零临时目录）。 | 校验插件 DSH 兼容 manifest，或探测已安装 DSH CLI 版本与能力标志。 |
+| `dsh_toolchain_preflight` | `dsh-plugin-gate-kit` | 纯文件系统静态只读、并发安全；目标目录无 `node_modules` 时显式返回 `status: "skipped_no_node_modules"`（`checked: false`）。 | 检测目标目录 `node_modules` 是否存在跨 OS 原生可选依赖污染（如 Windows 下混入 Linux 原生包）。 |
 
 ## 统一 CLI
 
@@ -49,7 +49,9 @@ npx dsh-plugin-toolchain install-skill --dir ~/.agents/skills
 npx dsh-plugin-toolchain list
 npx dsh-plugin-toolchain preflight --dir .
 npx dsh-plugin-toolchain compat --mode manifest --dir .
-npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg>
+npx dsh-plugin-toolchain compat --mode runtime --dsh "$DSH_CLI"
+npx dsh-plugin-toolchain compat --mode fingerprint --dsh "$DSH_CLI"
+npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg> --dump
 npx dsh-plugin-toolchain publish-check --dir . --pack
 npx dsh-plugin-toolchain repro --plugin . --profile-dir <profileDir> --out .
 npx dsh-plugin-toolchain print-skill

@@ -1,20 +1,34 @@
-// 4 个纯只读、并发安全的 DSH Agent 工具：严格遵守 DSH ToolDefinition 与 JsonSchemaNode 子集契约。
+// 4 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import {
-  clientEntryPath,
-  compatCheck,
-  detectVersion,
-  extractWarnings,
-  fingerprint,
-  readJson,
-  runDsh,
-} from 'dsh-plugin-compat'
+import { fileURLToPath } from 'node:url'
+import { clientEntryPath, compareVer, extractWarnings, readJson } from 'dsh-plugin-compat'
 import { runFileChecks } from 'dsh-plugin-diagnose'
 import { checkNative } from 'dsh-plugin-gate-kit'
 import { checkPublish } from 'dsh-plugin-publish-check'
+import {
+  DEFAULT_PROC_TIMEOUT_MS,
+  createAbortError,
+  resolveExistingDshCli,
+  runAsyncDsh,
+} from './async-proc.mjs'
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
+const PACK_SKIPPED_NOTE =
+  'Static filesystem checks only (no npm lifecycle scripts executed). To verify tarball packing, run: npx dsh-plugin-toolchain publish-check --dir <dir> --pack'
+
+const COMPAT_META = (() => {
+  try {
+    const pkgPath = fileURLToPath(new URL('../package.json', import.meta.url))
+    const pkg = readJson(pkgPath) || {}
+    return {
+      enginesRange: typeof pkg.engines?.dsh === 'string' ? pkg.engines.dsh : '>=0.2.2-rc.5',
+      testedOn: Array.isArray(pkg.dshTestedOn) ? pkg.dshTestedOn.map(String) : [],
+    }
+  } catch {
+    return { enginesRange: '>=0.2.2-rc.5', testedOn: [] }
+  }
+})()
 
 const CHECK_ITEM_SCHEMA = (statuses) => ({
   type: 'object',
@@ -28,8 +42,45 @@ const CHECK_ITEM_SCHEMA = (statuses) => ({
   required: ['status', 'name', 'detail', 'fix'],
 })
 
+const MANIFEST_OBJECT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    name: NULLABLE_STRING,
+    version: NULLABLE_STRING,
+    enginesDsh: NULLABLE_STRING,
+    enginesNode: NULLABLE_STRING,
+    hasBundle: { type: 'boolean' },
+    patchPath: NULLABLE_STRING,
+    patchExists: { type: 'boolean' },
+    hasClient: { type: 'boolean' },
+    clientEntry: NULLABLE_STRING,
+    clientExists: { type: 'boolean' },
+    testedOn: { type: 'array', items: { type: 'string' } },
+    issues: { type: 'array', items: { type: 'string' } },
+  },
+  required: [
+    'name',
+    'version',
+    'enginesDsh',
+    'enginesNode',
+    'hasBundle',
+    'patchPath',
+    'patchExists',
+    'hasClient',
+    'clientEntry',
+    'clientExists',
+    'testedOn',
+    'issues',
+  ],
+}
+
 function isPlainRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function optionalNonEmpty(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 function toLosslessJson(value) {
@@ -69,9 +120,8 @@ export function validateToolArgs(schema, args) {
   const normalized = args === undefined ? {} : args
   if (!isPlainRecord(normalized)) throw new Error('arguments must be a plain object')
   const props = schema.properties || {}
-  const required = schema.required || []
   const errors = []
-  for (const key of required) {
+  for (const key of schema.required || []) {
     if (!Object.hasOwn(normalized, key) || normalized[key] === undefined) {
       errors.push(`missing required argument "${key}"`)
     }
@@ -89,6 +139,40 @@ export function validateToolArgs(schema, args) {
   return normalized
 }
 
+function readWorkingDirectoryService(ctx, session) {
+  try {
+    const wd = typeof ctx?.get === 'function' ? ctx.get('workingDirectory') : ctx?.workingDirectory
+    return typeof wd?.get === 'function' ? optionalNonEmpty(wd.get(session)) : null
+  } catch {
+    return null
+  }
+}
+
+export function resolveSessionCwd(ctx, exec) {
+  const direct = optionalNonEmpty(exec?.cwd)
+  if (direct) return direct
+  const session = exec?.agent?.session
+  if (session) {
+    return readWorkingDirectoryService(ctx, session) || optionalNonEmpty(session.cwd)
+  }
+  return optionalNonEmpty(exec?.agent?.cwd)
+}
+
+export function resolveTargetDir(
+  rawValue,
+  { field = 'dir', baseCwd = null, allowDefault = true } = {},
+) {
+  if (rawValue !== undefined) {
+    const trimmed = optionalNonEmpty(rawValue)
+    if (!trimmed) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
+    return baseCwd ? resolve(baseCwd, trimmed) : resolve(trimmed)
+  }
+  if (allowDefault && baseCwd) return resolve(baseCwd)
+  throw new Error(
+    `invalid arguments: "${field}" is required when no explicit path or session cwd is available`,
+  )
+}
+
 function normalizeCheckList(list) {
   return (list || []).map((item) => ({
     status: String(item.status || 'ok'),
@@ -98,52 +182,34 @@ function normalizeCheckList(list) {
   }))
 }
 
-function resolveDshCli(dshCli) {
-  if (typeof dshCli === 'string' && dshCli.trim()) return dshCli.trim()
-  return process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
-}
-
 function inferHomeForProfile(absProfileDir) {
   const parent = dirname(absProfileDir)
   return basename(parent) === 'profiles' ? dirname(parent) : null
 }
 
-function optionalTrim(value) {
-  return typeof value === 'string' && value.trim() ? value.trim() : null
+function parseSemver(raw) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(raw || '').trim())
+  if (!m) return null
+  return { major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] ? m[4].split('.') : [] }
 }
 
-function detectOptionalDshVersion(cli) {
-  if (!cli) return null
-  const v = detectVersion(cli)
-  return v.ok ? v.version : null
+function firstLineOf(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean)
 }
 
-function collectDumpWarnings(absProfileDir, cli) {
-  const inferredHome = inferHomeForProfile(absProfileDir)
-  const dumpRes = runDsh(
-    cli,
-    ['--profile', basename(absProfileDir), '--dump-config'],
-    inferredHome ? { env: { DSH_HOME: inferredHome } } : {},
-  )
-  const hasOut = (dumpRes.stdout || '').trim().length > 0
-  if (dumpRes.status !== 0 && !hasOut) {
-    const first =
-      String(dumpRes.stderr || dumpRes.stdout || '')
-        .split('\n')
-        .find(Boolean) || 'unknown'
-    return [`--dump-config unavailable: ${first.trim()}`]
-  }
-  return extractWarnings(dumpRes)
-}
-
-function nonProfileResult(absProfileDir, targetPlugin, profPkg, dshVersion) {
+function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersion, dump }) {
   const reason = profPkg
     ? 'Not a DSH profile directory (package.json missing dsh.profile)'
-    : `Not a DSH profile directory (cannot read ${join(absProfileDir, 'package.json')})`
+    : `Not a DSH profile directory (cannot read ${join(resolvedDir, 'package.json')})`
+  const dumpStatus = dump ? 'skipped' : 'not_requested'
+  const dumpReason = dump ? 'target is not a valid DSH profile directory' : null
   return toLosslessJson({
     ok: false,
     isProfileDir: false,
-    profileDir: absProfileDir,
+    resolvedDir,
     plugin: targetPlugin,
     issueCount: 1,
     noteCount: 0,
@@ -158,58 +224,182 @@ function nonProfileResult(absProfileDir, targetPlugin, profPkg, dshVersion) {
       },
     ],
     dshVersion,
+    dumpStatus,
+    dumpReason,
     dumpWarnings: [],
+    summary: `Diagnose ${resolvedDir}: FAIL (not a DSH profile directory)`,
   })
 }
 
-/** 只读诊断目标 DSH profile 目录与指定插件接线状态。 */
-export function runDiagnose({ profileDir, plugin = null, dshCli = null, dump = false } = {}) {
-  const absProfileDir = resolve(profileDir || '.')
-  const targetPlugin = optionalTrim(plugin)
-  const cli = optionalTrim(dshCli)
-  const dshVersion = detectOptionalDshVersion(cli)
-  const profPkg = readJson(join(absProfileDir, 'package.json'))
+async function probeDshVersionAsync(cli, { signal, timeoutMs }) {
+  const res = await runAsyncDsh(cli, ['--version'], { signal, timeoutMs })
+  const line = firstLineOf(res.stdout)
+  return {
+    ok: !res.error && res.status === 0 && Boolean(line),
+    version: line || null,
+    stderrLine: firstLineOf(res.stderr) || (res.error ? String(res.error.message) : null),
+  }
+}
+
+async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, timeoutMs }) {
+  if (!cliInfo.found || !cliInfo.cli) {
+    return {
+      dumpStatus: 'skipped',
+      dumpReason: 'dsh CLI not found (pass dshCli, set DSH_CLI, or add dsh to PATH)',
+      dumpWarnings: [],
+    }
+  }
+  const inferredHome = inferHomeForProfile(resolvedDir)
+  const dumpRes = await runAsyncDsh(
+    cliInfo.cli,
+    ['--profile', basename(resolvedDir), '--dump-config'],
+    {
+      env: inferredHome ? { DSH_HOME: inferredHome } : undefined,
+      signal,
+      timeoutMs,
+    },
+  )
+  const hasOut = (dumpRes.stdout || '').trim().length > 0
+  if (dumpRes.error || (dumpRes.status !== 0 && !hasOut)) {
+    const detail =
+      firstLineOf(dumpRes.stderr) ||
+      firstLineOf(dumpRes.stdout) ||
+      dumpRes.error?.message ||
+      'unknown'
+    return {
+      dumpStatus: 'unavailable',
+      dumpReason: `--dump-config unavailable: ${detail}`,
+      dumpWarnings: [`--dump-config unavailable: ${detail}`],
+    }
+  }
+  const warnings = extractWarnings(dumpRes)
+  return {
+    dumpStatus: warnings.length ? 'warnings' : 'ok',
+    dumpReason: warnings.length ? `${warnings.length} warning(s) from --dump-config` : null,
+    dumpWarnings: warnings,
+  }
+}
+
+function mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut }) {
+  const checks = normalizeCheckList(fileRes.checks)
+  const issues = fileRes.issues.map(String)
+  const notes = fileRes.notes.map(String)
+  for (const w of dumpOut.dumpWarnings) {
+    issues.push(w)
+    checks.push({
+      status: 'bad',
+      name: 'dump-config',
+      detail: w,
+      fix: 'Fix cordis.patch.yml / bundle wiring',
+    })
+  }
+  if (dumpOut.dumpStatus === 'skipped' && dumpOut.dumpReason) {
+    notes.push(`dump skipped: ${dumpOut.dumpReason}`)
+    checks.push({
+      status: 'warn',
+      name: 'dump-config',
+      detail: dumpOut.dumpReason,
+      fix: 'Provide dshCli or set DSH_CLI',
+    })
+  }
+  const ok = issues.length === 0
+  const suffix = dumpOut.dumpStatus === 'skipped' ? ' [dump skipped]' : ''
+  return toLosslessJson({
+    ok,
+    isProfileDir: true,
+    resolvedDir,
+    plugin: targetPlugin,
+    issueCount: issues.length,
+    noteCount: notes.length,
+    issues,
+    notes,
+    checks,
+    dshVersion,
+    dumpStatus: dumpOut.dumpStatus,
+    dumpReason: dumpOut.dumpReason,
+    dumpWarnings: dumpOut.dumpWarnings,
+    summary: `Diagnose ${resolvedDir}: ${ok ? 'HEALTHY' : `FAIL (${issues.length} issue(s))`}${suffix}`,
+  })
+}
+
+async function resolveDiagnoseCliAndVersion(explicitCli, wantDump, { env, signal, timeoutMs }) {
+  if (!explicitCli && !wantDump) {
+    return { cliInfo: { cli: null, found: false, source: 'none' }, dshVersion: null }
+  }
+  const cliInfo = resolveExistingDshCli(explicitCli, { env })
+  if (!cliInfo.found || !cliInfo.cli) return { cliInfo, dshVersion: null }
+  const v = await probeDshVersionAsync(cliInfo.cli, { signal, timeoutMs })
+  return { cliInfo, dshVersion: v.ok ? v.version : null }
+}
+
+/** 异步只读诊断目标 DSH profile 目录与插件接线；dump=true 时使用可取消异步 spawn。 */
+export async function runDiagnose({
+  profileDir,
+  plugin = null,
+  dshCli = null,
+  dump = false,
+  baseCwd = null,
+  signal,
+  timeoutMs = DEFAULT_PROC_TIMEOUT_MS,
+  env = process.env,
+} = {}) {
+  if (signal?.aborted) throw createAbortError('dsh_toolchain_diagnose aborted', signal.reason)
+  const resolvedDir = resolveTargetDir(profileDir, {
+    field: 'profileDir',
+    baseCwd,
+    allowDefault: false,
+  })
+  const targetPlugin = optionalNonEmpty(plugin)
+  const wantDump = Boolean(dump)
+  const explicitCli = optionalNonEmpty(dshCli)
+  const { cliInfo, dshVersion } = await resolveDiagnoseCliAndVersion(explicitCli, wantDump, {
+    env,
+    signal,
+    timeoutMs,
+  })
+
+  const profPkg = readJson(join(resolvedDir, 'package.json'))
   if (!profPkg?.dsh?.profile) {
-    return nonProfileResult(absProfileDir, targetPlugin, profPkg, dshVersion)
+    return nonProfileDiagnoseResult({
+      resolvedDir,
+      targetPlugin,
+      profPkg,
+      dshVersion,
+      dump: wantDump,
+    })
   }
 
-  const res = runFileChecks(absProfileDir, { plugin: targetPlugin })
-  const dumpWarnings = dump && cli ? collectDumpWarnings(absProfileDir, cli) : []
-  return toLosslessJson({
-    ok: res.issues.length === 0 && dumpWarnings.length === 0,
-    isProfileDir: true,
-    profileDir: absProfileDir,
-    plugin: targetPlugin,
-    issueCount: res.issues.length,
-    noteCount: res.notes.length,
-    issues: res.issues.map(String),
-    notes: res.notes.map(String),
-    checks: normalizeCheckList(res.checks),
-    dshVersion,
-    dumpWarnings,
-  })
+  const fileRes = runFileChecks(resolvedDir, { plugin: targetPlugin })
+  const dumpOut = wantDump
+    ? await runDumpProbeAsync(resolvedDir, cliInfo, { signal, timeoutMs })
+    : { dumpStatus: 'not_requested', dumpReason: null, dumpWarnings: [] }
+  return mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut })
 }
 
-/** 只读校验插件包目录的 npm 发布与 DSH bundle 契约。 */
-export function runPublishCheck({ dir, pack = false } = {}) {
-  const absDir = resolve(dir || '.')
+/** 校验插件包目录的 npm 发布与 DSH bundle 契约；Agent 工具固定 pack=false（纯 FS 只读）。 */
+export function runPublishCheck({ dir, pack = false, baseCwd = null } = {}) {
+  const resolvedDir = resolveTargetDir(dir, { field: 'dir', baseCwd, allowDefault: true })
   const doPack = Boolean(pack)
-  const res = checkPublish(absDir, { pack: doPack })
+  const res = checkPublish(resolvedDir, { pack: doPack })
+  const ok = res.errors.length === 0
+  const mode = doPack ? 'pack' : 'static'
+  const summary = `Publish check (${mode}) ${resolvedDir}: ${ok ? 'PASS' : `FAIL (${res.errors.length} error(s))`}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`
   return toLosslessJson({
-    ok: res.errors.length === 0,
-    dir: absDir,
-    pack: doPack,
+    ok,
+    resolvedDir,
+    mode,
+    packSkippedNote: doPack ? null : PACK_SKIPPED_NOTE,
     errorCount: res.errors.length,
     warningCount: res.warnings.length,
     errors: res.errors.map(String),
     warnings: res.warnings.map(String),
     checks: normalizeCheckList(res.checks),
+    summary,
   })
 }
 
-function emptyManifest(absDir, reason) {
+function emptyManifest(reason) {
   return {
-    dir: absDir,
     name: null,
     version: null,
     enginesDsh: null,
@@ -241,165 +431,163 @@ function collectManifestIssues({
   return issues
 }
 
-function extractManifestShape(absDir, pkg) {
+function inspectPluginManifest(resolvedDir) {
+  const pkg = readJson(join(resolvedDir, 'package.json'))
+  if (!pkg) {
+    return emptyManifest(`cannot read ${join(resolvedDir, 'package.json')}`)
+  }
   const dsh = pkg.dsh || {}
   const hasBundle = Boolean(dsh.bundle)
   const patchPath = typeof dsh.bundle?.patch === 'string' ? dsh.bundle.patch : null
-  const patchExists = Boolean(patchPath && existsSync(join(absDir, patchPath)))
+  const patchExists = Boolean(patchPath && existsSync(join(resolvedDir, patchPath)))
   const hasClient = Boolean(hasBundle && (dsh.client || pkg.exports?.['./client']))
   const clientEntry = hasClient ? clientEntryPath(pkg) || 'client.js' : null
-  const clientExists = Boolean(clientEntry && existsSync(join(absDir, clientEntry)))
-  return { hasBundle, patchPath, patchExists, hasClient, clientEntry, clientExists }
-}
-
-function inspectPluginManifest(pluginDir, dshCli) {
-  const absDir = resolve(pluginDir || '.')
-  const pkg = readJson(join(absDir, 'package.json'))
-  if (!pkg) {
-    return {
-      ok: false,
-      manifest: emptyManifest(absDir, `cannot read ${join(absDir, 'package.json')}`),
-      version: null,
-    }
-  }
-
-  const shape = extractManifestShape(absDir, pkg)
-  const issues = collectManifestIssues(shape)
+  const clientExists = Boolean(clientEntry && existsSync(join(resolvedDir, clientEntry)))
+  const issues = collectManifestIssues({
+    hasBundle,
+    patchPath,
+    patchExists,
+    hasClient,
+    clientEntry,
+    clientExists,
+  })
   return {
-    ok: issues.length === 0,
-    version: detectOptionalDshVersion(optionalTrim(dshCli)),
-    manifest: {
-      dir: absDir,
-      name: optionalTrim(pkg.name),
-      version: optionalTrim(pkg.version),
-      enginesDsh: optionalTrim(pkg.engines?.dsh),
-      enginesNode: optionalTrim(pkg.engines?.node),
-      ...shape,
-      testedOn: Array.isArray(pkg.dshTestedOn) ? pkg.dshTestedOn.map(String) : [],
-      issues,
-    },
+    name: optionalNonEmpty(pkg.name),
+    version: optionalNonEmpty(pkg.version),
+    enginesDsh: optionalNonEmpty(pkg.engines?.dsh),
+    enginesNode: optionalNonEmpty(pkg.engines?.node),
+    hasBundle,
+    patchPath,
+    patchExists,
+    hasClient,
+    clientEntry,
+    clientExists,
+    testedOn: Array.isArray(pkg.dshTestedOn) ? pkg.dshTestedOn.map(String) : [],
+    issues,
   }
 }
 
-function compatEnvelope(fields) {
+function evaluateRuntimeVerdict(version) {
+  const current = parseSemver(version)
+  if (!current) return { ok: false, verdict: 'UNKNOWN', satisfiesRange: false }
+  const minStr = COMPAT_META.enginesRange.replace(/^>=?\s*/, '').trim()
+  const min = parseSemver(minStr)
+  const satisfiesRange = min ? compareVer(current, min) >= 0 : true
+  if (!satisfiesRange) return { ok: false, verdict: 'UNSUPPORTED', satisfiesRange: false }
+  if (COMPAT_META.testedOn.includes(version))
+    return { ok: true, verdict: 'OK', satisfiesRange: true }
+  return { ok: true, verdict: 'COMPATIBLE_UNTESTED', satisfiesRange: true }
+}
+
+async function runCompatRuntime({ dshCli, signal, timeoutMs, env }) {
+  const cliInfo = resolveExistingDshCli(optionalNonEmpty(dshCli), { env })
+  if (!cliInfo.found || !cliInfo.cli) {
+    return toLosslessJson({
+      ok: false,
+      mode: 'runtime',
+      verdict: 'UNAVAILABLE',
+      summary: 'Compat (runtime): UNAVAILABLE — dsh CLI not found',
+      dshCli: cliInfo.cli,
+      cliSource: cliInfo.source,
+      version: null,
+      capabilities: {
+        hasDumpConfig: false,
+        hasDumpConfigSchema: false,
+        hasPluginCommand: false,
+        enginesRange: COMPAT_META.enginesRange,
+        testedOn: COMPAT_META.testedOn,
+        satisfiesRange: false,
+      },
+    })
+  }
+  const ver = await probeDshVersionAsync(cliInfo.cli, { signal, timeoutMs })
+  const help = await runAsyncDsh(cliInfo.cli, ['--help'], { signal, timeoutMs })
+  const helpText = `${help.stdout}\n${help.stderr}`
+  const { ok, verdict, satisfiesRange } = ver.ok
+    ? evaluateRuntimeVerdict(ver.version)
+    : { ok: false, verdict: 'UNKNOWN', satisfiesRange: false }
   return toLosslessJson({
-    dshCli: null,
-    version: null,
-    verdict: null,
-    signature: null,
-    manifest: null,
-    details: {},
-    ...fields,
+    ok,
+    mode: 'runtime',
+    verdict,
+    summary: `Compat (runtime): ${verdict}${ver.version ? ` (dsh ${ver.version})` : ''}`,
+    dshCli: cliInfo.cli,
+    cliSource: cliInfo.source,
+    version: ver.version,
+    capabilities: {
+      hasDumpConfig: helpText.includes('--dump-config'),
+      hasDumpConfigSchema: helpText.includes('--dump-config-schema'),
+      hasPluginCommand: /\bplugin\b/.test(helpText),
+      enginesRange: COMPAT_META.enginesRange,
+      testedOn: COMPAT_META.testedOn,
+      satisfiesRange,
+    },
   })
 }
 
-function runCompatCliMode(effectiveMode, cli, profile) {
-  if (effectiveMode === 'version') {
-    const v = detectVersion(cli)
-    return compatEnvelope({
-      ok: v.ok,
-      mode: 'version',
-      dshCli: cli,
-      version: v.version || null,
-      verdict: v.ok ? 'OK' : 'UNKNOWN',
-      details: { firstStderrLine: v.firstStderrLine },
-    })
+/** 异步兼容检查：mode="manifest"（默认，纯 FS 静态）或 mode="runtime"（异步 spawn，零临时目录）。 */
+export async function runCompat({
+  mode = 'manifest',
+  dir,
+  dshCli = null,
+  baseCwd = null,
+  signal,
+  timeoutMs = DEFAULT_PROC_TIMEOUT_MS,
+  env = process.env,
+} = {}) {
+  if (signal?.aborted) throw createAbortError('dsh_toolchain_compat aborted', signal.reason)
+  const effectiveMode = mode || 'manifest'
+  if (effectiveMode === 'runtime') {
+    return runCompatRuntime({ dshCli, signal, timeoutMs, env })
   }
-  if (effectiveMode === 'fingerprint') {
-    const fp = fingerprint({ dshCli: cli, profile })
-    return compatEnvelope({
-      ok: Boolean(fp.versionOk && fp.capabilities?.dumpConfig?.supported),
-      mode: 'fingerprint',
-      dshCli: cli,
-      version: fp.version || null,
-      verdict: fp.versionOk ? 'OK' : 'UNKNOWN',
-      signature: fp.signature || null,
-      details: { profile: fp.profile, capabilities: fp.capabilities },
-    })
-  }
-  const res = compatCheck({ dshCli: cli, profile })
-  return compatEnvelope({
-    ok: Boolean(res.ok),
-    mode: 'check',
-    dshCli: res.dshCli,
-    version: res.version || null,
-    verdict: res.verdict || null,
-    details: { enginesRange: res.enginesRange, testedOn: res.testedOn, selfTest: res.selfTest },
+  const resolvedDir = resolveTargetDir(dir, { field: 'dir', baseCwd, allowDefault: true })
+  const manifest = inspectPluginManifest(resolvedDir)
+  const ok = manifest.issues.length === 0
+  const verdict = ok ? 'OK' : 'INVALID_MANIFEST'
+  return toLosslessJson({
+    ok,
+    mode: 'manifest',
+    verdict,
+    summary: `Compat (manifest) ${resolvedDir}: ${verdict}${manifest.name ? ` (${manifest.name}@${manifest.version || '-'})` : ''}`,
+    resolvedDir,
+    manifest,
   })
 }
 
-/** 只读探测当前 DSH 版本/能力指纹或校验目标插件的 DSH 兼容 manifest。 */
-export function runCompat({ mode = null, dshCli = null, profile = 'web', pluginDir = null } = {}) {
-  const effectiveMode = mode || (pluginDir ? 'manifest' : 'version')
-  if (effectiveMode === 'manifest') {
-    const { ok, manifest, version } = inspectPluginManifest(pluginDir || '.', dshCli)
-    return compatEnvelope({
-      ok,
-      mode: 'manifest',
-      dshCli: optionalTrim(dshCli),
-      version,
-      verdict: ok ? 'OK' : 'INVALID_MANIFEST',
-      manifest,
-      details: { issues: manifest.issues },
+/** 纯文件系统只读跨 OS 原生依赖预检；无 node_modules 时显式标明 skipped_no_node_modules。 */
+export function runPreflight({ dir, baseCwd = null } = {}) {
+  const resolvedDir = resolveTargetDir(dir, { field: 'dir', baseCwd, allowDefault: true })
+  const hasNodeModules = existsSync(join(resolvedDir, 'node_modules'))
+  if (!hasNodeModules) {
+    return toLosslessJson({
+      ok: true,
+      status: 'skipped_no_node_modules',
+      checked: false,
+      resolvedDir,
+      platform: process.platform,
+      hasNodeModules: false,
+      problemCount: 0,
+      problems: [],
+      summary: `Preflight ${resolvedDir} (${process.platform}): SKIPPED (no node_modules directory found)`,
     })
   }
-  return runCompatCliMode(effectiveMode, resolveDshCli(dshCli), profile)
-}
-
-/** 只读检查目标目录 node_modules 是否存在跨 OS 原生依赖错位。 */
-export function runPreflight({ dir } = {}) {
-  const absDir = resolve(dir || '.')
-  const hasNodeModules = existsSync(join(absDir, 'node_modules'))
-  const problems = checkNative(absDir).map((p) => ({
+  const problems = checkNative(resolvedDir).map((p) => ({
     type: String(p.type || ''),
     pkg: String(p.pkg || ''),
     detail: String(p.detail || ''),
   }))
+  const ok = problems.length === 0
   return toLosslessJson({
-    ok: problems.length === 0,
-    dir: absDir,
+    ok,
+    status: ok ? 'ok' : 'mismatch',
+    checked: true,
+    resolvedDir,
     platform: process.platform,
-    hasNodeModules,
+    hasNodeModules: true,
     problemCount: problems.length,
     problems,
+    summary: `Preflight ${resolvedDir} (${process.platform}): ${ok ? 'OK' : `FAIL (${problems.length} native mismatch(es))`}`,
   })
-}
-
-function buildReadOnlyTool({
-  name,
-  description,
-  parameters,
-  outputSchema,
-  run,
-  summarize,
-  present,
-}) {
-  return {
-    name,
-    description,
-    parameters,
-    output: {
-      schema: outputSchema,
-      render(_args, value) {
-        return [{ type: 'text', text: `${summarize(value)}\n\n${JSON.stringify(value, null, 2)}` }]
-      },
-    },
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      if (exec?.signal?.aborted) {
-        throw new Error(`${name}: aborted before execution`)
-      }
-      const valid = validateToolArgs(parameters, args)
-      return run(valid)
-    },
-    presentCall(args) {
-      try {
-        return { card: 'generic', kind: 'read', ...present(isPlainRecord(args) ? args : {}) }
-      } catch {
-        return { card: 'generic', kind: 'read', title: name }
-      }
-    },
-  }
 }
 
 export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
@@ -409,7 +597,7 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
     properties: {
       ok: { type: 'boolean' },
       isProfileDir: { type: 'boolean' },
-      profileDir: { type: 'string' },
+      resolvedDir: { type: 'string' },
       plugin: NULLABLE_STRING,
       issueCount: { type: 'integer' },
       noteCount: { type: 'integer' },
@@ -417,12 +605,18 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       notes: { type: 'array', items: { type: 'string' } },
       checks: { type: 'array', items: CHECK_ITEM_SCHEMA(['ok', 'warn', 'bad']) },
       dshVersion: NULLABLE_STRING,
+      dumpStatus: {
+        type: 'string',
+        enum: ['not_requested', 'ok', 'warnings', 'skipped', 'unavailable'],
+      },
+      dumpReason: NULLABLE_STRING,
       dumpWarnings: { type: 'array', items: { type: 'string' } },
+      summary: { type: 'string' },
     },
     required: [
       'ok',
       'isProfileDir',
-      'profileDir',
+      'resolvedDir',
       'plugin',
       'issueCount',
       'noteCount',
@@ -430,7 +624,10 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       'notes',
       'checks',
       'dshVersion',
+      'dumpStatus',
+      'dumpReason',
       'dumpWarnings',
+      'summary',
     ],
   },
   dsh_toolchain_publish_check: {
@@ -438,75 +635,100 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
     additionalProperties: false,
     properties: {
       ok: { type: 'boolean' },
-      dir: { type: 'string' },
-      pack: { type: 'boolean' },
+      resolvedDir: { type: 'string' },
+      mode: { type: 'string', const: 'static' },
+      packSkippedNote: { type: 'string' },
       errorCount: { type: 'integer' },
       warningCount: { type: 'integer' },
       errors: { type: 'array', items: { type: 'string' } },
       warnings: { type: 'array', items: { type: 'string' } },
       checks: { type: 'array', items: CHECK_ITEM_SCHEMA(['ok', 'warn', 'error']) },
+      summary: { type: 'string' },
     },
-    required: ['ok', 'dir', 'pack', 'errorCount', 'warningCount', 'errors', 'warnings', 'checks'],
+    required: [
+      'ok',
+      'resolvedDir',
+      'mode',
+      'packSkippedNote',
+      'errorCount',
+      'warningCount',
+      'errors',
+      'warnings',
+      'checks',
+      'summary',
+    ],
   },
   dsh_toolchain_compat: {
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      ok: { type: 'boolean' },
-      mode: { type: 'string', enum: ['check', 'version', 'fingerprint', 'manifest'] },
-      dshCli: NULLABLE_STRING,
-      version: NULLABLE_STRING,
-      verdict: NULLABLE_STRING,
-      signature: NULLABLE_STRING,
-      manifest: {
-        oneOf: [
-          {
+    oneOf: [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean' },
+          mode: { type: 'string', const: 'manifest' },
+          verdict: { type: 'string', enum: ['OK', 'INVALID_MANIFEST'] },
+          summary: { type: 'string' },
+          resolvedDir: { type: 'string' },
+          manifest: MANIFEST_OBJECT_SCHEMA,
+        },
+        required: ['ok', 'mode', 'verdict', 'summary', 'resolvedDir', 'manifest'],
+      },
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean' },
+          mode: { type: 'string', const: 'runtime' },
+          verdict: {
+            type: 'string',
+            enum: ['OK', 'COMPATIBLE_UNTESTED', 'UNSUPPORTED', 'UNKNOWN', 'UNAVAILABLE'],
+          },
+          summary: { type: 'string' },
+          dshCli: NULLABLE_STRING,
+          cliSource: { type: 'string', enum: ['explicit', 'env', 'path', 'none'] },
+          version: NULLABLE_STRING,
+          capabilities: {
             type: 'object',
             additionalProperties: false,
             properties: {
-              dir: { type: 'string' },
-              name: NULLABLE_STRING,
-              version: NULLABLE_STRING,
-              enginesDsh: NULLABLE_STRING,
-              enginesNode: NULLABLE_STRING,
-              hasBundle: { type: 'boolean' },
-              patchPath: NULLABLE_STRING,
-              patchExists: { type: 'boolean' },
-              hasClient: { type: 'boolean' },
-              clientEntry: NULLABLE_STRING,
-              clientExists: { type: 'boolean' },
+              hasDumpConfig: { type: 'boolean' },
+              hasDumpConfigSchema: { type: 'boolean' },
+              hasPluginCommand: { type: 'boolean' },
+              enginesRange: { type: 'string' },
               testedOn: { type: 'array', items: { type: 'string' } },
-              issues: { type: 'array', items: { type: 'string' } },
+              satisfiesRange: { type: 'boolean' },
             },
             required: [
-              'dir',
-              'name',
-              'version',
-              'enginesDsh',
-              'enginesNode',
-              'hasBundle',
-              'patchPath',
-              'patchExists',
-              'hasClient',
-              'clientEntry',
-              'clientExists',
+              'hasDumpConfig',
+              'hasDumpConfigSchema',
+              'hasPluginCommand',
+              'enginesRange',
               'testedOn',
-              'issues',
+              'satisfiesRange',
             ],
           },
-          { type: 'null' },
+        },
+        required: [
+          'ok',
+          'mode',
+          'verdict',
+          'summary',
+          'dshCli',
+          'cliSource',
+          'version',
+          'capabilities',
         ],
       },
-      details: { type: 'object', additionalProperties: true },
-    },
-    required: ['ok', 'mode', 'dshCli', 'version', 'verdict', 'signature', 'manifest', 'details'],
+    ],
   },
   dsh_toolchain_preflight: {
     type: 'object',
     additionalProperties: false,
     properties: {
       ok: { type: 'boolean' },
-      dir: { type: 'string' },
+      status: { type: 'string', enum: ['ok', 'mismatch', 'skipped_no_node_modules'] },
+      checked: { type: 'boolean' },
+      resolvedDir: { type: 'string' },
       platform: { type: 'string' },
       hasNodeModules: { type: 'boolean' },
       problemCount: { type: 'integer' },
@@ -523,115 +745,191 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
           required: ['type', 'pkg', 'detail'],
         },
       },
+      summary: { type: 'string' },
     },
-    required: ['ok', 'dir', 'platform', 'hasNodeModules', 'problemCount', 'problems'],
+    required: [
+      'ok',
+      'status',
+      'checked',
+      'resolvedDir',
+      'platform',
+      'hasNodeModules',
+      'problemCount',
+      'problems',
+      'summary',
+    ],
   },
 })
 
-export function createToolchainTools() {
+function buildTool(spec) {
+  const {
+    name,
+    description,
+    parameters,
+    outputSchema,
+    isConcurrencySafe,
+    timeoutMs,
+    run,
+    present,
+  } = spec
+  return {
+    name,
+    description,
+    parameters,
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    output: {
+      schema: outputSchema,
+      render(_args, value) {
+        return [{ type: 'text', text: `${value.summary}\n\n${JSON.stringify(value, null, 2)}` }]
+      },
+    },
+    isConcurrencySafe,
+    async execute(args, exec) {
+      if (exec?.signal?.aborted)
+        throw createAbortError(`${name}: aborted before execution`, exec.signal.reason)
+      const valid = validateToolArgs(parameters, args)
+      return run(valid, exec)
+    },
+    presentCall(args) {
+      try {
+        return { card: 'generic', kind: 'read', ...present(isPlainRecord(args) ? args : {}) }
+      } catch {
+        return { card: 'generic', kind: 'read', title: name }
+      }
+    },
+  }
+}
+
+export function createToolchainTools(ctx = null) {
   return [
-    buildReadOnlyTool({
+    buildTool({
       name: 'dsh_toolchain_diagnose',
       description:
-        'Read-only diagnosis of why a DSH plugin installed in a target DSH profile directory is not taking effect. Inspects profile dependencies, symlinks, dsh.bundle, cordis.patch.yml, client entry, and optional --dump-config warnings.',
+        'Read-only diagnosis of why a DSH plugin installed in a target DSH profile directory is not taking effect. Inspects profile dependencies, links, dsh.bundle, cordis.patch.yml, client entry, and optional async --dump-config warnings (15s timeout, cancellable via signal).',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          profileDir: { type: 'string', description: 'Path to the target DSH profile directory.' },
+          profileDir: {
+            type: 'string',
+            description: 'Non-empty path to the target DSH profile directory.',
+          },
           plugin: { type: 'string', description: 'Optional plugin package name to inspect.' },
           dshCli: { type: 'string', description: 'Optional dsh CLI command or path.' },
           dump: {
             type: 'boolean',
-            description: 'Also run read-only --dump-config warning check when dshCli is provided.',
+            description: 'Also run async read-only `dsh --dump-config` (default false).',
           },
         },
         required: ['profileDir'],
       },
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_diagnose,
-      run: runDiagnose,
-      summarize: (v) =>
-        `Diagnose ${v.profileDir}: ${v.ok ? 'HEALTHY' : `${v.issueCount} issue(s)`}${v.noteCount ? `, ${v.noteCount} note(s)` : ''}`,
+      timeoutMs: DEFAULT_PROC_TIMEOUT_MS,
+      isConcurrencySafe: (args) => !args?.dump && !optionalNonEmpty(args?.dshCli),
+      run: (args, exec) =>
+        runDiagnose({
+          ...args,
+          baseCwd: resolveSessionCwd(ctx, exec),
+          signal: exec?.signal,
+          timeoutMs: DEFAULT_PROC_TIMEOUT_MS,
+        }),
       present: (a) => ({
         title: a.plugin ? `Diagnose plugin ${a.plugin}` : 'Diagnose DSH profile',
         rawInput: a.profileDir || undefined,
       }),
     }),
-    buildReadOnlyTool({
+    buildTool({
       name: 'dsh_toolchain_publish_check',
       description:
-        'Read-only validation of a DSH plugin package directory against npm publish and DSH bundle contracts (metadata, bin shebangs, exports, files, cordis.patch.yml, client bundle, and optional npm pack --dry-run).',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          dir: { type: 'string', description: 'Target plugin package directory.' },
-          pack: {
-            type: 'boolean',
-            description: 'Run npm pack --dry-run --json to verify packed tarball entries.',
-          },
-        },
-        required: ['dir'],
-      },
-      outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_publish_check,
-      run: runPublishCheck,
-      summarize: (v) =>
-        `Publish check ${v.dir}: ${v.ok ? 'PASS' : `FAIL (${v.errorCount} error(s))`}${v.warningCount ? `, ${v.warningCount} warning(s)` : ''}`,
-      present: (a) => ({
-        title: a.pack ? 'Check publish contract + dry pack' : 'Check publish contract',
-        rawInput: a.dir || undefined,
-      }),
-    }),
-    buildReadOnlyTool({
-      name: 'dsh_toolchain_compat',
-      description:
-        'Read-only DSH compatibility check: inspect a plugin manifest (mode="manifest"), detect DSH CLI version (mode="version"), run compat check (mode="check"), or capture capability fingerprint (mode="fingerprint").',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          mode: {
-            type: 'string',
-            enum: ['check', 'version', 'fingerprint', 'manifest'],
-            description:
-              'Inspection mode. Defaults to "manifest" when pluginDir is provided, otherwise "version".',
-          },
-          pluginDir: { type: 'string', description: 'Plugin directory for mode="manifest".' },
-          dshCli: { type: 'string', description: 'Optional dsh CLI command or path.' },
-          profile: {
-            type: 'string',
-            description: 'Shipped profile template name for check/fingerprint (default: "web").',
-          },
-        },
-      },
-      outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_compat,
-      run: runCompat,
-      summarize: (v) =>
-        `Compat (${v.mode}): ${v.ok ? 'OK' : 'FAIL'}${v.version ? ` dsh=${v.version}` : ''}${v.verdict ? ` verdict=${v.verdict}` : ''}`,
-      present: (a) => ({
-        title: `Check DSH compatibility (${a.mode || (a.pluginDir ? 'manifest' : 'version')})`,
-        rawInput: a.pluginDir || a.dshCli || undefined,
-      }),
-    }),
-    buildReadOnlyTool({
-      name: 'dsh_toolchain_preflight',
-      description:
-        'Read-only cross-OS native node_modules preflight check using dsh-plugin-gate-kit to detect native optional dependencies installed by another operating system.',
+        'Pure filesystem static read-only validation of a DSH plugin directory against npm publish and DSH bundle contracts (metadata, bin shebangs, exports, files, cordis.patch.yml, client bundle). Never executes npm lifecycle scripts; use CLI `--pack` in a terminal for tarball dry-run.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           dir: {
             type: 'string',
-            description: 'Target repository directory containing node_modules.',
+            description:
+              'Target plugin package directory (defaults to session cwd when available).',
           },
         },
-        required: ['dir'],
+      },
+      outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_publish_check,
+      isConcurrencySafe: () => true,
+      run: (args, exec) =>
+        runPublishCheck({
+          dir: args.dir,
+          pack: false,
+          baseCwd: resolveSessionCwd(ctx, exec),
+        }),
+      present: (a) => ({
+        title: 'Static publish contract check',
+        rawInput: a.dir || undefined,
+      }),
+    }),
+    buildTool({
+      name: 'dsh_toolchain_compat',
+      description:
+        'Read-only DSH compatibility check. mode="manifest" (default, pure FS, concurrency-safe) validates a plugin package manifest; mode="runtime" asynchronously probes `dsh --version` and CLI capabilities with cancellation and 15s timeout without creating temp directories.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['manifest', 'runtime'],
+            description:
+              'Inspection mode: "manifest" (default, pure FS) or "runtime" (async CLI probe).',
+          },
+          dir: {
+            type: 'string',
+            description:
+              'Plugin package directory for mode="manifest" (defaults to session cwd when available).',
+          },
+          dshCli: {
+            type: 'string',
+            description: 'Optional dsh CLI command or path for mode="runtime".',
+          },
+        },
+      },
+      outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_compat,
+      timeoutMs: DEFAULT_PROC_TIMEOUT_MS,
+      isConcurrencySafe: (args) => (args?.mode ?? 'manifest') === 'manifest',
+      run: (args, exec) =>
+        runCompat({
+          mode: args.mode || 'manifest',
+          dir: args.dir,
+          dshCli: args.dshCli,
+          baseCwd: resolveSessionCwd(ctx, exec),
+          signal: exec?.signal,
+          timeoutMs: DEFAULT_PROC_TIMEOUT_MS,
+        }),
+      present: (a) => ({
+        title: `Check DSH compatibility (${a.mode || 'manifest'})`,
+        rawInput: a.dir || a.dshCli || undefined,
+      }),
+    }),
+    buildTool({
+      name: 'dsh_toolchain_preflight',
+      description:
+        'Pure filesystem read-only cross-OS native node_modules preflight check using dsh-plugin-gate-kit. Reports status="skipped_no_node_modules" with checked=false when node_modules is absent.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          dir: {
+            type: 'string',
+            description:
+              'Target directory containing node_modules (defaults to session cwd when available).',
+          },
+        },
       },
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_preflight,
-      run: runPreflight,
-      summarize: (v) =>
-        `Preflight ${v.dir} (${v.platform}): ${v.ok ? 'OK' : `${v.problemCount} native mismatch(es)`}`,
+      isConcurrencySafe: () => true,
+      run: (args, exec) =>
+        runPreflight({
+          dir: args.dir,
+          baseCwd: resolveSessionCwd(ctx, exec),
+        }),
       present: (a) => ({
         title: 'Run cross-OS native preflight',
         rawInput: a.dir || undefined,
@@ -640,7 +938,33 @@ export function createToolchainTools() {
   ]
 }
 
+/** 事务式注册 4 个工具：中途任意抛错时逆序回滚已注册 disposer，并返回一个幂等聚合卸载函数。 */
 export function registerToolchainTools(ctx) {
-  if (!ctx?.tools || typeof ctx.tools.register !== 'function') return []
-  return createToolchainTools().map((definition) => ctx.tools.register(definition))
+  if (!ctx?.tools || typeof ctx.tools.register !== 'function') return () => {}
+  const disposers = []
+  try {
+    for (const definition of createToolchainTools(ctx)) {
+      const dispose = ctx.tools.register(definition)
+      if (typeof dispose === 'function') disposers.push(dispose)
+    }
+  } catch (error) {
+    for (let i = disposers.length - 1; i >= 0; i -= 1) {
+      try {
+        disposers[i]()
+      } catch {}
+    }
+    throw error
+  }
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    for (let i = disposers.length - 1; i >= 0; i -= 1) {
+      disposers[i]()
+    }
+  }
+}
+
+export function readCompatPackageMeta() {
+  return { ...COMPAT_META, testedOn: [...COMPAT_META.testedOn] }
 }

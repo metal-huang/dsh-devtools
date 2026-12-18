@@ -4,7 +4,7 @@ English | [简体中文](./README.zh-CN.md)
 
 **Unified DeepSeek Harness (DSH) plugin entry, native `SkillProvider`, 4 read-only Agent tools, and lightweight CLI for the 14-package `dsh-plugin-toolchain` ecosystem.**
 
-Install once inside DSH to equip the Agent with full-lifecycle plugin engineering guidance and zero-side-effect inspection tools — with **zero heavy dependencies** and **zero install scripts** (no `playwright-core` or browser binaries pulled into your DSH profile).
+Install once inside DSH to equip the Agent with full-lifecycle plugin engineering guidance and read-only inspection tools — with **zero heavy dependencies** and **zero install scripts** (no `playwright-core` or browser binaries pulled into your DSH profile).
 
 ## Quick Start
 
@@ -16,9 +16,9 @@ dsh plugin add dsh-plugin-toolchain
 
 Once enabled, DSH automatically mounts:
 - **Bundled Skill (`dsh-plugin-toolchain`)** via native `SkillProvider` (`rank: 600`, `source: 'bundled'`, model- and user-invocable)
-- **4 Read-Only Agent Tools** (`isConcurrencySafe: () => true`, strict DSH `output.schema`)
+- **4 Read-Only Agent Tools** with honest concurrency classification, async `AbortSignal` cancellation + 15s timeout on subprocess paths, and strict DSH `output.schema`
 
-Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`, so the plugin loads cleanly whether `skills`, `tools`, both, or neither are present.
+Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`, so the plugin loads and unloads cleanly whether `skills`, `tools`, both, or neither are present.
 
 ### Cross-Agent Skill Installation
 
@@ -34,14 +34,14 @@ npx dsh-plugin-toolchain install-skill --dir ~/.agents/skills
 
 ## Built-In Read-Only Agent Tools
 
-All four tools are strictly read-only (never create, modify, or delete user files) and concurrency-safe:
+All four tools never create, modify, or delete user files, never create temp directories inside Agent execution, and resolve missing `dir` strictly from the active session `cwd` (failing loudly when neither explicit path nor session `cwd` is available, rather than silently using host `process.cwd()`):
 
-| Tool | Backed By | Purpose |
-|---|---|---|
-| `dsh_toolchain_diagnose` | `dsh-plugin-diagnose` | Diagnose why a plugin installed in a DSH profile is not taking effect (deps, links, `dsh.bundle`, `cordis.patch.yml`, client entry, optional `--dump-config` warnings). |
-| `dsh_toolchain_publish_check` | `dsh-plugin-publish-check` | Validate a plugin directory against npm publish and DSH bundle contracts (`pack: true` runs `npm pack --dry-run --json`). |
-| `dsh_toolchain_compat` | `dsh-plugin-compat` | Inspect a plugin's DSH compatibility manifest (`mode: "manifest"`), detect DSH CLI version (`"version"`), run compat check (`"check"`), or capture capability fingerprint (`"fingerprint"`). |
-| `dsh_toolchain_preflight` | `dsh-plugin-gate-kit` | Detect cross-OS native optional dependencies inside `node_modules` (e.g., Linux binaries on Windows). |
+| Tool | Backed By | Concurrency & Subprocess Behavior | Purpose |
+|---|---|---|---|
+| `dsh_toolchain_diagnose` | `dsh-plugin-diagnose` | Pure FS parallel-safe by default (`dump: false`, no `dshCli`); exclusive async cancellable `spawn` (15s timeout) when `dump: true` or `dshCli` is passed. Reports explicit `dumpStatus: "skipped"` when `dsh` CLI is absent. | Diagnose why a plugin installed in a DSH profile is not taking effect (deps, links, `dsh.bundle`, `cordis.patch.yml`, client entry, optional `--dump-config` warnings). |
+| `dsh_toolchain_publish_check` | `dsh-plugin-publish-check` | Pure FS static read-only, always parallel-safe. Never runs `npm pack` or lifecycle scripts; guides terminal `npx dsh-plugin-toolchain publish-check --dir <dir> --pack` for tarball dry-run. | Static validation of a plugin directory against npm publish and DSH bundle contracts. |
+| `dsh_toolchain_compat` | `dsh-plugin-compat` | `mode: "manifest"` (default): pure FS parallel-safe. `mode: "runtime"`: exclusive async cancellable `dsh --version` + `--help` probe (15s timeout, zero temp dirs). | Validate a plugin's DSH compatibility manifest or probe installed DSH CLI version & capabilities. |
+| `dsh_toolchain_preflight` | `dsh-plugin-gate-kit` | Pure FS static read-only, always parallel-safe. Returns `status: "skipped_no_node_modules"` (`checked: false`) when `node_modules` is absent. | Detect cross-OS native optional dependencies inside `node_modules` (e.g., Linux binaries on Windows). |
 
 ## Unified CLI
 
@@ -49,7 +49,9 @@ All four tools are strictly read-only (never create, modify, or delete user file
 npx dsh-plugin-toolchain list
 npx dsh-plugin-toolchain preflight --dir .
 npx dsh-plugin-toolchain compat --mode manifest --dir .
-npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg>
+npx dsh-plugin-toolchain compat --mode runtime --dsh "$DSH_CLI"
+npx dsh-plugin-toolchain compat --mode fingerprint --dsh "$DSH_CLI"
+npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg> --dump
 npx dsh-plugin-toolchain publish-check --dir . --pack
 npx dsh-plugin-toolchain repro --plugin . --profile-dir <profileDir> --out .
 npx dsh-plugin-toolchain print-skill
