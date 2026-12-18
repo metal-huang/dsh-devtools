@@ -264,6 +264,84 @@
         flex-shrink: 0;
       }
 
+      .chart-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 14px;
+        margin-bottom: 10px;
+      }
+
+      .series-checks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        align-items: center;
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+
+      .series-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .series-check input {
+        margin: 0;
+      }
+
+      .compare-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        align-items: center;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        border: 1px solid #dbeafe;
+        background: #f8fbff;
+        border-radius: 7px;
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+      .compare-strip strong {
+        color: var(--text);
+      }
+      .compare-metric {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+      .ratio-pill {
+        font-family: var(--mono);
+        font-size: 11px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--surface-alt);
+        color: var(--text);
+      }
+      .ratio-pill.hi {
+        background: var(--fail-bg);
+        color: var(--fail);
+      }
+      .ratio-pill.low {
+        background: var(--pass-bg);
+        color: var(--pass);
+      }
+
+      .chart-sort-select {
+        height: 30px;
+        padding: 0 9px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12.5px;
+      }
+
       .chart-box {
         width: 100%;
         overflow-x: auto;
@@ -695,9 +773,9 @@
       <header class="hero">
         <div class="hero-top">
           <div>
-            <h1>DSH 热门插件体检报告：安全、体积与速度实测</h1>
+            <h1>DSH 热门插件体检报告：包体纯度、体积与速度实测</h1>
             <p class="subtitle">
-              对 DeepSeek Harness（DSH）插件市场近 30 天下载量最高的 30 个热门插件做两项实测：一是不安装就检查安装包里有没有夹带可执行程序或安装脚本；二是在独立云端主机里实际安装并重复运行，看装上后会不会拖慢打开速度和每轮聊天速度。
+              对 DeepSeek Harness（DSH）插件市场近 30 天下载量最高的 30 个热门插件做两项实测：一是不安装就检查安装包里有没有夹带可执行程序、系统脚本或自动安装钩子（属于包体结构验货，不含运行期代码审计）；二是在独立云端主机里实际安装并重复运行，看装上后会不会拖慢打开速度和每轮聊天速度。
             </p>
           </div>
           <div class="hero-actions">
@@ -727,16 +805,18 @@
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2>速度对比图</h2>
-            <div class="panel-sub" id="chart-caption">点击任意插件条目可跳到下方查看完整档案。</div>
+            <h2>多维对比与单项视图</h2>
+            <div class="panel-sub" id="chart-caption">同一张折线图横向对比每个插件的打开耗时、聊天耗时与体积相对热门均值的倍数。</div>
           </div>
           <div class="tabs" role="tablist">
-            <button class="tab-btn active" data-chart="webBoot" type="button">打开速度对比</button>
+            <button class="tab-btn active" data-chart="multiLine" type="button">多维折线对比（vs 均值）</button>
+            <button class="tab-btn" data-chart="webBoot" type="button">打开速度对比</button>
             <button class="tab-btn" data-chart="turnLatency" type="button">聊天每轮耗时</button>
             <button class="tab-btn" data-chart="sizeScatter" type="button">体积与启动关系</button>
-            <button class="tab-btn" data-chart="sdkBoot" type="button">SDK 启动（专业）</button>
           </div>
         </div>
+        <div id="chart-toolbar"></div>
+        <div id="compare-strip"></div>
         <div class="chart-legend" id="chart-legend"></div>
         <div class="chart-box" id="chart-container"></div>
         <div class="chart-foot" id="chart-foot"></div>
@@ -842,43 +922,37 @@
       <details class="fold">
         <summary>
           <div>
-            <div class="fold-title">测试方法、隔离边界与统计学口径</div>
-            <div class="fold-sub">如何防止本机 CPU 干扰、为什么目录隔离不等于硬件沙箱、如何区分真实变慢与随机波动</div>
+            <div class="fold-title">包体体检范围、测试方法与隔离边界</div>
+            <div class="fold-sub">现在到底查了哪些安全风险、还没查哪些、以及云端 20 轮 / 30 轮如何抵消误差</div>
           </div>
           <span class="fold-action"></span>
         </summary>
         <div class="fold-body prose-grid">
           <div class="prose-block">
-            <h3>如何避免测不准（云端多轮配对）</h3>
+            <h3>现在的「装前体检」到底查什么、不查什么</h3>
             <ul>
               <li>
-                <strong>独占云端环境</strong>：速度测试在一次性 Google Colab Linux 虚拟机中单独跑完，避开本机编辑器和后台任务争抢 CPU，并在每轮前后记录主机负载（<code>loadavg</code>）。
+                <strong>已覆盖（4 项纯离线包体检查）</strong>：① 按文件头魔数识别包内原生可执行程序（PE/ELF/Mach-O，无后缀文件也能抓出）；② 识别 <code>.ps1/.bat/.cmd/.sh</code> 等系统脚本；③ 检查顶层与整棵传递依赖树的 <code>preinstall/install/postinstall</code> 自动安装钩子；④ 检查夹带 <code>node_modules/</code>、<code>.map</code> 与跨平台打包缺漏。
               </li>
               <li>
-                <strong>20 轮随机交替启动</strong>：每一轮都把「空载 DSH」和全部参测插件重新打乱顺序逐个启动，并用同一轮的耗时相减，抵消云端主机随时间推移的慢波动。
+                <strong>未覆盖（明确边界）</strong>：目前属于「安装包开箱验货」，<strong>不包含</strong>对 JS 业务代码的静态安全审计，也不包含运行期抓包或系统调用监控（无法判断插件运行后是否偷偷读文件或外发数据）。
               </li>
               <li>
-                <strong>30 轮稳态对话</strong>：对话通道使用本地回环模拟模型（<code>dsh-llm-mock</code>），剥离真实大模型推理与网络延迟；分 3 组执行，每组先丢弃前 3 轮冷预热，再统计 10 轮稳态耗时（共 30 轮）。
-              </li>
-              <li>
-                <strong>“明显变慢”的判定门槛</strong>：只有当配对中位增量大于 <code>max(2 × 基线四分位距 IQR, 下限)</code>（启动下限 15 ms、聊天单轮下限 10 ms）时才标为「明显变慢」，否则标为「影响不大 / 波动范围内」。
+                <strong>目录隔离 ≠ 硬件安全沙箱</strong>：<code>dsh-isolated-env</code> 用独立临时 <code>DSH_HOME</code> / <code>PNPM_HOME</code> 避免污染宿主配置，但不替代操作系统权限隔离；离线检出原生可执行程序的插件均未自动安装。
               </li>
             </ul>
           </div>
           <div class="prose-block">
-            <h3>隔离边界与已知局限</h3>
+            <h3>云端多轮测速与已知局限</h3>
             <ul>
               <li>
-                <strong>目录隔离 ≠ 硬件安全沙箱</strong>：<code>dsh-isolated-env</code> 通过独立临时 <code>DSH_HOME</code> / <code>PNPM_HOME</code> 防止测试弄脏宿主配置，它不替代操作系统或虚拟机级安全隔离；凡离线检出原生可执行程序的插件均未自动安装。
+                <strong>独占云端与多轮随机配对</strong>：在一次性 Google Colab Linux 虚拟机上独占运行；20 轮启动中每轮随机打乱「空载 DSH」与全部参测插件的顺序并做同轮相减，抵消宿主机慢波动；对话使用本地回环模拟模型（<code>dsh-llm-mock</code>），每组丢弃前 3 轮冷预热后连续测 30 轮稳态耗时。
               </li>
               <li>
-                <strong>云端虚拟化残余波动</strong>：Colab 虚拟机仍位于共享物理宿主机上，单轮偶发尖刺通过 20 轮/30 轮中位数与 IQR 阈值过滤。
+                <strong>“明显变慢”的判定门槛</strong>：配对中位增量大于 <code>max(2 × 基线 IQR, 下限)</code>（启动 15 ms / 单轮 10 ms）标为「明显变慢」，否则标为「影响不大 / 几乎无感」。
               </li>
               <li>
-                <strong>测量范围边界</strong>：仅测无头 CLI 启动与模拟对话链路，不包含桌面端界面渲染、WebGL/动画或需真实 API 密钥的外部工具调用。
-              </li>
-              <li>
-                <strong>版本守卫样本</strong>：声明 <code>engines.dsh</code> 上限低于 <code>0.3.0-rc.4</code> 的插件会被 DSH 自动拒绝安装，不计入速度榜。
+                <strong>测量范围</strong>：仅测无头 CLI 启动与模拟对话链路，不含桌面端界面渲染、WebGL/动画或需真实密钥的外部工具调用。
               </li>
             </ul>
           </div>
@@ -935,7 +1009,10 @@
     <script>
       const state = {
         data: null,
-        chart: 'webBoot',
+        chart: 'multiLine',
+        multiSort: 'composite',
+        series: { webBoot: true, turn: true, size: true, sdkBoot: false },
+        activePkg: null,
         search: '',
         quick: 'all',
         sortKey: 'downloads',
@@ -1452,7 +1529,244 @@
           '提示：横轴采用对数刻度以便同时展示 100 KB 与 77 MB 的插件。'
       }
 
+      function renderMultiLineChart(data) {
+        const tested = data.plugins.filter(
+          (p) => p.runtime?.tested && p.runtime.webBootOk && p.runtime.turnOk,
+        )
+        const comm = tested.filter((p) => !p.authorRepo)
+        const meanOf = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 1)
+
+        const avgWeb = Math.max(1, meanOf(comm.map((p) => Math.max(0, getDelta(p.runtime, 'webBoot') || 0))))
+        const avgSdk = Math.max(1, meanOf(comm.map((p) => Math.max(0, getDelta(p.runtime, 'sdkBoot') || 0))))
+        const avgTurn = Math.max(1, meanOf(comm.map((p) => Math.max(0, getDelta(p.runtime, 'turn') || 0))))
+        const avgSizeMB = Math.max(
+          0.1,
+          meanOf(comm.map((p) => (p.static?.unpackedBytes || 0) / (1024 * 1024))),
+        )
+
+        const metrics = (p) => {
+          const webMs = getDelta(p.runtime, 'webBoot') || 0
+          const sdkMs = getDelta(p.runtime, 'sdkBoot') || 0
+          const turnMs = getDelta(p.runtime, 'turn') || 0
+          const sizeMB = (p.static?.unpackedBytes || 0) / (1024 * 1024)
+          return {
+            webMs,
+            sdkMs,
+            turnMs,
+            sizeMB,
+            webR: Math.max(0, webMs) / avgWeb,
+            sdkR: Math.max(0, sdkMs) / avgSdk,
+            turnR: Math.max(0, turnMs) / avgTurn,
+            sizeR: sizeMB / avgSizeMB,
+          }
+        }
+
+        const rows = [...tested].sort((a, b) => {
+          const ma = metrics(a)
+          const mb = metrics(b)
+          if (state.multiSort === 'webBoot') return mb.webMs - ma.webMs
+          if (state.multiSort === 'turn') return mb.turnMs - ma.turnMs
+          if (state.multiSort === 'size') return mb.sizeMB - ma.sizeMB
+          if (state.multiSort === 'downloads') return (b.downloads30d || 0) - (a.downloads30d || 0)
+          return mb.webR + mb.turnR - (ma.webR + ma.turnR)
+        })
+
+        if (!state.activePkg || !rows.some((r) => r.npm === state.activePkg)) {
+          state.activePkg = rows[0]?.npm || null
+        }
+
+        const seriesDefs = [
+          {
+            key: 'webBoot',
+            label: `打开速度拖慢（均值 ${fmtHumanBoot(avgWeb)}）`,
+            color: '#dc2626',
+            dash: '',
+            getR: (m) => m.webR,
+          },
+          {
+            key: 'turn',
+            label: `聊天每轮拖慢（正向均值 +${avgTurn.toFixed(1)} ms）`,
+            color: '#2563eb',
+            dash: '',
+            getR: (m) => m.turnR,
+          },
+          {
+            key: 'size',
+            label: `安装包体积（均值 ${avgSizeMB.toFixed(1)} MB）`,
+            color: '#059669',
+            dash: '6 4',
+            getR: (m) => m.sizeR,
+          },
+          {
+            key: 'sdkBoot',
+            label: `SDK 启动拖慢（均值 ${fmtHumanBoot(avgSdk)}）`,
+            color: '#d97706',
+            dash: '3 3',
+            getR: (m) => m.sdkR,
+          },
+        ]
+
+        document.getElementById('chart-caption').textContent =
+          '纵轴以「社区热门插件均值 = 1.0×」为统一标尺：虚线以下表示比平均水平更轻更快，虚线以上表示高于平均开销。鼠标移到任意插件列可同框对比全部维度数值。'
+
+        const toolbarEl = document.getElementById('chart-toolbar')
+        toolbarEl.innerHTML = `
+          <div class="chart-toolbar">
+            <div class="series-checks">
+              ${seriesDefs
+                .map(
+                  (sd) => `<label class="series-check">
+                    <input type="checkbox" data-series="${sd.key}" ${state.series[sd.key] ? 'checked' : ''} />
+                    <i class="swatch" style="background:${sd.color}"></i>
+                    <span>${esc(sd.label)}</span>
+                  </label>`,
+                )
+                .join('')}
+            </div>
+            <select class="chart-sort-select" id="multi-sort-select" aria-label="横轴排序">
+              <option value="composite" ${state.multiSort === 'composite' ? 'selected' : ''}>横轴排序：综合速度开销（高→低）</option>
+              <option value="webBoot" ${state.multiSort === 'webBoot' ? 'selected' : ''}>横轴排序：打开拖慢（高→低）</option>
+              <option value="turn" ${state.multiSort === 'turn' ? 'selected' : ''}>横轴排序：聊天拖慢（高→低）</option>
+              <option value="size" ${state.multiSort === 'size' ? 'selected' : ''}>横轴排序：安装包体积（大→小）</option>
+              <option value="downloads" ${state.multiSort === 'downloads' ? 'selected' : ''}>横轴排序：热门下载量</option>
+            </select>
+          </div>`
+
+        document.getElementById('chart-legend').style.display = 'none'
+
+        const updateCompareStrip = (pkgName) => {
+          const p = rows.find((x) => x.npm === pkgName) || rows[0]
+          if (!p) return
+          const m = metrics(p)
+          const pill = (r) =>
+            `<span class="ratio-pill ${r >= 1.5 ? 'hi' : r <= 0.6 ? 'low' : ''}">${r.toFixed(1)}× 均值</span>`
+          const tag = p.authorRepo ? '维护者对照' : `热门 #${p.rank}`
+          document.getElementById('compare-strip').innerHTML = `
+            <div class="compare-strip">
+              <span><strong>${esc(p.npm)}</strong>（${esc(tag)}）</span>
+              <span class="compare-metric"><i class="swatch" style="background:#dc2626"></i>打开 <strong>${esc(fmtHumanBoot(m.webMs))}</strong> ${pill(m.webR)}</span>
+              <span class="compare-metric"><i class="swatch" style="background:#2563eb"></i>聊天每轮 <strong>${esc(fmtHumanTurn(m.turnMs))}</strong> ${pill(m.turnR)}</span>
+              <span class="compare-metric"><i class="swatch" style="background:#059669"></i>体积 <strong>${esc(fmtSize(p.static?.unpackedBytes))}</strong> ${pill(m.sizeR)}</span>
+              <span class="compare-metric"><i class="swatch" style="background:#d97706"></i>SDK 启动 <strong>${esc(fmtHumanBoot(m.sdkMs))}</strong> ${pill(m.sdkR)}</span>
+            </div>`
+        }
+        updateCompareStrip(state.activePkg)
+
+        const padL = 78
+        const padR = 34
+        const padT = 30
+        const padB = 148
+        const svgW = 1040
+        const svgH = 445
+        const plotW = svgW - padL - padR
+        const plotH = svgH - padT - padB
+        const maxR = 3.0
+        const stepX = rows.length > 1 ? plotW / (rows.length - 1) : plotW
+        const xOf = (i) => padL + i * stepX
+        const yOf = (r) => padT + plotH - (Math.min(maxR, Math.max(0, r)) / maxR) * plotH
+
+        const yTicks = [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+        const gridHtml = [
+          `<rect x="${padL}" y="${yOf(1.0).toFixed(1)}" width="${plotW}" height="${(yOf(0) - yOf(1.0)).toFixed(1)}" fill="#10b981" fill-opacity="0.06"/>`,
+          ...yTicks.map((t) => {
+            const y = yOf(t)
+            const isMean = t === 1.0
+            const lbl = isMean ? '1.0× 均值' : t === maxR ? `${t.toFixed(1)}×+` : `${t.toFixed(1)}×`
+            return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL + plotW}" y2="${y.toFixed(1)}" stroke="${isMean ? '#059669' : '#e5e7eb'}" stroke-width="${isMean ? '1.6' : '1'}" ${isMean ? 'stroke-dasharray="6 4"' : ''}/>
+                    <text class="mono" x="${padL - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${isMean ? '#047857' : '#6b7280'}" font-weight="${isMean ? '700' : '400'}">${lbl}</text>`
+          }),
+        ].join('')
+
+        const activeSeries = seriesDefs.filter((sd) => state.series[sd.key])
+        const linesHtml = activeSeries
+          .map((sd) => {
+            const pts = rows.map((p, i) => {
+              const r = sd.getR(metrics(p))
+              return { x: xOf(i), y: yOf(r), r, p }
+            })
+            const d = pts
+              .map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+              .join(' ')
+            const dots = pts
+              .map((pt) => {
+                const capped = pt.r > maxR
+                const capLbl = capped
+                  ? `<text class="mono" x="${pt.x.toFixed(1)}" y="${(pt.y - 9).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${sd.color}">${pt.r.toFixed(1)}×</text>`
+                  : ''
+                return `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${capped ? 5 : 3.8}" fill="${capped ? '#ffffff' : sd.color}" stroke="${sd.color}" stroke-width="${capped ? 2.4 : 1.2}"/>${capLbl}`
+              })
+              .join('')
+            return `<path d="${d}" fill="none" stroke="${sd.color}" stroke-width="2.2" ${sd.dash ? `stroke-dasharray="${sd.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>${dots}`
+          })
+          .join('')
+
+        const colW = Math.max(24, stepX)
+        const colsHtml = rows
+          .map((p, i) => {
+            const cx = xOf(i)
+            const isSel = p.npm === state.activePkg
+            const shortName = p.authorRepo
+              ? `对照·${p.npm.replace('@metal-huang/', '')}`
+              : p.npm
+            return `
+              <g class="multi-col" data-pkg="${esc(p.npm)}" style="cursor:pointer">
+                <rect class="col-hi" x="${(cx - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="${isSel ? '#2563eb' : 'transparent'}" fill-opacity="${isSel ? '0.08' : '0'}"/>
+                <line x1="${cx.toFixed(1)}" y1="${padT + plotH}" x2="${cx.toFixed(1)}" y2="${padT + plotH + 5}" stroke="#cbd5e1"/>
+                <text class="mono" transform="translate(${(cx + 3).toFixed(1)}, ${(padT + plotH + 13).toFixed(1)}) rotate(-38)" text-anchor="end" font-size="11" fill="${p.authorRepo ? '#6d28d9' : '#374151'}" font-weight="${isSel ? '700' : '400'}">${esc(shortName)}</text>
+              </g>`
+          })
+          .join('')
+
+        document.getElementById('chart-container').innerHTML =
+          `<svg viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:${svgW}px;display:block">
+            ${gridHtml}
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#9ca3af"/>
+            <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#9ca3af"/>
+            ${colsHtml}
+            ${linesHtml}
+          </svg>`
+
+        document.getElementById('chart-foot').textContent =
+          '说明：超过 3.0× 均值的极值点（如 77 MB 素材包或重型上下文插件）会在顶线以空心圆标出真实倍数，避免把常规插件压扁；点击任意插件列可跳到下方明细。'
+
+        toolbarEl.querySelectorAll('input[data-series]').forEach((cb) => {
+          cb.addEventListener('change', (e) => {
+            state.series[e.target.getAttribute('data-series')] = e.target.checked
+            renderMultiLineChart(data)
+          })
+        })
+        document.getElementById('multi-sort-select').addEventListener('change', (e) => {
+          state.multiSort = e.target.value
+          renderMultiLineChart(data)
+        })
+
+        const svgEl = document.querySelector('#chart-container svg')
+        svgEl.querySelectorAll('.multi-col').forEach((g) => {
+          g.addEventListener('mouseenter', () => {
+            const pkg = g.getAttribute('data-pkg')
+            state.activePkg = pkg
+            svgEl.querySelectorAll('.multi-col').forEach((other) => {
+              const on = other.getAttribute('data-pkg') === pkg
+              const rect = other.querySelector('.col-hi')
+              rect.setAttribute('fill', on ? '#2563eb' : 'transparent')
+              rect.setAttribute('fill-opacity', on ? '0.08' : '0')
+              other.querySelector('text').setAttribute('font-weight', on ? '700' : '400')
+            })
+            updateCompareStrip(pkg)
+          })
+          g.addEventListener('click', () => jumpToPlugin(g.getAttribute('data-pkg')))
+        })
+      }
+
       function renderCharts(data) {
+        if (state.chart === 'multiLine') {
+          renderMultiLineChart(data)
+          return
+        }
+        document.getElementById('chart-toolbar').innerHTML = ''
+        document.getElementById('compare-strip').innerHTML = ''
+        document.getElementById('chart-legend').style.display = ''
+
         if (state.chart === 'webBoot') renderBootChart(data, 'webBoot')
         else if (state.chart === 'sdkBoot') renderBootChart(data, 'sdkBoot')
         else if (state.chart === 'turnLatency') renderTurnChart(data)
