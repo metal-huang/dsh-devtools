@@ -1,5 +1,12 @@
 # dsh-plugin-diagnose
 
+## 0.2.13
+
+### Patch Changes
+
+- Updated dependencies [a227ba7]
+  - dsh-plugin-compat@0.2.13
+
 ## 0.2.12
 
 ### Patch Changes
