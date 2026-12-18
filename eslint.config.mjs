@@ -65,12 +65,14 @@ export default [
     },
   },
   {
-    // rm 允许清单（仅这三类，新增必须在这里写明原因）：
+    // rm 允许清单（仅这四类，新增必须在这里写明原因）：
     // ① 安全删除实现本体；② dsh-plugin-compat 独立包的探针临时 home（该文件内已加本地路径守卫）；
-    // ③ 测试文件清各自的临时夹具。
+    // ③ dsh-plugin-publish-check 独立包的离线 tarball 验货临时目录（该文件内已加本地路径守卫）；
+    // ④ 测试文件清各自的临时夹具。
     files: [
       'packages/dsh-isolated-env/src/index.mjs',
       'packages/dsh-plugin-compat/src/capabilities.mjs',
+      'packages/dsh-plugin-publish-check/src/security.mjs',
       'packages/*/test/**/*.mjs',
     ],
     rules: { 'no-restricted-syntax': 'off' },

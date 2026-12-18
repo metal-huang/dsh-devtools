@@ -1,8 +1,24 @@
-// 发布体检：读包目录，检查"能不能发/发得好不好"。返回 {checks, errors, warnings}。
+// 发布体检：读包目录，检查"能不能发/发得好不好"及离线安全夹带风险。返回 {checks, errors, warnings, security}。
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { clientEntryPath } from 'dsh-plugin-compat'
+import { inspectPackageSecurity } from './security.mjs'
+
+export {
+  DEFAULT_NPM_REGISTRY,
+  HIGH_RISK_NATIVE_DEPS,
+  MEDIUM_RISK_EXACT_DEPS,
+  MEDIUM_RISK_PREFIX_DEPS,
+  auditNpmPackage,
+  extractTarballSafe,
+  inspectFileMagic,
+  inspectPackageSecurity,
+  inspectTransitiveInstallScripts,
+  parseNpmSpec,
+  resolveVersionFromPackument,
+  satisfiesSemver,
+} from './security.mjs'
 
 const readJson = (p) => {
   try {
@@ -17,7 +33,7 @@ const JS_BIN_EXT = /\.(js|mjs|cjs)$/
 /** 返回 bin 的 [命令名, 相对路径]；兼容字符串与对象两种 package.json 写法。 */
 export function binEntries(pkg) {
   if (!pkg?.bin) return []
-  if (typeof pkg.bin === 'string')
+  if (typeof pkg.bin === 'string') {
     return [
       [
         String(pkg.name || 'bin')
@@ -26,13 +42,14 @@ export function binEntries(pkg) {
         pkg.bin,
       ],
     ]
+  }
   return Object.entries(pkg.bin)
 }
 
 /**
  * 检查 bin 的跨平台可执行性。仅“文件存在且进了 tarball”不够：
  * - POSIX 下 npx 的 .bin 软链直接执行目标，JS 文件没有 node shebang 会被当成 shell 脚本。
- * - npm 会把 `./bin/x.mjs` 判为 invalid 并在发布时移除，导致包装好后没有命令。
+ * - `./bin/x.mjs` 现代 npm 发布时会自动规范化，但仍建议去掉 `./` 以兼容旧工具。
  */
 export function checkBinContracts(dir, pkg, add) {
   for (const [name, rel] of binEntries(pkg)) {
@@ -43,10 +60,10 @@ export function checkBinContracts(dir, pkg, add) {
     }
     if (rel.startsWith('./')) {
       add(
-        'error',
+        'warn',
         label + ' 路径不应以 ./ 开头',
         rel,
-        '改为 ' + rel.slice(2) + '（否则 npm 发布时会移除该 bin）',
+        '建议改为 ' + rel.slice(2) + '（现代 npm 会自动规范化，但去掉 ./ 更兼容旧工具）',
       )
     }
     const file = join(dir, rel)
@@ -110,44 +127,7 @@ export function entriesMissingFromTarball(targets, packedPaths, dir) {
   return missing
 }
 
-export function checkPublish(dir, { pack = false } = {}) {
-  const checks = []
-  const errors = []
-  const warnings = []
-  const add = (status, name, detail = '', fix = '') => {
-    checks.push({ status, name, detail, fix })
-    if (status === 'error') errors.push(name)
-    if (status === 'warn') warnings.push(name)
-  }
-  const pjPath = join(dir, 'package.json')
-  const pkg = readJson(pjPath)
-  if (!pkg) {
-    add('error', 'package.json', '读不到 ' + pjPath)
-    return { dir, checks, errors, warnings }
-  }
-  if (pkg.name) add('ok', 'name', pkg.name)
-  else add('error', 'name', '缺失')
-  if (pkg.version) {
-    if (pkg.version === '0.0.0') add('warn', 'version', '0.0.0（建议语义版本）', '改 0.1.0 起')
-    else add('ok', 'version', pkg.version)
-  } else add('error', 'version', '缺失')
-  if (pkg.private === true)
-    add('error', 'private', 'private:true 会阻止发布', '去掉 private 或设 false')
-  else add('ok', 'private', '不是 private')
-  const hasLicense =
-    !!pkg.license || ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
-  if (hasLicense) add('ok', 'license', pkg.license || 'LICENSE 文件')
-  else add('warn', 'license', '无 license 字段/文件', '加 license 字段与 LICENSE')
-  if (pkg.repository) {
-    const url = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url || ''
-    if (/<[^>]*>|your-org|example\.com/i.test(url))
-      add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
-    else add('ok', 'repository', url)
-  } else add('warn', 'repository', '缺失', '补 repository 与 directory')
-  if (pkg.description) add('ok', 'description')
-  else add('warn', 'description', '缺失')
-
-  // 入口目标是否存在
+function collectEntryTargets(pkg) {
   const targets = []
   if (typeof pkg.main === 'string') targets.push(['main', pkg.main])
   if (typeof pkg.types === 'string') targets.push(['types', pkg.types])
@@ -164,6 +144,217 @@ export function checkPublish(dir, { pack = false } = {}) {
     }
     walk(pkg.exports, '')
   }
+  return targets
+}
+
+function checkMetadata(dir, pkg, add) {
+  if (pkg.name) add('ok', 'name', pkg.name)
+  else add('error', 'name', '缺失')
+  if (pkg.version) {
+    if (pkg.version === '0.0.0') add('warn', 'version', '0.0.0（建议语义版本）', '改 0.1.0 起')
+    else add('ok', 'version', pkg.version)
+  } else add('error', 'version', '缺失')
+  if (pkg.private === true) {
+    add('error', 'private', 'private:true 会阻止发布', '去掉 private 或设 false')
+  } else add('ok', 'private', '不是 private')
+  const hasLicense =
+    !!pkg.license || ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
+  if (hasLicense) add('ok', 'license', pkg.license || 'LICENSE 文件')
+  else add('warn', 'license', '无 license 字段/文件', '加 license 字段与 LICENSE')
+  if (pkg.repository) {
+    const url = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url || ''
+    if (/<[^>]*>|your-org|example\.com/i.test(url)) {
+      add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
+    } else add('ok', 'repository', url)
+  } else add('warn', 'repository', '缺失', '补 repository 与 directory')
+  if (pkg.description) add('ok', 'description')
+  else add('warn', 'description', '缺失')
+}
+
+function checkFilesField(dir, pkg, add) {
+  if (!Array.isArray(pkg.files)) return
+  for (const f of pkg.files) {
+    if (typeof f !== 'string') continue
+    const trimmed = f.trim()
+    if (!trimmed || trimmed.startsWith('!') || trimmed.includes('*')) continue
+    if (existsSync(join(dir, trimmed.replace(/\/$/, '')))) add('ok', 'files: ' + f)
+    else add('warn', 'files 项不存在: ' + f, '', '删掉该条或补目录')
+  }
+}
+
+function checkDshBundle(dir, pkg, add) {
+  const dsh = pkg.dsh || {}
+  const bundle = dsh.bundle
+  if (!bundle) {
+    add('ok', '包类型', '非 DSH 插件包（无 dsh.bundle，按库/工具处理）')
+    return false
+  }
+  add('ok', 'dsh.bundle')
+  if (typeof bundle.patch === 'string') {
+    if (existsSync(join(dir, bundle.patch))) add('ok', 'dsh.bundle.patch', bundle.patch)
+    else add('error', 'dsh.bundle.patch 文件缺失', bundle.patch)
+  }
+  const client = dsh.client || (pkg.exports && pkg.exports['./client'])
+  if (client) {
+    const declared = clientEntryPath(pkg)
+    if (declared && existsSync(join(dir, declared))) add('ok', 'client 产物', declared)
+    else if (existsSync(join(dir, 'client.js'))) add('ok', 'client 产物 client.js', 'exists')
+    else add('error', 'client 产物缺失（UI 不显示）', declared || 'client.js', '在插件目录 build')
+  }
+  return true
+}
+
+function checkFilesAndBundle(dir, pkg, add) {
+  checkFilesField(dir, pkg, add)
+  const hasBundle = checkDshBundle(dir, pkg, add)
+  const deps = Object.keys(pkg.dependencies || {})
+  if (!hasBundle) {
+    add('ok', '运行时 dependencies', deps.length ? deps.length + ' 个（库/工具包，正常）' : '无')
+    return
+  }
+  if (deps.length) {
+    add(
+      'warn',
+      '运行时 dependencies',
+      deps.length + ' 个: ' + deps.join(','),
+      '确认可安装，或改为 build 时 bundle',
+    )
+  } else {
+    add('ok', '运行时 dependencies', '无')
+  }
+}
+
+function runPackDryRun(dir, targets, add) {
+  const r = spawnSync('npm pack --dry-run --json --ignore-scripts', {
+    cwd: dir,
+    encoding: 'utf8',
+    shell: true,
+  })
+  if (r.status !== 0) {
+    add(
+      'error',
+      'npm pack --dry-run',
+      (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(),
+      '先修打包错误',
+    )
+    return null
+  }
+  let n = 0
+  let packed = []
+  try {
+    const arr = JSON.parse(r.stdout)
+    n = arr[0]?.files?.length ?? 0
+    packed = (arr[0]?.files || []).map((f) => f.path)
+  } catch {}
+  add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
+  const missing = entriesMissingFromTarball(targets, packed, dir)
+  if (missing.length) {
+    for (const [label, want] of missing) {
+      add(
+        'error',
+        'tarball 缺少 ' + label,
+        want,
+        '把该文件纳入 files（或修正 exports/bin/main/types）',
+      )
+    }
+  } else {
+    add('ok', 'tarball 含入口文件', 'exports/bin/main/types 均被打包')
+  }
+  return packed
+}
+
+function recordSecurityChecks(sec, add) {
+  let flagged = false
+  if (sec.nativeBinaries.length > 0) {
+    flagged = true
+    const disguised = sec.nativeBinaries.filter((b) => b.disguised)
+    const sample = sec.nativeBinaries
+      .slice(0, 3)
+      .map((b) => (b.disguised ? `${b.path}[魔数:${b.format}]` : b.path))
+      .join(', ')
+    const extra = disguised.length ? `（含 ${disguised.length} 个无/改后缀魔数命中）` : ''
+    add(
+      'warn',
+      '包内含原生二进制',
+      `${sec.nativeBinaries.length} 个${extra}: ${sample}`,
+      '确认来源可信且确为跨平台必需',
+    )
+  }
+  if (sec.scriptExecutables.length > 0) {
+    flagged = true
+    const sample = sec.scriptExecutables
+      .slice(0, 3)
+      .map((s) => s.path)
+      .join(', ')
+    add(
+      'warn',
+      '包内含可执行脚本',
+      `${sec.scriptExecutables.length} 个: ${sample}`,
+      '核查非 Node 可执行脚本用途',
+    )
+  }
+  if (sec.hasInstallScript) {
+    flagged = true
+    add(
+      'warn',
+      '声明安装期生命周期脚本',
+      Object.keys(sec.installScripts).join(', '),
+      '安装时将执行外部代码，发布与消费均需审计',
+    )
+  }
+  if (sec.hasNativeScriptRef) {
+    flagged = true
+    add(
+      'warn',
+      '脚本触发原生编译/预编译',
+      Object.keys(sec.lifecycleScripts).join(', '),
+      '检查原生构建链路',
+    )
+  }
+  if (sec.hasNodeModulesInTarball) {
+    flagged = true
+    add(
+      'warn',
+      'tarball 夹带 node_modules/',
+      'node_modules/',
+      '检查 files / .npmignore，避免夹带依赖树',
+    )
+  }
+  if (sec.highRiskDeps.length > 0) {
+    flagged = true
+    add('warn', '包含高危原生依赖', sec.highRiskDeps.join(', '), '评估编译/安全风险')
+  }
+  if (sec.mediumRiskDeps.length > 0) {
+    flagged = true
+    add('warn', '包含重型/原生预编译依赖', sec.mediumRiskDeps.join(', '), '确认目标平台可用性')
+  }
+  if (!flagged) {
+    const wasmNote = sec.wasmFiles.length ? `（另含 ${sec.wasmFiles.length} 个 wasm 模块）` : ''
+    add('ok', '离线安全与夹带体检', '风险等级 none' + wasmNote)
+  }
+}
+
+export function checkPublish(
+  dir,
+  { pack = false, security = true, isExtractedTarball = false } = {},
+) {
+  const checks = []
+  const errors = []
+  const warnings = []
+  const add = (status, name, detail = '', fix = '') => {
+    checks.push({ status, name, detail, fix })
+    if (status === 'error') errors.push(name)
+    if (status === 'warn') warnings.push(name)
+  }
+  const pjPath = join(dir, 'package.json')
+  const pkg = readJson(pjPath)
+  if (!pkg) {
+    add('error', 'package.json', '读不到 ' + pjPath)
+    return { dir, checks, errors, warnings, security: null }
+  }
+
+  checkMetadata(dir, pkg, add)
+  const targets = collectEntryTargets(pkg)
   for (const [label, rel] of targets) {
     if (String(rel).includes('*')) {
       const m = expandGlob(dir, rel)
@@ -173,87 +364,14 @@ export function checkPublish(dir, { pack = false } = {}) {
     else add('error', label + ' 目标不存在', rel, '检查路径 / 先 build')
   }
   checkBinContracts(dir, pkg, add)
+  checkFilesAndBundle(dir, pkg, add)
 
-  // files 项存在性
-  if (Array.isArray(pkg.files)) {
-    for (const f of pkg.files) {
-      if (f.includes('*')) continue
-      if (existsSync(join(dir, f.replace(/\/$/, '')))) add('ok', 'files: ' + f)
-      else add('warn', 'files 项不存在: ' + f, '', '删掉该条或补目录')
-    }
+  const packedPaths = pack ? runPackDryRun(dir, targets, add) : null
+  let secReport = null
+  if (security) {
+    secReport = inspectPackageSecurity(dir, { isExtractedTarball, packedPaths })
+    recordSecurityChecks(secReport, add)
   }
 
-  // DSH bundle
-  const dsh = pkg.dsh || {}
-  const bundle = dsh.bundle
-  if (bundle) {
-    add('ok', 'dsh.bundle')
-    const patch = typeof bundle.patch === 'string' ? bundle.patch : null
-    if (patch) {
-      if (existsSync(join(dir, patch))) add('ok', 'dsh.bundle.patch', patch)
-      else add('error', 'dsh.bundle.patch 文件缺失', patch)
-    }
-    const client = dsh.client || (pkg.exports && pkg.exports['./client'])
-    if (client) {
-      // 与 dsh-plugin-compat 同一真源：按声明的 exports["./client"] 解析产物路径。
-      // 声明路径存在则通过；否则回退根 client.js；再缺则报错，且 detail 指向声明路径。
-      const declared = clientEntryPath(pkg)
-      if (declared && existsSync(join(dir, declared))) add('ok', 'client 产物', declared)
-      else if (existsSync(join(dir, 'client.js'))) add('ok', 'client 产物 client.js', 'exists')
-      else add('error', 'client 产物缺失（UI 不显示）', declared || 'client.js', '在插件目录 build')
-    }
-  } else {
-    // 没有 dsh.bundle：属库/工具包（非 DSH 插件），不按插件规则要求 bundle。
-    add('ok', '包类型', '非 DSH 插件包（无 dsh.bundle，按库/工具处理）')
-  }
-
-  // 运行时依赖：插件包要求无运行时依赖（bundle）；库/工具包有依赖是正常的。
-  const deps = Object.keys(pkg.dependencies || {})
-  if (bundle) {
-    if (deps.length)
-      add(
-        'warn',
-        '运行时 dependencies',
-        deps.length + ' 个: ' + deps.join(','),
-        '确认可安装，或改为 build 时 bundle',
-      )
-    else add('ok', '运行时 dependencies', '无')
-  } else {
-    add('ok', '运行时 dependencies', deps.length ? deps.length + ' 个（库/工具包，正常）' : '无')
-  }
-
-  if (pack) {
-    const r = spawnSync('npm pack --dry-run --json', { cwd: dir, encoding: 'utf8', shell: true })
-    if (r.status === 0) {
-      let n = 0
-      let packed = []
-      try {
-        const arr = JSON.parse(r.stdout)
-        n = arr[0]?.files?.length ?? 0
-        packed = (arr[0]?.files || []).map((f) => f.path)
-      } catch {}
-      add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
-      const missing = entriesMissingFromTarball(targets, packed, dir)
-      if (missing.length) {
-        for (const [label, want] of missing)
-          add(
-            'error',
-            'tarball 缺少 ' + label,
-            want,
-            '把该文件纳入 files（或修正 exports/bin/main/types）',
-          )
-      } else {
-        add('ok', 'tarball 含入口文件', 'exports/bin/main/types 均被打包')
-      }
-    } else {
-      add(
-        'error',
-        'npm pack --dry-run',
-        (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(),
-        '先修打包错误',
-      )
-    }
-  }
-
-  return { dir, checks, errors, warnings }
+  return { dir, checks, errors, warnings, security: secReport }
 }

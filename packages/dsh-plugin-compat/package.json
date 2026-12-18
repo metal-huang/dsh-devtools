@@ -10,7 +10,8 @@
   },
   "dshTestedOn": [
     "0.2.2-rc.5",
-    "0.2.3-alpha.2"
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4"
   ],
   "description": "DSH plugin compatibility toolkit: DSH version detection, cross-version capability fingerprinting (dump-config / dump-config-schema parse), and reusable profile/plugin checks that doctor and other tools build on.",
   "keywords": [
