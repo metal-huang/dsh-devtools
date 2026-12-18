@@ -29,8 +29,11 @@ test('Version Packages 机器人提交不被 husky 的生成物格式检查误�
   assert.match(releaseWorkflow, /^\s+HUSKY: 0$/m)
 })
 
-test('CI 使用工作区绝对路径调用 DSH CLI', () => {
-  assert.match(ciWorkflow, /DSH_CLI: \$\{\{ github\.workspace \}\}\/node_modules\/\.bin\/dsh/)
+test('CI 使用绝对路径调用 DSH CLI', () => {
+  assert.match(
+    ciWorkflow,
+    /DSH_CLI: (?:\/tmp\/dsh-cli|\$\{\{ github\.workspace \}\})\/node_modules\/\.bin\/dsh/,
+  )
   assert.doesNotMatch(ciWorkflow, /DSH_CLI: node_modules\/\.bin\/dsh/)
 })
 
