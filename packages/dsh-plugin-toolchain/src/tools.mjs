@@ -1,6 +1,6 @@
 // 4 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
 import { existsSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clientEntryPath, compareVer, extractWarnings, readJson } from 'dsh-plugin-compat'
 import { runFileChecks } from 'dsh-plugin-diagnose'
@@ -9,6 +9,7 @@ import { checkPublish } from 'dsh-plugin-publish-check'
 import {
   DEFAULT_PROC_TIMEOUT_MS,
   createAbortError,
+  createTimeoutError,
   resolveExistingDshCli,
   runAsyncDsh,
 } from './async-proc.mjs'
@@ -165,12 +166,22 @@ export function resolveTargetDir(
   if (rawValue !== undefined) {
     const trimmed = optionalNonEmpty(rawValue)
     if (!trimmed) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
-    return baseCwd ? resolve(baseCwd, trimmed) : resolve(trimmed)
+    if (isAbsolute(trimmed)) return resolve(trimmed)
+    if (baseCwd) return resolve(baseCwd, trimmed)
+    throw new Error(
+      `invalid arguments: "${field}" is a relative path ("${trimmed}") but no session cwd is available; pass an absolute path`,
+    )
   }
   if (allowDefault && baseCwd) return resolve(baseCwd)
   throw new Error(
     `invalid arguments: "${field}" is required when no explicit path or session cwd is available`,
   )
+}
+
+function remainingBudgetMs(deadlineMs, label) {
+  const left = deadlineMs - Date.now()
+  if (left <= 0) throw createTimeoutError(label, 0)
+  return left
 }
 
 function normalizeCheckList(list) {
@@ -231,8 +242,11 @@ function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersi
   })
 }
 
-async function probeDshVersionAsync(cli, { signal, timeoutMs }) {
-  const res = await runAsyncDsh(cli, ['--version'], { signal, timeoutMs })
+async function probeDshVersionAsync(cli, { signal, deadlineMs }) {
+  const res = await runAsyncDsh(cli, ['--version'], {
+    signal,
+    timeoutMs: remainingBudgetMs(deadlineMs, `${cli} --version`),
+  })
   const line = firstLineOf(res.stdout)
   return {
     ok: !res.error && res.status === 0 && Boolean(line),
@@ -241,7 +255,7 @@ async function probeDshVersionAsync(cli, { signal, timeoutMs }) {
   }
 }
 
-async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, timeoutMs }) {
+async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs }) {
   if (!cliInfo.found || !cliInfo.cli) {
     return {
       dumpStatus: 'skipped',
@@ -256,16 +270,11 @@ async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, timeoutMs }) {
     {
       env: inferredHome ? { DSH_HOME: inferredHome } : undefined,
       signal,
-      timeoutMs,
+      timeoutMs: remainingBudgetMs(deadlineMs, `${cliInfo.cli} --dump-config`),
     },
   )
-  const hasOut = (dumpRes.stdout || '').trim().length > 0
-  if (dumpRes.error || (dumpRes.status !== 0 && !hasOut)) {
-    const detail =
-      firstLineOf(dumpRes.stderr) ||
-      firstLineOf(dumpRes.stdout) ||
-      dumpRes.error?.message ||
-      'unknown'
+  if (dumpRes.error) {
+    const detail = dumpRes.error.message || 'unknown'
     return {
       dumpStatus: 'unavailable',
       dumpReason: `--dump-config unavailable: ${detail}`,
@@ -273,6 +282,16 @@ async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, timeoutMs }) {
     }
   }
   const warnings = extractWarnings(dumpRes)
+  if (dumpRes.status !== 0) {
+    const detail =
+      firstLineOf(dumpRes.stderr) || firstLineOf(dumpRes.stdout) || `exit code ${dumpRes.status}`
+    const exitNote = `--dump-config exited with status ${dumpRes.status}: ${detail}`
+    return {
+      dumpStatus: 'failed',
+      dumpReason: exitNote,
+      dumpWarnings: warnings.length ? [exitNote, ...warnings] : [exitNote],
+    }
+  }
   return {
     dumpStatus: warnings.length ? 'warnings' : 'ok',
     dumpReason: warnings.length ? `${warnings.length} warning(s) from --dump-config` : null,
@@ -322,17 +341,17 @@ function mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, d
   })
 }
 
-async function resolveDiagnoseCliAndVersion(explicitCli, wantDump, { env, signal, timeoutMs }) {
+async function resolveDiagnoseCliAndVersion(explicitCli, wantDump, { env, signal, deadlineMs }) {
   if (!explicitCli && !wantDump) {
     return { cliInfo: { cli: null, found: false, source: 'none' }, dshVersion: null }
   }
   const cliInfo = resolveExistingDshCli(explicitCli, { env })
   if (!cliInfo.found || !cliInfo.cli) return { cliInfo, dshVersion: null }
-  const v = await probeDshVersionAsync(cliInfo.cli, { signal, timeoutMs })
+  const v = await probeDshVersionAsync(cliInfo.cli, { signal, deadlineMs })
   return { cliInfo, dshVersion: v.ok ? v.version : null }
 }
 
-/** 异步只读诊断目标 DSH profile 目录与插件接线；dump=true 时使用可取消异步 spawn。 */
+/** 异步只读诊断目标 DSH profile 目录与插件接线；多步探测共享同一个总超时 deadline。 */
 export async function runDiagnose({
   profileDir,
   plugin = null,
@@ -344,6 +363,7 @@ export async function runDiagnose({
   env = process.env,
 } = {}) {
   if (signal?.aborted) throw createAbortError('dsh_toolchain_diagnose aborted', signal.reason)
+  const deadlineMs = Date.now() + timeoutMs
   const resolvedDir = resolveTargetDir(profileDir, {
     field: 'profileDir',
     baseCwd,
@@ -355,7 +375,7 @@ export async function runDiagnose({
   const { cliInfo, dshVersion } = await resolveDiagnoseCliAndVersion(explicitCli, wantDump, {
     env,
     signal,
-    timeoutMs,
+    deadlineMs,
   })
 
   const profPkg = readJson(join(resolvedDir, 'package.json'))
@@ -371,7 +391,7 @@ export async function runDiagnose({
 
   const fileRes = runFileChecks(resolvedDir, { plugin: targetPlugin })
   const dumpOut = wantDump
-    ? await runDumpProbeAsync(resolvedDir, cliInfo, { signal, timeoutMs })
+    ? await runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs })
     : { dumpStatus: 'not_requested', dumpReason: null, dumpWarnings: [] }
   return mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut })
 }
@@ -500,8 +520,12 @@ async function runCompatRuntime({ dshCli, signal, timeoutMs, env }) {
       },
     })
   }
-  const ver = await probeDshVersionAsync(cliInfo.cli, { signal, timeoutMs })
-  const help = await runAsyncDsh(cliInfo.cli, ['--help'], { signal, timeoutMs })
+  const deadlineMs = Date.now() + timeoutMs
+  const ver = await probeDshVersionAsync(cliInfo.cli, { signal, deadlineMs })
+  const help = await runAsyncDsh(cliInfo.cli, ['--help'], {
+    signal,
+    timeoutMs: remainingBudgetMs(deadlineMs, `${cliInfo.cli} --help`),
+  })
   const helpText = `${help.stdout}\n${help.stderr}`
   const { ok, verdict, satisfiesRange } = ver.ok
     ? evaluateRuntimeVerdict(ver.version)
@@ -607,7 +631,7 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       dshVersion: NULLABLE_STRING,
       dumpStatus: {
         type: 'string',
-        enum: ['not_requested', 'ok', 'warnings', 'skipped', 'unavailable'],
+        enum: ['not_requested', 'ok', 'warnings', 'skipped', 'failed', 'unavailable'],
       },
       dumpReason: NULLABLE_STRING,
       dumpWarnings: { type: 'array', items: { type: 'string' } },
@@ -938,7 +962,7 @@ export function createToolchainTools(ctx = null) {
   ]
 }
 
-/** 事务式注册 4 个工具：中途任意抛错时逆序回滚已注册 disposer，并返回一个幂等聚合卸载函数。 */
+/** 事务式注册 4 个工具：中途抛错逆序回滚；聚合卸载函数逐个隔离异常并在全部清理后汇总抛出。 */
 export function registerToolchainTools(ctx) {
   if (!ctx?.tools || typeof ctx.tools.register !== 'function') return () => {}
   const disposers = []
@@ -959,8 +983,17 @@ export function registerToolchainTools(ctx) {
   return () => {
     if (disposed) return
     disposed = true
+    const errors = []
     for (let i = disposers.length - 1; i >= 0; i -= 1) {
-      disposers[i]()
+      try {
+        disposers[i]()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) {
+      throw new AggregateError(errors, `Failed to dispose ${errors.length} toolchain tool(s)`)
     }
   }
 }

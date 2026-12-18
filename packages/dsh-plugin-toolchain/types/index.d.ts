@@ -87,6 +87,7 @@ export interface AsyncCommandOptions {
   signal?: AbortSignal
   timeoutMs?: number
   shell?: boolean
+  closeGraceMs?: number
 }
 
 export interface ResolvedCliInfo {
@@ -132,7 +133,7 @@ export interface DiagnoseCheckItem {
   fix: string
 }
 
-export type DumpStatus = 'not_requested' | 'ok' | 'warnings' | 'skipped' | 'unavailable'
+export type DumpStatus = 'not_requested' | 'ok' | 'warnings' | 'skipped' | 'failed' | 'unavailable'
 
 export interface DiagnoseResult {
   ok: boolean

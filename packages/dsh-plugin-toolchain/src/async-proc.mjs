@@ -1,10 +1,12 @@
-// 异步子进程执行器：零 spawnSync 阻塞，完整支持 AbortSignal 实时取消、超时预算与进程树退出收敛。
+// 异步子进程执行器：零 spawnSync 阻塞，完整支持 AbortSignal 实时取消、超时预算、进程树强杀与有限收敛。
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { buildCmdline } from 'dsh-plugin-compat'
 
 export const DEFAULT_PROC_TIMEOUT_MS = 15_000
+const TASKKILL_TIMEOUT_MS = 5_000
+const CLOSE_SETTLE_GRACE_MS = 2_000
 const MAX_OUTPUT_BYTES = 1024 * 1024
 
 export function createAbortError(message = 'Operation aborted', cause) {
@@ -35,45 +37,82 @@ function appendCapped(chunks, chunk, state) {
   state.bytes += Math.min(buf.length, remaining)
 }
 
-function runTaskkill(pid) {
+function runBoundedHelper(cmd, args, timeoutMs) {
   return new Promise((resolve) => {
-    const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
-      stdio: 'ignore',
-      windowsHide: true,
-    })
-    killer.once('error', () => resolve())
-    killer.once('close', () => resolve())
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const helper = spawn(cmd, args, { stdio: 'ignore', windowsHide: true })
+    const timer = setTimeout(() => {
+      try {
+        helper.kill('SIGKILL')
+      } catch {}
+      finish()
+    }, timeoutMs)
+    timer.unref?.()
+    helper.once('error', finish)
+    helper.once('close', finish)
   })
 }
 
-export async function killProcessTree(child) {
-  if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
-    return
-  }
-  if (process.platform === 'win32') {
-    await runTaskkill(child.pid)
-    try {
-      child.kill('SIGKILL')
-    } catch {}
-    return
-  }
+function runTaskkill(pid, timeoutMs = TASKKILL_TIMEOUT_MS) {
+  return runBoundedHelper('taskkill', ['/PID', String(pid), '/T', '/F'], timeoutMs)
+}
+
+function killWindowsOrphanChildren(parentPid, timeoutMs = TASKKILL_TIMEOUT_MS) {
+  const pid = Number(parentPid)
+  if (!Number.isInteger(pid) || pid <= 0) return Promise.resolve()
+  const script = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object { taskkill /PID $_.ProcessId /T /F 2>$null }`
+  return runBoundedHelper(
+    'powershell',
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    timeoutMs,
+  )
+}
+
+function signalPosixGroup(pid, sig) {
   try {
-    process.kill(-child.pid, 'SIGTERM')
-  } catch {
-    try {
-      child.kill('SIGTERM')
-    } catch {}
+    process.kill(-pid, sig)
+    return true
+  } catch (err) {
+    return err?.code !== 'ESRCH'
   }
+}
+
+function killDirectChild(child, sig) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  try {
+    child.kill(sig)
+  } catch {}
+}
+
+async function killPosixTree(child) {
+  // POSIX：进程组存活与直接子进程退出解耦，即使父子进程已退也向整个 -pid 进程组发信号。
+  const groupAlive = signalPosixGroup(child.pid, 'SIGTERM')
+  killDirectChild(child, 'SIGTERM')
+  if (!groupAlive && (child.exitCode !== null || child.signalCode !== null)) return
   await new Promise((resolve) => setTimeout(resolve, 150))
-  if (child.exitCode === null && child.signalCode === null) {
-    try {
-      process.kill(-child.pid, 'SIGKILL')
-    } catch {
-      try {
-        child.kill('SIGKILL')
-      } catch {}
+  signalPosixGroup(child.pid, 'SIGKILL')
+  killDirectChild(child, 'SIGKILL')
+}
+
+export async function killProcessTree(child, { taskkillTimeoutMs = TASKKILL_TIMEOUT_MS } = {}) {
+  if (!child || child.pid === undefined) return
+  if (process.platform === 'win32') {
+    if (child.exitCode === null && child.signalCode === null) {
+      await runTaskkill(child.pid, taskkillTimeoutMs)
+      killDirectChild(child, 'SIGKILL')
+    } else {
+      // 直接子进程已提前退出但流未关闭：按 ParentProcessId 清理残留孙进程树。
+      await killWindowsOrphanChildren(child.pid, taskkillTimeoutMs)
     }
+    return
   }
+  await killPosixTree(child)
 }
 
 function spawnTarget(command, args, { env, cwd, shell }) {
@@ -91,13 +130,30 @@ function spawnTarget(command, args, { env, cwd, shell }) {
   return spawn(command, args, { ...opts, shell: false })
 }
 
+function destroyChildStreams(child) {
+  try {
+    child.stdout?.destroy()
+  } catch {}
+  try {
+    child.stderr?.destroy()
+  } catch {}
+}
+
 /**
- * 异步执行命令；在 signal 中止或超过 timeoutMs 时立即强杀整个进程树，并等待子进程退出后再 settle。
+ * 异步执行命令；在 signal 中止或超过 timeoutMs 时强杀整个进程树，
+ * 并在有限收敛上限后主动销毁流与 settle，确保绝不永久挂起。
  */
 export function runAsyncCommand(
   command,
   args = [],
-  { env, cwd, signal, timeoutMs = DEFAULT_PROC_TIMEOUT_MS, shell } = {},
+  {
+    env,
+    cwd,
+    signal,
+    timeoutMs = DEFAULT_PROC_TIMEOUT_MS,
+    shell,
+    closeGraceMs = CLOSE_SETTLE_GRACE_MS,
+  } = {},
 ) {
   if (signal?.aborted) {
     return Promise.reject(createAbortError(`aborted before starting ${command}`, signal.reason))
@@ -115,25 +171,24 @@ export function runAsyncCommand(
     let settled = false
     let terminationReason = null
     let killPromise = null
+    let graceTimer = null
 
     child.stdout?.on('data', (chunk) => appendCapped(outChunks, chunk, outState))
     child.stderr?.on('data', (chunk) => appendCapped(errChunks, chunk, errState))
 
-    const triggerKill = (reason) => {
-      if (terminationReason) return
-      terminationReason = reason
-      killPromise = killProcessTree(child).catch(() => {})
-    }
-
-    const onAbort = () => triggerKill('aborted')
-    signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => triggerKill('timedOut'), timeoutMs)
-    timer.unref?.()
-
     const cleanup = () => {
       clearTimeout(timer)
+      clearTimeout(graceTimer)
       signal?.removeEventListener('abort', onAbort)
     }
+
+    const buildSnapshot = (status, exitSignal, error) => ({
+      status,
+      signal: exitSignal,
+      stdout: Buffer.concat(outChunks).toString('utf8'),
+      stderr: Buffer.concat(errChunks).toString('utf8'),
+      error,
+    })
 
     const finish = async (result) => {
       if (settled) return
@@ -151,24 +206,30 @@ export function runAsyncCommand(
       resolve(result)
     }
 
-    child.once('error', (error) => {
-      void finish({
-        status: null,
-        signal: null,
-        stdout: Buffer.concat(outChunks).toString('utf8'),
-        stderr: Buffer.concat(errChunks).toString('utf8'),
-        error,
+    const triggerKill = (reason) => {
+      if (terminationReason) return
+      terminationReason = reason
+      killPromise = killProcessTree(child).catch(() => {})
+      killPromise.finally(() => {
+        if (settled) return
+        graceTimer = setTimeout(() => {
+          destroyChildStreams(child)
+          void finish(buildSnapshot(child.exitCode, child.signalCode, null))
+        }, closeGraceMs)
+        graceTimer.unref?.()
       })
-    })
+    }
 
+    const onAbort = () => triggerKill('aborted')
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const timer = setTimeout(() => triggerKill('timedOut'), timeoutMs)
+    timer.unref?.()
+
+    child.once('error', (error) => {
+      void finish(buildSnapshot(null, null, error))
+    })
     child.once('close', (status, exitSignal) => {
-      void finish({
-        status,
-        signal: exitSignal,
-        stdout: Buffer.concat(outChunks).toString('utf8'),
-        stderr: Buffer.concat(errChunks).toString('utf8'),
-        error: null,
-      })
+      void finish(buildSnapshot(status, exitSignal, null))
     })
   })
 }

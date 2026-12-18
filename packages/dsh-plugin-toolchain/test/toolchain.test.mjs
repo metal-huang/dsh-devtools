@@ -349,7 +349,7 @@ describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
     assert.equal(tools.dsh_toolchain_compat.isConcurrencySafe({ mode: 'runtime' }), false)
   })
 
-  it('enforces static-only publish_check in Agent tool and resolves cwd strictly (F01/F03)', async () => {
+  it('enforces static-only publish_check in Agent tool and resolves/rejects cwd & relative paths strictly (F01/F03/F09)', async () => {
     const tool = tools.dsh_toolchain_publish_check
     await assert.rejects(
       () => tool.execute({ dir: PKG_DIR, pack: true }),
@@ -357,6 +357,23 @@ describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
     )
     await assert.rejects(() => tool.execute({ dir: '   ' }), /non-empty path/)
     await assert.rejects(() => tool.execute({}), /no explicit path or session cwd/)
+    await assert.rejects(() => tool.execute({ dir: '.' }, {}), /relative path/)
+    await assert.rejects(
+      () => tools.dsh_toolchain_preflight.execute({ dir: './sub' }, {}),
+      /relative path/,
+    )
+    await assert.rejects(
+      () => tools.dsh_toolchain_compat.execute({ mode: 'manifest', dir: '.' }, {}),
+      /relative path/,
+    )
+    await assert.rejects(
+      () => tools.dsh_toolchain_diagnose.execute({ profileDir: 'profiles/web' }, {}),
+      /relative path/,
+    )
+
+    const viaRelWithCwd = await tool.execute({ dir: '.' }, { cwd: PKG_DIR })
+    assert.equal(viaRelWithCwd.resolvedDir, PKG_DIR)
+    assert.equal(viaRelWithCwd.ok, true)
 
     const viaExecCwd = await tool.execute({}, { cwd: PKG_DIR })
     assert.equal(viaExecCwd.ok, true)
@@ -405,6 +422,10 @@ describe('4 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
       assert.ok(matchesSchema(tool.output.schema, dirty))
     })
   })
+})
+
+describe('Diagnose & compat tool semantics (F01/F05/F07/F11)', () => {
+  const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
 
   it('reports explicit dumpStatus=skipped and consistent dump warnings in diagnose (F05)', async () => {
     const tool = tools.dsh_toolchain_diagnose
@@ -464,6 +485,30 @@ console.error('patch: entry foo not found')
       assert.equal(withWarn.issueCount, 1)
       assert.equal(withWarn.dshVersion, '0.3.0-rc.4')
       assert.ok(matchesSchema(tool.output.schema, withWarn))
+
+      // F11: non-zero exit code with non-empty stdout must be classified as dumpStatus='failed' & ok=false
+      const nonZeroCli = writeFakeCli(
+        tmp,
+        'fake-dsh-nonzero',
+        `const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('0.3.0-rc.4'); process.exit(0) }
+console.log('partial: yaml')
+console.error('fatal profile composition failure')
+process.exit(2)
+`,
+      )
+      const withFail = await tool.execute({
+        profileDir: prof,
+        plugin: 'demo-plugin',
+        dshCli: nonZeroCli,
+        dump: true,
+      })
+      assert.equal(withFail.ok, false)
+      assert.equal(withFail.dumpStatus, 'failed')
+      assert.match(withFail.dumpReason, /status 2/)
+      assert.ok(withFail.issueCount >= 1)
+      assert.equal(withFail.issueCount, withFail.issues.length)
+      assert.ok(matchesSchema(tool.output.schema, withFail))
     })
   })
 
@@ -589,6 +634,84 @@ describe('Async subprocess cancellation & timeout control (F02/F06)', () => {
       )
     })
   })
+
+  it('settles cleanly and cleans up orphan grandchild holding stdout after parent exits early (F08)', async () => {
+    await withTempDir(async (tmp) => {
+      const grandPidFile = join(tmp, 'grandchild.pid')
+      const grandScript = join(tmp, 'grandchild.mjs')
+      const parentScript = join(tmp, 'parent.mjs')
+      writeFileSync(
+        grandScript,
+        `import { writeFileSync } from 'node:fs'
+process.stdout.write('grandchild-holding-pipe\\n')
+writeFileSync(${JSON.stringify(grandPidFile)}, String(process.pid))
+setTimeout(() => {}, 10000)
+`,
+      )
+      writeFileSync(
+        parentScript,
+        `import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+const child = spawn(process.execPath, [${JSON.stringify(grandScript)}], {
+  stdio: ['ignore', process.stdout, process.stderr],
+  detached: process.platform === 'win32',
+})
+child.unref()
+const wait = setInterval(() => {
+  if (existsSync(${JSON.stringify(grandPidFile)})) {
+    clearInterval(wait)
+    process.exit(0)
+  }
+}, 20)
+`,
+      )
+      try {
+        const start = Date.now()
+        await assert.rejects(
+          () =>
+            runAsyncCommand(process.execPath, [parentScript], {
+              timeoutMs: 450,
+              closeGraceMs: 1000,
+            }),
+          (err) => err?.name === 'TimeoutError' && err?.code === 'ETIMEDOUT',
+        )
+        const elapsed = Date.now() - start
+        assert.ok(elapsed < 6000, `orphan grandchild timeout took too long: ${elapsed}ms`)
+        assert.ok(existsSync(grandPidFile), 'grandchild must have started before parent exited')
+        const gpid = Number(readFileSync(grandPidFile, 'utf8').trim())
+        assert.equal(isPidAlive(gpid), false, `orphan grandchild pid ${gpid} leaked`)
+      } finally {
+        if (existsSync(grandPidFile)) {
+          const gpid = Number(readFileSync(grandPidFile, 'utf8').trim())
+          if (isPidAlive(gpid)) {
+            try {
+              process.kill(gpid, 'SIGKILL')
+            } catch {}
+          }
+        }
+      }
+    })
+  })
+
+  it('enforces a single shared deadline across multi-step runtime probes (F10)', async () => {
+    await withTempDir(async (tmp) => {
+      const slowStepCli = writeFakeCli(
+        tmp,
+        'fake-dsh-step',
+        `setTimeout(() => {
+  console.log(process.argv.includes('--version') ? '0.3.0-rc.4' : 'Usage: dsh --dump-config')
+}, 220)
+`,
+      )
+      const start = Date.now()
+      await assert.rejects(
+        () => runCompat({ mode: 'runtime', dshCli: slowStepCli, timeoutMs: 320 }),
+        (err) => err?.name === 'TimeoutError' && err?.code === 'ETIMEDOUT',
+      )
+      const elapsed = Date.now() - start
+      assert.ok(elapsed < 2500, `shared deadline exceeded expected window: ${elapsed}ms`)
+    })
+  })
 })
 
 describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration rollback (F06)', () => {
@@ -645,6 +768,35 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     }
     assert.throws(() => registerToolchainTools(failingCtx), /boom on 3rd tool/)
     assert.deepEqual(active, [])
+  })
+
+  it('isolates disposer exceptions so all remaining tools still unload cleanly (F12/F13)', () => {
+    const active = []
+    let count = 0
+    const ctx = {
+      tools: {
+        register(def) {
+          const idxAtReg = count++
+          active.push(def.name)
+          return () => {
+            const pos = active.indexOf(def.name)
+            if (pos >= 0) active.splice(pos, 1)
+            if (idxAtReg === 1 || idxAtReg === 3) {
+              throw new Error(`dispose failure #${idxAtReg}`)
+            }
+          }
+        },
+      },
+    }
+    const disposeAll = registerToolchainTools(ctx)
+    assert.equal(active.length, 4)
+    assert.throws(
+      () => disposeAll(),
+      (err) => err instanceof AggregateError && err.errors.length === 2,
+    )
+    assert.deepEqual(active, [])
+    // Second call is idempotent and does not re-throw
+    assert.doesNotThrow(() => disposeAll())
   })
 
   it('degrades cleanly for skills-only, tools-only, empty, disabled, and null contexts', () => {
