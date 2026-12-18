@@ -96,7 +96,7 @@ const pending = readdirSync(join(ROOT, '.changeset')).filter(
 )
 if (pending.length && !PLAN && !DRY) {
   console.error(
-    '✗ 还有未消费 changeset：' + pending.join(', ') + '\n  先 `npx changeset version` 再发布',
+    '✗ 还有未消费 changeset：' + pending.join(', ') + '\n  先 `pnpm exec changeset version` 再发布',
   )
   process.exit(1)
 }
@@ -221,7 +221,11 @@ if (!DRY && !NO_TAG) {
       cwd: ROOT,
       stdio: 'inherit',
     })
-    const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
+    const t = spawnSync('pnpm', ['exec', 'changeset', 'tag'], {
+      cwd: ROOT,
+      stdio: 'inherit',
+      shell: true,
+    })
     if (t.status !== 0) {
       failTag('changeset tag 失败', '请检查版本与现有 tag，手动补齐后再推送。')
     }
@@ -235,7 +239,11 @@ if (!DRY && !NO_TAG) {
     }
   } else {
     console.log('\n▶ 打 git tag（changeset tag）')
-    const t = spawnSync('npx', ['changeset', 'tag'], { cwd: ROOT, stdio: 'inherit', shell: true })
+    const t = spawnSync('pnpm', ['exec', 'changeset', 'tag'], {
+      cwd: ROOT,
+      stdio: 'inherit',
+      shell: true,
+    })
     if (t.status !== 0) {
       failTag('changeset tag 失败', '请检查版本与现有 tag 后手动补齐。')
     }

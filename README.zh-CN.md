@@ -95,13 +95,13 @@ npx dsh-plugin-repro collect --plugin . --profile-dir ~/.dsh/profiles/web --dsh 
 ## 本仓库自身
 
 ```bash
-npm install
-npm run check          # 门禁：preflight + 依赖 + lint + 重复 + 格式 + 测试 + 发布契约 CLI 逐包自检（selfcheck）+ 消费者冒烟
-npm run selfcheck      # 吃自己的狗粮：对每个包跑 publish-check
-npm run e2e:smoke      # 一键 e2e 冒烟：scaffold→build→e2e 闭环，全程安全路径、自动建/清临时目录
-npm run publish:plan   # 按依赖拓扑序的发布计划（不联网）
-npm run publish:dry    # 逐包 npm publish --dry-run
-npm run publish:packages  # 真发布，按依赖序，失败即停
+pnpm install
+pnpm run check          # 门禁：preflight + 依赖 + lint + 重复 + 格式 + 测试 + 发布契约 CLI 逐包自检（selfcheck）+ 消费者冒烟
+pnpm run selfcheck      # 吃自己的狗粮：对每个包跑 publish-check
+pnpm run e2e:smoke      # 一键 e2e 冒烟：scaffold→build→e2e 闭环，全程安全路径、自动建/清临时目录
+pnpm run publish:plan   # 按依赖拓扑序的发布计划（不联网）
+pnpm run publish:dry    # 逐包 npm publish --dry-run
+pnpm run publish:packages  # 真发布，按依赖序，失败即停
 ```
 
 **`e2e:smoke` 验证的边界**：它用本仓库 `scaffold-kit` 临时生成一个插件，再用本仓库的 E2E/mock 工具驱动真实隔离 DSH 与浏览器。这是**工具链自举闭环**，不是本仓库产品自测——被测插件不是本仓库任何发布包，不能据此宣称本仓库自身产品功能已有 E2E 覆盖。

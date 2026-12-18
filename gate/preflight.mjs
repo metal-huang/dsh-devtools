@@ -21,7 +21,9 @@ export function assertNativePlatform(dir = process.cwd()) {
   console.error(
     '  原因：node_modules 被另一个操作系统安装过（跨 OS 共用会按运行平台替换原生可选包）。',
   )
-  console.error('  修复：在【当前系统】运行 `npm ci` 重装；不要改 package.json / package-lock。')
+  console.error(
+    '  修复：在【当前系统】运行 `pnpm install --frozen-lockfile` 重装；不要改 package.json / pnpm-lock.yaml。',
+  )
   process.exit(1)
 }
 

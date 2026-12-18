@@ -13,9 +13,9 @@ const e2eCli = readFileSync(join(ROOT, 'packages/dsh-plugin-e2e/src/cli.mjs'), '
 test('Version Packages 命令在 changeset version 后仅同步 lockfile', () => {
   assert.match(releaseWorkflow, /^\s*version: node scripts\/version-packages\.mjs$/m)
 
-  const changesetVersion = versionScript.indexOf("run('npx', ['changeset', 'version'])")
+  const changesetVersion = versionScript.indexOf("run('pnpm', ['exec', 'changeset', 'version'])")
   const syncLockfile = versionScript.indexOf(
-    "run('npm', ['install', '--package-lock-only', '--ignore-scripts'])",
+    "run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'])",
   )
   assert.ok(changesetVersion >= 0, '找不到 changeset version')
   assert.ok(syncLockfile > changesetVersion, 'lockfile 必须在 changeset version 成功后同步')

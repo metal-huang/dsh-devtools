@@ -5,24 +5,28 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci
-      - run: npm run check
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
   e2e-selfcheck:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci
-      - run: npm i -D @deepseek-ai/dsh@0.2.2-rc.5
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm add -D -w @deepseek-ai/dsh@0.2.2-rc.5
       - run: google-chrome --version
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
       - name: Toolchain e2e smoke (generated plugin, not repo product)
         env:
           DSH_CLI: ${{ github.workspace }}/node_modules/.bin/dsh
           DSH_E2E_CHANNEL: chrome
-        run: npm run e2e:smoke
+        run: pnpm run e2e:smoke

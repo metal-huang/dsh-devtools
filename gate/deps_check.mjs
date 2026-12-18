@@ -66,7 +66,7 @@ const errors = []
 if (cycle) errors.push('检测到循环依赖: ' + cycle.join(' -> '))
 for (const e of edges) {
   if (!allowed.has(e))
-    errors.push('未登记的依赖边（新增耦合需 `npm run deps:check -- --seed` 显式登记）: ' + e)
+    errors.push('未登记的依赖边（新增耦合需 `pnpm run deps:check -- --seed` 显式登记）: ' + e)
 }
 
 if (errors.length > 0) {

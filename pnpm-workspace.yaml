@@ -1,0 +1,11 @@
+packages:
+  - "packages/*"
+shamefullyHoist: true
+minimumReleaseAgeExclude:
+  - dsh-isolated-env@0.2.13
+  - dsh-llm-mock@0.2.13
+  - dsh-plugin-compat@0.2.12
+  - dsh-plugin-e2e@0.2.13
+  - dsh-plugin-gate-kit@0.1.5
+  - dsh-plugin-ui-actions@0.2.13
+  - dsh-session-assert@0.1.5

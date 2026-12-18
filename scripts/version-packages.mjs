@@ -8,7 +8,7 @@ function run(command, args) {
   const result = spawnSync(command, args, {
     cwd: ROOT,
     stdio: 'inherit',
-    // Windows 的 npx/npm 是 .cmd；这里只运行下方固定参数，不拼接外部输入。
+    // Windows 的 pnpm 是 .cmd；这里只运行下方固定参数，不拼接外部输入。
     shell: process.platform === 'win32',
   })
   if (result.error) {
@@ -21,5 +21,5 @@ function run(command, args) {
   }
 }
 
-run('npx', ['changeset', 'version'])
-run('npm', ['install', '--package-lock-only', '--ignore-scripts'])
+run('pnpm', ['exec', 'changeset', 'version'])
+run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'])
