@@ -94,9 +94,9 @@
 # 仅跑阶段 A 静态打包体检（无需安装 DSH CLI）
 node scripts/ecosystem-audit.mjs --static-only --top 30 --out docs/report/data.json
 
-# 完整复现阶段 A + 阶段 B（Windows 桌面版请通过 --dsh-cli 或 DSH_CLI 指定 dsh.cmd）
+# 完整复现阶段 A + 阶段 B（通过 --dsh-cli 或环境变量 DSH_CLI 指定本地 dsh 可执行文件）
 node scripts/ecosystem-audit.mjs \
-  --dsh-cli "D:\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" \
+  --dsh-cli "$DSH_CLI" \
   --top 30 --bench-limit 18 --baseline-runs 3 --turn-runs 3 \
   --out docs/report/data.json
 
