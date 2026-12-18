@@ -219,6 +219,7 @@ test('home marker：有效新目录可删；无 marker 仅显式 legacy 可删�
   const marker = JSON.parse(readFileSync(join(owned, '.dsh-isolated-env-owner.json'), 'utf8'))
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(marker.formatVersion, 1)
+  assert.equal(marker.pid, process.pid)
   assert.match(marker.uuid, /^[0-9a-f-]{36}$/)
   assert.equal(Number.isFinite(Date.parse(marker.createdAt)), true)
   assert.equal(marker.packageName, pkg.name)
@@ -240,30 +241,106 @@ test('home marker：有效新目录可删；无 marker 仅显式 legacy 可删�
   rmSync(corrupt, { recursive: true, force: true })
 })
 
-test('sweep 默认保留无/坏 marker，只计划并删除有效 marker 的新 home', async () => {
-  const owned = await createTempHome('sweep')
+test('sweep 默认保留无/坏 marker 及活 PID home，回收死 PID 与无 pid 旧格式有效 marker', async () => {
+  const liveOwned = await createTempHome('livepid')
+  const deadOwned = await createTempHome('deadpid')
+  const legacyFmt = await createTempHome('nopid')
+  const deadMarkerPath = join(deadOwned, '.dsh-isolated-env-owner.json')
+  const deadMarker = JSON.parse(readFileSync(deadMarkerPath, 'utf8'))
+  writeFileSync(deadMarkerPath, JSON.stringify({ ...deadMarker, pid: 999999 }, null, 2))
+  const legacyMarkerPath = join(legacyFmt, '.dsh-isolated-env-owner.json')
+  const legacyMarker = JSON.parse(readFileSync(legacyMarkerPath, 'utf8'))
+  delete legacyMarker.pid
+  writeFileSync(legacyMarkerPath, JSON.stringify(legacyMarker, null, 2))
+
   const missing = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-missing-'))
   const corrupt = mkdtempSync(join(tmpdir(), 'dsh-isolated-env-corrupt-'))
   writeFileSync(join(corrupt, '.dsh-isolated-env-owner.json'), '{bad json')
   // olderThanMs=0 不做年龄筛选；即便文件系统 mtime 略在未来也必须纳入。
   const future = new Date(Date.now() + 60000)
-  utimesSync(owned, future, future)
+  utimesSync(deadOwned, future, future)
   try {
     const dry = await sweep({ dryRun: true })
-    assert.ok(dry.wouldRemove.includes(baseName(owned)))
+    assert.ok(!dry.wouldRemove.includes(baseName(liveOwned)), '活 PID marker 不得计划删除')
+    assert.equal(dry.skippedReasons[baseName(liveOwned)], 'in-use')
+    assert.ok(dry.wouldRemove.includes(baseName(deadOwned)))
+    assert.ok(dry.wouldRemove.includes(baseName(legacyFmt)))
     assert.ok(!dry.wouldRemove.includes(baseName(missing)))
     assert.ok(!dry.wouldRemove.includes(baseName(corrupt)))
     assert.equal(dry.skippedReasons[baseName(missing)], 'missing-owner-marker')
     assert.equal(dry.skippedReasons[baseName(corrupt)], 'invalid-owner-marker')
 
     const real = await sweep()
-    assert.ok(real.removed.includes(baseName(owned)))
-    assert.equal(existsSync(owned), false)
+    assert.equal(existsSync(liveOwned), true, '裸调 createTempHome 活 PID 必须受 sweep 保护')
+    assert.equal(real.skippedReasons[baseName(liveOwned)], 'in-use')
+    assert.ok(real.removed.includes(baseName(deadOwned)))
+    assert.ok(real.removed.includes(baseName(legacyFmt)))
+    assert.equal(existsSync(deadOwned), false)
+    assert.equal(existsSync(legacyFmt), false)
     assert.equal(existsSync(missing), true)
     assert.equal(existsSync(corrupt), true)
   } finally {
+    await safeRemoveHome(liveOwned, { reason: 'live-pid-test-cleanup' })
     await safeRemoveHome(missing, { allowLegacyUnowned: true })
     rmSync(corrupt, { recursive: true, force: true })
+  }
+})
+
+test('safeRemoveHome 子项遇 EBUSY 时先删子项、最后删 marker 与根目录，失败保留 owner marker', async () => {
+  const { rm } = await import('node:fs/promises')
+  const home = await createTempHome('ebusy')
+  const locked = join(home, 'z-locked')
+  const clean = join(home, 'a-clean.txt')
+  const markerPath = join(home, '.dsh-isolated-env-owner.json')
+  mkdirSync(locked)
+  writeFileSync(join(locked, 'hold.lock'), 'busy')
+  writeFileSync(clean, 'removable')
+
+  const calls = []
+  let failLocked = true
+  const mockRm = async (target, opts) => {
+    calls.push(target)
+    if (target === locked && failLocked) {
+      const err = new Error('EBUSY: resource busy or locked')
+      err.code = 'EBUSY'
+      throw err
+    }
+    return rm(target, opts)
+  }
+
+  const origErr = console.error
+  console.error = () => {}
+  try {
+    const failed = await safeRemoveHome(home, {
+      reason: 'ebusy-test',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(failed.removed, false)
+    assert.match(failed.error, /EBUSY/)
+    assert.equal(existsSync(clean), false, '未锁定的兄弟子项应已清理')
+    assert.equal(existsSync(markerPath), true, '子项 EBUSY 失败后必须保留 owner marker 防残留失主')
+    assert.equal(calls.includes(markerPath), false, '子项未清空前绝不能尝试删除 owner marker')
+
+    calls.length = 0
+    failLocked = false
+    const recovered = await safeRemoveHome(home, {
+      reason: 'ebusy-recover',
+      _rmFn: mockRm,
+      _delayMs: 0,
+    })
+    assert.equal(recovered.removed, true)
+    assert.equal(existsSync(home), false)
+    const idxLocked = calls.indexOf(locked)
+    const idxMarker = calls.indexOf(markerPath)
+    const idxRoot = calls.indexOf(home)
+    assert.ok(
+      idxLocked >= 0 && idxMarker > idxLocked && idxRoot > idxMarker,
+      '顺序必须是子项 -> marker -> 根目录',
+    )
+  } finally {
+    console.error = origErr
+    if (existsSync(home)) rmSync(home, { recursive: true, force: true })
   }
 })
 
