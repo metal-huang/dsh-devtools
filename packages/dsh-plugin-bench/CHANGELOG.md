@@ -1,5 +1,13 @@
 # dsh-plugin-bench
 
+## 0.1.7
+
+### Patch Changes
+
+- f2b1ab4: Update repository metadata to `metal-huang/dsh-plugin-toolchain`, add task-oriented npm keywords, and add the 13-package toolchain matrix to package READMEs.
+- Updated dependencies [f2b1ab4]
+  - dsh-plugin-e2e@0.2.13
+
 ## 0.1.6
 
 ### Patch Changes
