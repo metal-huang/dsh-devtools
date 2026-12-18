@@ -10,19 +10,19 @@ export const BOOTSTRAP_PROFILES = Object.freeze(['minimal', 'e2e'])
 
 // 脱离 monorepo 独立发布安装时的版本基线（单测校验其与同仓 packages/<pkg>/package.json 同步）。
 export const FALLBACK_PACKAGE_VERSIONS = Object.freeze({
-  'dsh-isolated-env': '0.2.13',
-  'dsh-llm-mock': '0.2.13',
-  'dsh-plugin-bench': '0.1.7',
-  'dsh-plugin-compat': '0.2.12',
-  'dsh-plugin-diagnose': '0.2.12',
-  'dsh-plugin-e2e': '0.2.13',
+  'dsh-isolated-env': '0.2.14',
+  'dsh-llm-mock': '0.2.14',
+  'dsh-plugin-bench': '0.2.0',
+  'dsh-plugin-compat': '0.2.13',
+  'dsh-plugin-diagnose': '0.2.13',
+  'dsh-plugin-e2e': '0.2.14',
   'dsh-plugin-gate-kit': '0.1.5',
-  'dsh-plugin-publish-check': '0.1.5',
+  'dsh-plugin-publish-check': '0.2.0',
   'dsh-plugin-repro': '0.1.5',
   'dsh-plugin-scaffold-kit': '0.1.5',
   'dsh-plugin-testkit': '0.1.5',
   'dsh-plugin-toolchain': '0.1.0',
-  'dsh-plugin-ui-actions': '0.2.13',
+  'dsh-plugin-ui-actions': '0.2.14',
   'dsh-session-assert': '0.1.5',
   'playwright-core': '1.49.0',
 })

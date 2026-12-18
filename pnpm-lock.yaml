@@ -51,7 +51,7 @@ importers:
   packages/dsh-isolated-env:
     dependencies:
       dsh-llm-mock:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-llm-mock
 
   packages/dsh-llm-mock: {}
@@ -59,7 +59,7 @@ importers:
   packages/dsh-plugin-bench:
     dependencies:
       dsh-plugin-e2e:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-plugin-e2e
 
   packages/dsh-plugin-compat: {}
@@ -67,19 +67,19 @@ importers:
   packages/dsh-plugin-diagnose:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.12
+        specifier: ^0.2.13
         version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-e2e:
     dependencies:
       dsh-isolated-env:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-isolated-env
       dsh-llm-mock:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-llm-mock
       dsh-plugin-ui-actions:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-plugin-ui-actions
       dsh-session-assert:
         specifier: ^0.1.5
@@ -93,7 +93,7 @@ importers:
   packages/dsh-plugin-publish-check:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.12
+        specifier: ^0.2.13
         version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-repro:
@@ -113,16 +113,16 @@ importers:
   packages/dsh-plugin-toolchain:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.12
+        specifier: ^0.2.13
         version: link:../dsh-plugin-compat
       dsh-plugin-diagnose:
-        specifier: ^0.2.12
+        specifier: ^0.2.13
         version: link:../dsh-plugin-diagnose
       dsh-plugin-gate-kit:
         specifier: ^0.1.5
         version: link:../dsh-plugin-gate-kit
       dsh-plugin-publish-check:
-        specifier: ^0.1.5
+        specifier: ^0.2.0
         version: link:../dsh-plugin-publish-check
       dsh-plugin-repro:
         specifier: ^0.1.5
@@ -386,6 +386,7 @@ packages:
   eslint@9.39.4:
     resolution: {integrity: sha512-XoMjdBOwe/esVgEvLmNsD3IRHkm7fbKIUGvrleloJXUZgDHig2IPWNniv+GwjyJXzuNqVjlr5+4yVUZjycJwfQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'

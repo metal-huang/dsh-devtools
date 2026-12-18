@@ -35,10 +35,10 @@
     }
   },
   "dependencies": {
-    "dsh-plugin-compat": "^0.2.12",
-    "dsh-plugin-diagnose": "^0.2.12",
+    "dsh-plugin-compat": "^0.2.13",
+    "dsh-plugin-diagnose": "^0.2.13",
     "dsh-plugin-gate-kit": "^0.1.5",
-    "dsh-plugin-publish-check": "^0.1.5",
+    "dsh-plugin-publish-check": "^0.2.0",
     "dsh-plugin-repro": "^0.1.5"
   },
   "files": [
