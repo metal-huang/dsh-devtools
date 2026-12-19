@@ -54,11 +54,30 @@ import {
   BOOTSTRAP_PROFILES,
   FALLBACK_PACKAGE_VERSIONS,
   applyTierBootstrap,
+  getTierPackageSpec,
   planTierBootstrap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
   resolveToolchainPackageVersions,
 } from './bootstrap.mjs'
+import { applyCreate, planCreate } from './project/create.mjs'
+import {
+  CREATED_PLUGINS_DIR,
+  applyGraduate,
+  listCreatedPrototypes,
+  planGraduate,
+} from './project/graduate.mjs'
+import { applyProjectPlan, toPublicProjectPlan, validatePackageName } from './project/plan.mjs'
+import {
+  ISOLATION_BOUNDARY_NOTE,
+  VERIFY_STAGES,
+  VERIFY_STATUSES,
+  evaluatePluginDeclaredCompat,
+  planVerification,
+} from './verify/plan.mjs'
+import { runVerify } from './verify/coordinator.mjs'
+import { createToolchainService } from './services/toolchain-service.mjs'
+import { CONNECTION_ROUTES, registerConnectionRoutes } from './adapters/connection.mjs'
 import { collectRepro, redact } from 'dsh-plugin-repro'
 
 export const name = 'dsh-plugin-toolchain'
@@ -73,8 +92,21 @@ function attachOptionalService(ctx, serviceName, mount) {
   if (ctx[serviceName]) mount(ctx)
 }
 
+function readAuthorizedWorkspacePaths(scope) {
+  const dirs = []
+  try {
+    const reg = typeof scope?.get === 'function' ? scope.get('workspaceRegistry') : null
+    if (reg && typeof reg.list === 'function') {
+      for (const ws of reg.list() || []) {
+        if (typeof ws?.path === 'string' && ws.path.trim()) dirs.push(ws.path.trim())
+      }
+    }
+  } catch {}
+  return dirs
+}
+
 /**
- * Mount the bundled SkillProvider and 5 read-only Agent tools when their services exist.
+ * Mount the bundled SkillProvider, 7 read-only Agent tools, and Plugins-page Connection routes.
  * Returns void at the top level while child ctx.inject callbacks return idempotent disposers.
  */
 export function apply(ctx, config = {}) {
@@ -94,6 +126,23 @@ export function apply(ctx, config = {}) {
 
   if (cfg.tools !== false) {
     attachOptionalService(ctx, 'tools', (scope) => registerToolchainTools(scope))
+  }
+
+  if (cfg.ui !== false && cfg.connection !== false) {
+    attachOptionalService(ctx, 'connection', (scope) => {
+      const allowedWorkspaces = Array.isArray(cfg.allowedWorkspaces) ? cfg.allowedWorkspaces : []
+      const profileDir =
+        typeof cfg.profileDir === 'string' && cfg.profileDir.trim()
+          ? cfg.profileDir.trim()
+          : process.env.DSH_PROFILE_DIR || null
+      const service = createToolchainService({
+        allowedWorkspaces,
+        profileDir,
+        dshCli: typeof cfg.dshCli === 'string' ? cfg.dshCli : null,
+        getAuthorizedWorkspaces: () => readAuthorizedWorkspacePaths(scope),
+      })
+      return registerConnectionRoutes(scope, service)
+    })
   }
 }
 
@@ -139,11 +188,30 @@ export {
   formatTiersSummary,
   BOOTSTRAP_PROFILES,
   FALLBACK_PACKAGE_VERSIONS,
+  getTierPackageSpec,
   planTierBootstrap,
   applyTierBootstrap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
   resolveToolchainPackageVersions,
+  planCreate,
+  applyCreate,
+  CREATED_PLUGINS_DIR,
+  listCreatedPrototypes,
+  planGraduate,
+  applyGraduate,
+  applyProjectPlan,
+  toPublicProjectPlan,
+  validatePackageName,
+  ISOLATION_BOUNDARY_NOTE,
+  VERIFY_STAGES,
+  VERIFY_STATUSES,
+  evaluatePluginDeclaredCompat,
+  planVerification,
+  runVerify,
+  createToolchainService,
+  CONNECTION_ROUTES,
+  registerConnectionRoutes,
   collectRepro,
   redact,
 }

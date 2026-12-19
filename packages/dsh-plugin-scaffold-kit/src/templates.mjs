@@ -1,94 +1,172 @@
-import { renderPreflightScript } from 'dsh-plugin-gate-kit'
-// 生成新 DSH UI 插件仓库的文件集合（基于官方 decoration 模板的结构）。
-export function scaffoldFiles({ name, id, slot }) {
-  const pkg = {
+// 纯模板渲染与规划：支持 host-tool（默认）、ui-panel、fullstack 三套 DSH 0.3 合规模板，
+// 并保留 scaffoldFiles({ name, id, slot }) 既有导出兼容。
+
+import {
+  renderBuildScript,
+  renderClientSource,
+  renderCompiledClient,
+  renderE2eConfig,
+  renderE2eSmokeSpec,
+  renderHostToolIndex,
+  renderIconSvg,
+  renderLocales,
+  renderPreflightFile,
+  renderReadmes,
+  renderSharedService,
+  renderUnitTests,
+} from './template-files.mjs'
+
+export const SCAFFOLD_TEMPLATES = Object.freeze(['host-tool', 'ui-panel', 'fullstack'])
+export const DEFAULT_TEMPLATE = 'host-tool'
+export const DEFAULT_SLOT = 'conversation.composer.dock'
+
+export function normalizeBundleId(name, explicitId) {
+  const raw =
+    explicitId ||
+    String(name || '@local/my-plugin')
+      .split('/')
+      .pop()
+  const cleaned = String(raw || 'my-plugin')
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return cleaned || 'my-plugin'
+}
+
+function buildPackageJson({ template, name, hasClient }) {
+  const exportsMap = {
+    '.': { import: './index.js', default: './index.js' },
+    './cordis.patch.yml': './cordis.patch.yml',
+    './locale/*.json': './locale/*.json',
+    './icon': './icon.svg',
+  }
+  const files = [
+    'README.md',
+    'README.zh-CN.md',
+    'index.js',
+    'cordis.patch.yml',
+    'icon.svg',
+    'locale/',
+  ]
+  const scripts = {
+    test: 'node --test "test/**/*.test.mjs"',
+    preflight: 'node gate/preflight.mjs',
+  }
+  const dsh = {
+    bundle: { patch: './cordis.patch.yml' },
+  }
+  if (template === 'host-tool' || template === 'fullstack') {
+    files.push('src/service.mjs')
+  }
+  if (hasClient) {
+    exportsMap['./client'] = './client.js'
+    files.push('client.js')
+    scripts.build = 'node build.mjs'
+    dsh.client = {
+      platform: 'web',
+      immediately: true,
+      inject: ['@deepseek-ai/dsh-client-ui-conversation', '@deepseek-ai/dsh-client-locale'],
+    }
+  }
+  return {
     name,
     version: '0.1.0',
     private: true,
-    license: 'MIT',
     type: 'module',
-    description: `DSH plugin: ${name}`,
-    exports: { '.': './index.js', './client': './client.js' },
-    files: ['index.js', 'client.js', 'cordis.patch.yml'],
-    scripts: { build: 'node build.mjs' },
-    dsh: {
-      bundle: { patch: './cordis.patch.yml' },
-      client: {
-        platform: 'web',
-        immediately: true,
-        inject: ['@deepseek-ai/dsh-client-ui-conversation'],
-      },
+    description: `DSH plugin (${template}): ${name}`,
+    icon: './icon.svg',
+    exports: exportsMap,
+    files,
+    scripts,
+    engines: {
+      node: '>=22.15.0',
+      dsh: '>=0.2.2-rc.5',
     },
+    dsh,
   }
-  return {
-    'package.json': JSON.stringify(pkg, null, 2) + '\n',
-    'index.js': `/** Host half of the bundle; the Client module owns rendering. */\nexport function apply() {}\n`,
-    'cordis.patch.yml': `- insert:\n    - id: ${id}\n      name: '${name}'\n`,
-    'src/client.js': `window.__ModuleLoader__.load({
-  id: '${id}',
-  factory(require) {
-    const React = require('react')
-    const h = React.createElement
-    function Decoration() {
-      return h('svg', { viewBox: '0 0 64 64', width: 48, height: 48, 'aria-hidden': true, style: { display: 'block', pointerEvents: 'none' } }, h('circle', { cx: 32, cy: 32, r: 24, fill: '#247bbf' }))
-    }
-    return {
-      inject: ['slots'],
-      apply(ctx) {
-        ctx.slots.inject('${slot}', () => ctx.slots.register({ name: '${slot}', id: '${id}', order: 5 }, Decoration))
-      },
-    }
-  },
-})
-`,
-    'build.mjs': `// 无打包：把可读源 src/client.js 复制到包根 client.js，并加 GENERATED 头。
-import { readFileSync, writeFileSync } from 'node:fs'
-const src = readFileSync(new URL('./src/client.js', import.meta.url), 'utf8')
-const header = '// GENERATED from src/client.js by build.mjs — do not edit.\\n'
-writeFileSync(new URL('./client.js', import.meta.url), header + src)
-console.log('built client.js')
-`,
-    '.gitignore': 'node_modules/\n.tmp/\nclient.js\n*.log\n',
-    'README.md': `# ${name}
-
-DSH UI 插件（由 dsh-plugin-scaffold-kit 生成）。
-
-## 开发
-\`\`\`bash
-npm install
-npm run build                 # 生成 client.js（不要手改）
-# 装进某个 profile（示例，按需）：
-# dsh plugin --profile web add <本目录>
-\`\`\`
-- 客户端 UI 在 \`src/client.js\`（改它，然后 \`npm run build\`）；Host 半侧在 \`index.js\`；bundle 声明在 \`cordis.patch.yml\` + \`package.json\` 的 \`dsh\` 字段。
-
-## E2E（可选）
-\`\`\`bash
-npm i -D dsh-plugin-e2e
-npx dsh-plugin-e2e install-browser
-npx dsh-plugin-e2e run            # 读 e2e.config.mjs
-\`\`\`
-
-## 门禁（可选）
-\`\`\`bash
-npm i -D dsh-plugin-gate-kit
-npx dsh-plugin-gate-kit preflight
-npx dsh-plugin-gate-kit init          # 生成 gate/preflight.mjs
-\`\`\`
-`,
-    'e2e.config.mjs': `export default {\n  plugin: '.',\n  spec: 'e2e/smoke.spec.mjs',\n  out: '.tmp/e2e',\n  channel: 'chromium',\n}\n`,
-    'e2e/smoke.spec.mjs': `// 最小但真实的 browser mock 闭环：输入草稿 → Enter 发送 → 断言 mock 回复渲染 + mock 收到请求。
-// CLI 注入 { page, h, expect, mock }；默认 browser lane 会真起自带 dsh-llm-mock（successText 默认“已按指令完成。”）。
-export default async function ({ page, h, expect, mock }) {
-  expect(mock && typeof mock.url === 'string', 'browser lane 应注入真实可用的 mock')
-  await h.typeDraft(page, 'e2e smoke：你好')
-  await page.keyboard.press('Enter')
-  // 通用文本等待：用 mock 的默认 successText，不依赖插件私有选择器。
-  await page.getByText('已按指令完成。').first().waitFor({ state: 'visible', timeout: 30000 })
-  expect(mock.requests.length >= 1, 'mock 应至少收到一次 /v1/chat/completions 请求')
-  await h.shot('boot')
 }
-`,
-    'gate/preflight.mjs': renderPreflightScript(),
+
+/**
+ * 纯函数：生成完整模板文件映射（零磁盘写入）。
+ * @param {object} opts
+ * @returns {{ template: string, name: string, bundleId: string, slot: string, hasClient: boolean, files: Record<string, string>, nextSteps: string[] }}
+ */
+export function renderTemplate({
+  template = DEFAULT_TEMPLATE,
+  name = '@local/my-plugin',
+  id,
+  slot = DEFAULT_SLOT,
+  e2eConfigName = 'dsh-e2e.config.mjs',
+  includeE2e = false,
+} = {}) {
+  if (!SCAFFOLD_TEMPLATES.includes(template)) {
+    throw new Error(
+      `Unsupported template "${template}" (expected one of: ${SCAFFOLD_TEMPLATES.join(', ')})`,
+    )
   }
+  const bundleId = normalizeBundleId(name, id)
+  const hasClient = template === 'ui-panel' || template === 'fullstack'
+  const pkg = buildPackageJson({ template, name, hasClient })
+  const routePath = template === 'fullstack' ? `/api/${bundleId}/analyze` : null
+
+  const files = {
+    'package.json': JSON.stringify(pkg, null, 2) + '\n',
+    'cordis.patch.yml': `- insert:\n    - id: ${bundleId}\n      name: '${name}'\n`,
+    'icon.svg': renderIconSvg(name),
+    ...renderLocales(name, bundleId),
+    ...renderReadmes(template, name, bundleId),
+    '.gitignore': 'node_modules/\n.tmp/\n*.log\n',
+    'gate/preflight.mjs': renderPreflightFile(),
+    'test/plugin.test.mjs': renderUnitTests(template, name, bundleId, slot),
+  }
+
+  if (template === 'host-tool' || template === 'fullstack') {
+    files['src/service.mjs'] = renderSharedService(bundleId)
+    files['index.js'] = renderHostToolIndex(name, bundleId, {
+      withConnectionRoute: template === 'fullstack',
+    })
+  } else {
+    files['index.js'] =
+      `/** Host half of ${name}; rendering is owned by ./client. */\nexport const name = ${JSON.stringify(name)}\nexport function apply() {}\n`
+  }
+
+  if (hasClient) {
+    const srcClient = renderClientSource(name, bundleId, slot, { apiRoute: routePath })
+    files['src/client.js'] = srcClient
+    // Pre-render runnable client.js so official `plugin_manager.install_bundle` works immediately.
+    files['client.js'] = renderCompiledClient(srcClient)
+    files['build.mjs'] = renderBuildScript()
+  }
+
+  if (includeE2e) {
+    files[e2eConfigName] = renderE2eConfig(e2eConfigName, 'browser')
+    files['e2e/smoke.spec.mjs'] = renderE2eSmokeSpec(template, bundleId)
+  }
+
+  const nextSteps = [
+    'pnpm install',
+    'pnpm test',
+    ...(hasClient ? ['pnpm run build'] : []),
+    'npx dsh-plugin-toolchain verify --dir . --unit --load',
+  ]
+  return { template, name, bundleId, slot, hasClient, files, nextSteps }
+}
+
+/**
+ * 兼容旧 API：默认生成 ui-panel 形态并附带 e2e.config.mjs，保证既有单测与自举烟测向后兼容。
+ */
+export function scaffoldFiles({
+  name = '@local/my-plugin',
+  id,
+  slot = DEFAULT_SLOT,
+  template = 'ui-panel',
+  e2eConfigName = 'e2e.config.mjs',
+} = {}) {
+  return renderTemplate({
+    template,
+    name,
+    id,
+    slot,
+    e2eConfigName,
+    includeE2e: true,
+  }).files
 }

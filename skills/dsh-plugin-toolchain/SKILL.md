@@ -1,71 +1,47 @@
 ---
 name: dsh-plugin-toolchain
-description: DeepSeek Harness (DSH) plugin full-lifecycle engineering and pre-install package audit guide. Use when auditing npm plugins before installation, bootstrapping minimal/e2e test workspaces, diagnosing, benchmarking, checking compatibility, or shipping DSH plugins across the 4-layer 14-package dsh-plugin-toolchain ecosystem.
+description: Audit DSH plugin packages before installation, create engineering-ready repositories, graduate .dsh-created-plugins prototypes, bootstrap tests, run isolated verification and benchmarks, or check release readiness. Use for plugin QA and distribution. For DSH APIs, implementation, live previews, installation, and activation, follow the official dsh-doc skill first.
 ---
 
-# DSH Plugin Toolchain Guide (`dsh-plugin-toolchain`)
+# DSH Plugin Engineering & QA (`dsh-plugin-toolchain`)
 
-Only remember one entry point: **`dsh-plugin-toolchain`**. Use this guide both when an end user wants to inspect an untrusted third-party DSH plugin before installing it, and when a plugin author develops, tests, benchmarks, diagnoses, or releases a plugin.
+## Cooperation with Official Create Mode (`dsh-doc`)
 
-## Four-Layer Architecture & Three Installation Tiers
+This skill complements — and **never replaces** — the official `dsh-doc` skill and DSH Create Mode:
 
-| Layer | Role | Packages |
-|---|---|---|
-| **L0 Unified Host Entry** | Ultra-light pure-JS plugin mounted in DSH (native `SkillProvider` + 5 read-only tools + CLI, zero browser/native deps) | `dsh-plugin-toolchain` |
-| **L1 Static & Security Checks** | Zero-execution offline package audit, publish contract checks, DSH compat checks, profile diagnostics, cross-OS preflight, redacted repro | `dsh-plugin-publish-check`, `dsh-plugin-compat`, `dsh-plugin-diagnose`, `dsh-plugin-gate-kit`, `dsh-plugin-repro` |
-| **L2 State Isolation & Mock** | Software state isolation (`DSH_HOME`/ports/profiles), scriptable mock LLM, browserless client testkit, zstd log assertions, scaffolding | `dsh-isolated-env`, `dsh-llm-mock`, `dsh-plugin-testkit`, `dsh-session-assert`, `dsh-plugin-scaffold-kit` |
-| **L3 Browser E2E & Benchmarking** | Playwright browser/HTTP/stdio/desktop E2E runner, DSH web UI helpers, paired interleaved A/B latency benchmarks | `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench` |
+- **Official `dsh-doc` + `cordis_inspect` + `plugin_manager`** own DSH runtime API discovery (Services, Events, Slots, Config schemas), live in-profile prototyping, and user-authorized installation/activation. Always follow `dsh-doc` first when designing or implementing DSH features.
+- **`dsh-plugin-toolchain`** owns what `dsh-doc` does not cover:
+  1. **Before installing (Stage 0)**: Zero-execution static security & supply-chain audit of third-party npm packages (`dsh_toolchain_audit_package` / `dsh-plugin-toolchain audit`).
+  2. **After creating (Stage 2)**: Creating standalone engineering repos (`dsh-plugin-toolchain create`), graduating Create Mode prototypes from `.dsh-created-plugins/<id>` (`dsh-plugin-toolchain graduate`), and bootstrapping test/E2E tiers (`dsh-plugin-toolchain init`).
+  3. **Before publishing (Stage 2–3)**: Isolated verification (`dsh-plugin-toolchain verify`), paired A/B latency benchmarking, compatibility/release checks (`dsh-plugin-toolchain compat`, `dsh-plugin-toolchain publish-check`, `dsh-plugin-toolchain preflight`), diagnostics (`dsh-plugin-toolchain diagnose`), and redacted repro bundles.
 
-Three installation tiers:
-- **`host`** (in DSH profile): `dsh plugin add dsh-plugin-toolchain` (L0 + L1 pure JS only, zero browser or native build dependencies).
-- **`minimal`** (in plugin repo, pure Node, zero browser deps): `npx dsh-plugin-toolchain init --dir . --profile minimal`.
-- **`e2e`** (in plugin repo, adds Playwright E2E + paired A/B bench on top of `minimal`): `npx dsh-plugin-toolchain init --dir . --profile e2e`.
+## Workflow Routing
 
-## Isolation Boundary & Safety Red Lines
+| User Goal | Owner & Action |
+|---|---|
+| Ask about DSH APIs, slots, or build/install a live prototype | Follow official **`dsh-doc`** + `cordis_inspect` + `plugin_manager` |
+| Inspect a community npm plugin before installing | Call `dsh_toolchain_audit_package` (`depsTree: true` for transitive hooks) or `npx dsh-plugin-toolchain audit <pkg>` |
+| Turn a Create Mode prototype (`.dsh-created-plugins/<id>`) into a standalone repo | Plan via `dsh_toolchain_project_plan(action="graduate")` → user runs `npx dsh-plugin-toolchain graduate <id> --dir ./<dest>` |
+| Create a new publish-ready plugin repo from scratch | Plan via `dsh_toolchain_project_plan(action="create")` → user runs `npx dsh-plugin-toolchain create <name> --template host-tool\|ui-panel\|fullstack` |
+| Add tests / E2E / bench to an existing plugin repo | Plan via `dsh_toolchain_project_plan(action="init")` → user runs `npx dsh-plugin-toolchain init --dir . --profile minimal\|e2e` |
+| Check structure, compat, preflight, or release readiness | Call `dsh_toolchain_compat` / `dsh_toolchain_publish_check` / `dsh_toolchain_preflight` |
+| Diagnose an installed-but-inactive plugin | Call `dsh_toolchain_diagnose` (+ `cordis_inspect` when available) or `npx dsh-plugin-toolchain diagnose` |
+| Run unit tests or isolated DSH load probe on a trusted repo | Inspect via `dsh_toolchain_verify_plan` → run `npx dsh-plugin-toolchain verify --dir . --unit --load` with explicit approval |
+| Inspect installation tiers, package matrix, or install this skill | Run `npx dsh-plugin-toolchain tiers`, `npx dsh-plugin-toolchain matrix`, or `npx dsh-plugin-toolchain skill print` |
 
-1. **Distinguish software state isolation from OS/hardware isolation**:
-   - `dsh-isolated-env` (L2) provides **software state isolation** only: separate temporary `DSH_HOME`, profile config, workspace data, and loopback ports so automated runs do not overwrite the user's real `~/.dsh`. It is **not** an OS security sandbox (host code inside a plugin still runs with the user's OS privileges).
-   - When executing untrusted plugin code, auditing hostile install scripts dynamically, or running destructive tests, use **OS/hardware isolation** (e.g., Windows Sandbox or a disposable cloud VM) in addition to running `dsh_toolchain_audit_package` offline first.
-2. **Never target the user's real `~/.dsh`** for automated probes or E2E runs.
-3. **Never launch Electron Desktop** unless the user explicitly asks for desktop-lane verification.
-4. **Never hand-write shell deletion commands** (do not run `Remove-Item`, `rm -rf`, or `rmdir /s` against test homes) and **never assign `$home = ...` in PowerShell** (case-insensitive collision with built-in read-only `$HOME`). Delegate temp-home cleanup to `safeRemoveHome` in `dsh-isolated-env`.
-5. **Never publish packages without explicit user approval**: run static checks and `npx dsh-plugin-toolchain publish-check --dir <dir> --pack` plus `npm publish --dry-run` first.
+## Safety & Isolation Boundaries
 
-## Five Built-In Read-Only Agent Tools
+1. **Static checks vs dynamic execution**:
+   - `dsh-plugin-toolchain audit`, `dsh-plugin-toolchain compat`, `dsh-plugin-toolchain preflight`, `dsh-plugin-toolchain publish-check` (without `--pack`), and `dsh_toolchain_project_plan` / `dsh_toolchain_verify_plan` never execute target plugin code.
+   - `dsh-plugin-toolchain verify --unit`, `--load`, `--e2e`, and `dsh-plugin-bench` execute target repository code. Only run them on trusted repositories with explicit user confirmation.
+2. **Software state isolation ≠ OS security sandbox**:
+   - `dsh-isolated-env` isolates temporary `DSH_HOME`, profiles, and loopback ports so automated runs never corrupt the user's real `~/.dsh`. Plugin code still executes with current OS user privileges; untrusted packages must be audited statically first and dynamically tested only inside an OS/VM sandbox.
+3. **Never touch real `~/.dsh`** during automated verification or tests.
+4. **Never write shell delete commands or `$home` assignments**: never run `Remove-Item`, `rm -rf`, or `rmdir /s` against temporary homes, and never assign `$home = ...` in PowerShell (read-only built-in variable collision). Cleanup is delegated to `safeRemoveHome`.
+5. **Never publish or mutate live profiles implicitly**: official `plugin_manager` owns profile installs/approvals; npm publishing requires explicit user approval after `dsh-plugin-toolchain publish-check --dir . --pack`.
 
-All five tools are strictly read-only (never modify user files, never execute plugin or npm install scripts):
+## Architecture & Installation Tiers
 
-| Situation | Built-in Tool | Concurrency & Scope | Key Inputs |
-|---|---|---|---|
-| Pre-install safety check of an npm plugin OR pre-publish security & binary audit of a local plugin directory | `dsh_toolchain_audit_package` | Always parallel-safe; zero-execution tarball extraction or local static scan (magic bytes, disguised binaries, scripts, wasm, `node_modules`, optional static `depsTree` transitive install-script scan returning `complete`/`errorCount`/`truncated` — incomplete scans mark `ok: false`; `https://` or loopback `http://` registries only) | `packageSpec` XOR `dir`, `depsTree`, `registry`, `timeoutMs` (1000..60000) |
-| Plugin installed in a profile but not taking effect | `dsh_toolchain_diagnose` | Parallel-safe when `dump: false` and no `dshCli`; exclusive async cancellable `dsh --dump-config` (15s shared deadline) otherwise | `profileDir` (required), `plugin`, `dshCli`, `dump` |
-| Static npm publish, DSH bundle contract, and security summary check | `dsh_toolchain_publish_check` | Pure FS static read-only, parallel-safe (never executes `npm pack` lifecycle scripts; run CLI `--pack` in a terminal for tarball dry-run) | `dir` (optional; falls back to session `cwd`) |
-| Validating a plugin's DSH manifest or probing DSH CLI version & flags | `dsh_toolchain_compat` | `mode: "manifest"` (default): pure FS parallel-safe; `mode: "runtime"`: exclusive async cancellable probe (15s shared deadline, zero temp dirs) | `mode` (`manifest` \| `runtime`), `dir`, `dshCli` |
-| Catching cross-OS native `node_modules` contamination | `dsh_toolchain_preflight` | Pure FS parallel-safe; returns `status: "skipped_no_node_modules"` (`checked: false`) when `node_modules` is absent | `dir` (optional; falls back to session `cwd`) |
-
-Path resolution rule: explicit paths must be non-empty; relative paths require a full absolute session `cwd` (drive-relative `D:sub` and root-relative `/foo` without drive letter are rejected on Windows); omitting `dir` uses the session `cwd` and fails loudly when unavailable.
-
-## Terminal / Workspace Workflows (CLI & On-Demand `npx`)
-
-Workspace scaffolding, file generation (`init`), browser E2E, and benchmarking intentionally stay on the CLI / `npx` path (never silent write-capable Agent tools):
-
-- **Pre-install package audit (terminal)**: `npx dsh-plugin-toolchain audit <npm-spec> --deps-tree` (or `--dir .`)
-- **Inspect 4-layer matrix & 3 tiers**: `npx dsh-plugin-toolchain matrix` / `npx dsh-plugin-toolchain tiers`
-- **Bootstrap plugin repo (`minimal` or `e2e`, non-destructive)**: `npx dsh-plugin-toolchain init --dir . --profile minimal --dry-run` then remove `--dry-run` (or `--profile e2e` to add `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench`, `playwright-core`, `dsh-e2e.config.mjs`, and a runnable `e2e/smoke.spec.mjs` without overwriting existing files; default `bench` script runs `dsh-plugin-bench run --config ./dsh-e2e.config.mjs --runs 5`)
-- **Full tarball dry-run**: `npx dsh-plugin-toolchain publish-check --dir . --pack`
-- **Diagnose profile with `--dump`**: `npx dsh-plugin-toolchain diagnose --profile-dir <profileDir> --plugin <pkg> --dump`
-- **Compatibility & fingerprint**: `npx dsh-plugin-toolchain compat --mode manifest --dir .` / `--mode runtime` / `--mode fingerprint`
-- **Cross-OS native preflight**: `npx dsh-plugin-toolchain preflight --dir .`
-- **Paired interleaved A/B benchmark (pass `--baseline` when using `--interleaved`)**: `npx dsh-plugin-bench run --config ./dsh-e2e.config.mjs --baseline <baseline.config.mjs> --runs 5 --interleaved`
-- **Collect redacted repro bundle**: `npx dsh-plugin-toolchain repro --plugin . --profile-dir <profileDir> --out .`
-- **Export or install this skill**: `npx dsh-plugin-toolchain skill print` / `npx dsh-plugin-toolchain skill install --dir ~/.agents/skills`
-
-## Recommended Engineering Loop
-
-1. **Before Installing Any Third-Party Plugin**: Call `dsh_toolchain_audit_package` with `packageSpec` and `depsTree: true`. Inspect `risk`, `nativeBinaries`, `disguisedBinaries`, `installScripts`, and `transitiveInstallScripts` before running `dsh plugin add`.
-2. **Bootstrap Your Plugin Repo**: Run `npx dsh-plugin-toolchain init --dir . --profile minimal` (pure Node) or `--profile e2e` (with Playwright + bench), then `pnpm install`.
-3. **Preflight & Manifest**: Call `dsh_toolchain_preflight` and `dsh_toolchain_compat` (`mode: "manifest"`).
-4. **Unit & Isolated E2E**: Run `dsh-plugin-testkit` unit tests and `pnpm run test:e2e` (software-isolated temp `DSH_HOME`).
-5. **Paired A/B Benchmark**: Run `pnpm run bench` for single-config latency, or `npx dsh-plugin-bench run --config ./dsh-e2e.config.mjs --baseline <baseline.config.mjs> --runs 5 --interleaved` to eliminate sequential drift when comparing with-plugin vs. baseline latency.
-6. **Diagnose Inactive Plugins**: Call `dsh_toolchain_diagnose` with `profileDir`, `plugin`, and `dump: true`.
-7. **Pre-Publish Gate**: Call `dsh_toolchain_publish_check` and `dsh_toolchain_audit_package` (`dir`), then run `npx dsh-plugin-toolchain publish-check --dir . --pack` in a terminal.
+- **Host entry (`host`)**: `dsh plugin add dsh-plugin-toolchain` — pure-JS plugin (SkillProvider, 7 read-only Agent tools, official Plugins-page `Plugin Tools` tab & detail audit card, zero browser/native deps).
+- **Pure-Node dev tier (`minimal`)**: `npx dsh-plugin-toolchain init --dir . --profile minimal` — testkit, isolated-env, llm-mock, session-assert, publish-check, gate-kit.
+- **Browser E2E & bench tier (`e2e`)**: `npx dsh-plugin-toolchain init --dir . --profile e2e` — adds Playwright E2E runner, UI actions, and paired A/B bench on top of `minimal`.

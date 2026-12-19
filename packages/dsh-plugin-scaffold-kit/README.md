@@ -2,7 +2,9 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Scaffold a new **DSH UI plugin** repository in one command: bundle manifest, `cordis.patch.yml`, host/client halves, build script, minimal e2e config and a gate preflight — structure aligned with the official `decoration` template.
+Scaffold a new **DSH 0.3 plugin** repository in one command with 3 templates (`host-tool`, `ui-panel`, `fullstack`): bundle manifest, `cordis.patch.yml`, Host/Client halves (zero internal UI primitives, `--dsw-alias-*` tokens, `locale/*.json`, `icon.svg`), passing `node:test` unit tests, build script, optional E2E config, and gate preflight.
+
+> Recommended entrypoint for end users: `npx dsh-plugin-toolchain create <name> --template host-tool|ui-panel|fullstack`. Use `dsh-plugin-scaffold-kit` directly when you only want the standalone template generator.
 
 > Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
 
@@ -50,11 +52,21 @@ scaffold 完成 -> /home/me/my-plugin  (bundleId=my-plugin)
 ## Usage
 
 ```bash
-dsh-plugin-scaffold-kit init [--dir <targetDir>] [--name <pkgName>] [--id <bundleId>] [--slot <slotName>] [--force]
+dsh-plugin-scaffold-kit init [--dir <targetDir>] [--name <pkgName>] [--template host-tool|ui-panel|fullstack] [--id <bundleId>] [--slot <slotName>] [--force]
 dsh-plugin-scaffold-kit --help
 ```
 
 `init` is the default subcommand, so `dsh-plugin-scaffold-kit --name dsh-x` also scaffolds (into the current directory).
+
+### Templates (`--template`)
+
+| Template | Contents |
+|---|---|
+| `host-tool` *(default)* | Host Cordis service + registered Agent tool + `node:test` unit test (no client bundle overhead). |
+| `ui-panel` | Host + Web Client slot (`--dsw-alias-*` theme tokens, zero internal primitives), `locale/{en,zh}.json`, `icon.svg`, pre-rendered `client.js`, `build.mjs`, and `node:test` test. |
+| `fullstack` | Shared core service exposed via both an Agent tool and an official `ctx.connection.fetch.register` HTTP route + Web Client panel ("One operation, two callers"), `locale/{en,zh}.json`, `icon.svg`, and `node:test` tests. |
+
+> Note: When called without `--template` via legacy `initScaffold(...)` / `scaffoldFiles(...)`, `ui-panel` compatibility mode is preserved.
 
 ## Options
 
@@ -62,6 +74,7 @@ dsh-plugin-scaffold-kit --help
 |---|---|---|
 | `--dir <dir>` | `.` | Target directory. Created (with parents) if missing. |
 | `--name <pkgName>` | `@local/my-plugin` | Package name written into `package.json`, the `cordis.patch.yml` entry and the generated README title. |
+| `--template <tpl>` | `host-tool` | Template kind: `host-tool`, `ui-panel`, or `fullstack`. |
 | `--id <bundleId>` | derived from `--name` | Bundle id used for the patch row id and the client module id. Derived by taking the segment after the last `/` and replacing every character outside `[A-Za-z0-9_-]` with `-` (`@local/my-plugin` → `my-plugin`). |
 | `--slot <slotName>` | `conversation.composer.dock` | Slot the client half registers into. |
 | `--force` | off | Overwrite files that already exist. See [What `--force` actually does](#what---force-actually-does). |
@@ -90,8 +103,10 @@ The generated `package.json` deliberately has **no** `repository`, `bin` or `pub
 
 | Export | Signature | Returns |
 |---|---|---|
-| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, written, skipped }` — absolute target path, the resolved bundle id, and the two file lists. Throws when `package.json` exists and `force` is false. |
-| `scaffoldFiles` | `({ name, id, slot })` | `Record<relativePath, fileContents>` — the ten generated files as strings, without touching disk. Useful for previewing or testing. |
+| `renderTemplate` | `({ template = 'host-tool', name, id, slot, e2eConfigName = 'dsh-e2e.config.mjs', includeE2e = false })` | `{ template, name, bundleId, slot, hasClient, files }` — renders one of the 3 DSH 0.3 templates in memory without touching disk. |
+| `SCAFFOLD_TEMPLATES` | `readonly ['host-tool', 'ui-panel', 'fullstack']` | Supported template names. |
+| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', template, id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, template, written, skipped }` — absolute target path, resolved bundle id, and file lists. Throws when `package.json` exists and `force` is false. |
+| `scaffoldFiles` | `({ name, id, slot, template })` | `Record<relativePath, fileContents>` — generated files as strings without touching disk. |
 
 ```js
 import { initScaffold, scaffoldFiles } from 'dsh-plugin-scaffold-kit'

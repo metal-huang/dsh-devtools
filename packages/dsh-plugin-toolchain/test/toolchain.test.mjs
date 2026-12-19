@@ -323,7 +323,7 @@ describe('ToolchainSkillProvider & bundled SKILL.md', () => {
   })
 })
 
-describe('5 read-only DSH Agent tools: schema, concurrency, cwd, and semantics', () => {
+describe('7 read-only DSH Agent tools: schema, concurrency, cwd, and semantics', () => {
   const tools = Object.fromEntries(createToolchainTools().map((t) => [t.name, t]))
 
   it('declares DSH-compliant schemas, honest concurrency flags, and defensive presentCall', () => {
@@ -332,7 +332,9 @@ describe('5 read-only DSH Agent tools: schema, concurrency, cwd, and semantics',
       'dsh_toolchain_compat',
       'dsh_toolchain_diagnose',
       'dsh_toolchain_preflight',
+      'dsh_toolchain_project_plan',
       'dsh_toolchain_publish_check',
+      'dsh_toolchain_verify_plan',
     ])
     for (const tool of Object.values(tools)) {
       assertDshSchemaSubset(tool.parameters, `${tool.name}.parameters`)
@@ -797,14 +799,14 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     const scope1 = rt.mountPluginScope()
     assert.equal(apply(scope1), undefined)
     assert.equal(rt.providers.size, 1)
-    assert.equal(rt.tools.size, 5)
+    assert.equal(rt.tools.size, 7)
 
     // Hot-reload tools & skills services: unload + re-mount without duplicate errors
     rt.setService('tools', false)
     assert.equal(rt.tools.size, 0)
     assert.equal(rt.providers.size, 1)
     rt.setService('tools', true)
-    assert.equal(rt.tools.size, 5)
+    assert.equal(rt.tools.size, 7)
 
     rt.setService('skills', false)
     assert.equal(rt.providers.size, 0)
@@ -820,7 +822,7 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     const scope2 = rt.mountPluginScope()
     apply(scope2)
     assert.equal(rt.providers.size, 1)
-    assert.equal(rt.tools.size, 5)
+    assert.equal(rt.tools.size, 7)
     scope2.dispose()
     assert.equal(rt.providers.size, 0)
     assert.equal(rt.tools.size, 0)
@@ -863,7 +865,7 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
       },
     }
     const disposeAll = registerToolchainTools(ctx)
-    assert.equal(active.length, 5)
+    assert.equal(active.length, 7)
     assert.throws(
       () => disposeAll(),
       (err) => err instanceof AggregateError && err.errors.length === 2,
@@ -882,7 +884,7 @@ describe('Cordis lifecycle: dispose, remount, hot-reload, and mid-registration r
     const toolsOnly = makeCordisRuntime({ tools: true })
     apply(toolsOnly.mountPluginScope())
     assert.equal(toolsOnly.providers.size, 0)
-    assert.equal(toolsOnly.tools.size, 5)
+    assert.equal(toolsOnly.tools.size, 7)
 
     const disabled = makeCordisRuntime({ skills: true, tools: true })
     apply(disabled.mountPluginScope(), { skills: false, tools: false })
@@ -1011,7 +1013,7 @@ function makeMockFetch({ packuments = {}, tarballs = {}, delayMs = 0 } = {}) {
 }
 
 describe('SKILL.md <-> code / CLI / package matrix consistency gate', () => {
-  it('matches all 5 exported Agent tool names and all canonical CLI commands with SKILL.md', async () => {
+  it('matches all 7 exported Agent tool names and all canonical CLI commands with SKILL.md', async () => {
     const skillText = readFileSync(DEFAULT_SKILL_ENTRY, 'utf8')
     const rootMirror = join(REPO_ROOT, 'skills', 'dsh-plugin-toolchain', 'SKILL.md')
     assert.equal(Buffer.compare(readFileSync(DEFAULT_SKILL_ENTRY), readFileSync(rootMirror)), 0)
@@ -1021,7 +1023,7 @@ describe('SKILL.md <-> code / CLI / package matrix consistency gate', () => {
       .sort()
     const toolsInSkill = [...new Set(skillText.match(/\bdsh_toolchain_[a-z0-9_]+\b/g) || [])].sort()
     assert.deepEqual(toolsInSkill, toolsFromCode)
-    assert.equal(toolsFromCode.length, 5)
+    assert.equal(toolsFromCode.length, 7)
 
     for (const cmd of CLI_CANONICAL_COMMANDS) {
       assert.match(USAGE, new RegExp(`^\\s+${cmd}\\b`, 'm'), `USAGE missing command "${cmd}"`)

@@ -11,15 +11,23 @@ import {
   formatTiersSummary,
 } from './catalog.mjs'
 import { installBundledSkill, readBundledSkill } from './skill-provider.mjs'
+import {
+  handleCreateCommand,
+  handleGraduateCommand,
+  handleVerifyCommand,
+} from './cli-workflows.mjs'
 import { runAuditPackage, runCompat, runDiagnose, runPreflight, runPublishCheck } from './tools.mjs'
 
 export const CLI_CANONICAL_COMMANDS = Object.freeze([
+  'create',
+  'graduate',
+  'init',
+  'verify',
   'diagnose',
   'publish-check',
   'audit',
   'compat',
   'preflight',
-  'init',
   'tiers',
   'matrix',
   'skill',
@@ -29,6 +37,14 @@ export const USAGE = [
   'Usage: dsh-plugin-toolchain <command> [options]',
   '',
   'Commands:',
+  '  create <name> [--dir <dir>] [--template <host-tool|ui-panel|fullstack>] [--profile <minimal|e2e>] [--dry-run] [--force] [--json]',
+  '      Create a new DSH 0.3 engineering-ready plugin repository (with plugin-specific unit tests & pre-rendered client).',
+  '  graduate [--list | <prototypeId> --name <pkg> --dir <dest>] [--workspace <dir>] [--profile <minimal|e2e>] [--dry-run] [--force] [--json]',
+  '      Discover or losslessly graduate a DSH Create Mode prototype (.dsh-created-plugins/<id>) into a standalone repository.',
+  '  init [--dir <targetRepo>] --profile <minimal|e2e> [--dry-run] [--force] [--json]',
+  '      Non-destructively bootstrap minimal (pure Node) or e2e (browser + bench) devDependencies & scripts.',
+  '  verify [--dir <dir>] [--unit] [--load] [--e2e] [--plan] [--dsh <cli>] [--timeout-ms <ms>] [--json]',
+  '      Run V0 static checks by default, or opt into V1 unit tests, V2 isolated load probe, or V3 E2E in a one-shot worker.',
   '  diagnose [--profile-dir <dir>] [--plugin <pkg>] [--dsh <cli>] [--dump] [--json]',
   '      Diagnose why a plugin installed in a DSH profile is not taking effect.',
   '  publish-check [--dir <dir>] [--pack] [--json]',
@@ -39,8 +55,6 @@ export const USAGE = [
   '      Inspect a plugin manifest, probe DSH runtime version/capabilities, or capture a profile fingerprint.',
   '  preflight [--dir <dir>] [--json]',
   '      Check target node_modules for cross-OS native dependency mismatches.',
-  '  init [--dir <targetRepo>] --profile <minimal|e2e> [--dry-run] [--force] [--json]',
-  '      Non-destructively bootstrap minimal (pure Node) or e2e (browser + bench) devDependencies & scripts.',
   '  tiers [--json]',
   '      Show the 3 installation tiers (host / minimal / e2e) and their package sets.',
   '  matrix [--json]   (alias: list)',
@@ -402,6 +416,9 @@ function handleSkill(rest, io) {
 }
 
 const COMMANDS = {
+  create: (rest, io) => handleCreateCommand(rest, io, { parseOptions, emitOutput }),
+  graduate: (rest, io) => handleGraduateCommand(rest, io, { parseOptions, emitOutput }),
+  verify: (rest, io) => handleVerifyCommand(rest, io, { parseOptions, emitOutput }),
   matrix: handleMatrix,
   list: handleMatrix,
   tiers: handleTiers,

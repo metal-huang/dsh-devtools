@@ -1,9 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { scaffoldFiles, initScaffold } from '../src/index.mjs'
+import {
+  DEFAULT_TEMPLATE,
+  SCAFFOLD_TEMPLATES,
+  initScaffold,
+  renderTemplate,
+  scaffoldFiles,
+} from '../src/index.mjs'
 
 const files = scaffoldFiles({ name: '@local/demo', id: 'demo', slot: 'conversation.composer.dock' })
 
@@ -104,4 +111,53 @@ test('生成的 smoke spec 是真实 browser mock 闭环，不再有 expect(true
   assert.match(spec, /mock/, '应使用 CLI 注入的 mock')
   assert.match(spec, /keyboard\.press\('Enter'\)/, '应通过 Enter 发送')
   assert.match(spec, /requests/, '应断言 mock 收到请求')
+  assert.match(spec, /data-dsh-plugin="demo"/, 'UI 模板 E2E 应包含插件专属元素断言')
+})
+
+test('renderTemplate 支持全部 3 套 DSH 0.3 模板且默认 host-tool 零前端依赖', () => {
+  assert.equal(DEFAULT_TEMPLATE, 'host-tool')
+  assert.deepEqual([...SCAFFOLD_TEMPLATES], ['host-tool', 'ui-panel', 'fullstack'])
+  const host = renderTemplate({ name: '@local/h-demo' })
+  assert.equal(host.hasClient, false)
+  assert.equal(host.files['client.js'], undefined)
+  assert.ok(host.files['src/service.mjs'])
+  assert.ok(host.files['icon.svg'])
+  assert.ok(host.files['locale/zh.json'])
+  assert.throws(() => renderTemplate({ template: 'unknown-tpl' }), /Unsupported template/)
+})
+
+test('全部 3 套模板落盘后，各自自带的 node:test 插件专属单测均直接通过且可直接重建 client.js', () => {
+  for (const tpl of SCAFFOLD_TEMPLATES) {
+    const dir = mkdtempSync(join(tmpdir(), `scaffold-tpl-${tpl}-`))
+    try {
+      const r = initScaffold({
+        dir,
+        name: `@local/sample-${tpl}`,
+        template: tpl,
+        includeE2e: false,
+      })
+      assert.equal(r.template, tpl)
+      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+      assert.equal(pkg.private, true)
+      assert.equal(pkg.scripts?.postinstall, undefined)
+      if (tpl !== 'host-tool') {
+        assert.ok(existsSync(join(dir, 'client.js')), `${tpl} 应预生成可运行 client.js`)
+        const clientText = readFileSync(join(dir, 'client.js'), 'utf8')
+        assert.doesNotMatch(clientText, /dsh-client-ui-primitives/, '严禁运行时依赖 primitives')
+        assert.match(clientText, /--dsw-alias-/, '应使用官方 --dsw-alias-* 主题变量')
+        const b = spawnSync(process.execPath, [join(dir, 'build.mjs')], {
+          cwd: dir,
+          encoding: 'utf8',
+        })
+        assert.equal(b.status, 0, `${tpl} build.mjs 失败: ${b.stderr}`)
+      }
+      const t = spawnSync(process.execPath, ['--test', join(dir, 'test', 'plugin.test.mjs')], {
+        cwd: dir,
+        encoding: 'utf8',
+      })
+      assert.equal(t.status, 0, `${tpl} 模板自带单测失败:\n${t.stdout}\n${t.stderr}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
 })

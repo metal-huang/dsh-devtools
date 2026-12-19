@@ -14,6 +14,7 @@
     "dsh-plugin-toolchain -> dsh-plugin-diagnose",
     "dsh-plugin-toolchain -> dsh-plugin-gate-kit",
     "dsh-plugin-toolchain -> dsh-plugin-publish-check",
-    "dsh-plugin-toolchain -> dsh-plugin-repro"
+    "dsh-plugin-toolchain -> dsh-plugin-repro",
+    "dsh-plugin-toolchain -> dsh-plugin-scaffold-kit"
   ]
 }

@@ -90,6 +90,7 @@ export interface AsyncCommandOptions {
   signal?: AbortSignal
   timeoutMs?: number
   shell?: boolean
+  replaceEnv?: boolean
   closeGraceMs?: number
 }
 
@@ -519,14 +520,39 @@ export interface ReadOnlyToolDefinition<TOutput = unknown> {
   }
 }
 
-export function createToolchainTools(ctx?: unknown): [
-  ReadOnlyToolDefinition<DiagnoseResult>,
-  ReadOnlyToolDefinition<PublishCheckResult>,
-  ReadOnlyToolDefinition<CompatResult>,
-  ReadOnlyToolDefinition<PreflightResult>,
-  ReadOnlyToolDefinition<AuditPackageResult>,
-]
+export function createToolchainTools(ctx?: unknown): ReadOnlyToolDefinition<unknown>[]
 export function registerToolchainTools(ctx: unknown): () => void
+
+export const CREATED_PLUGINS_DIR: string
+export const ISOLATION_BOUNDARY_NOTE: string
+export const VERIFY_STAGES: readonly ('static' | 'unit' | 'load' | 'e2e')[]
+export const VERIFY_STATUSES: readonly string[]
+export const CONNECTION_ROUTES: Readonly<Record<string, string>>
+
+export function getTierPackageSpec(profile?: BootstrapProfile): {
+  profile: BootstrapProfile
+  devDependencies: Record<string, string>
+  scripts: Record<string, string>
+}
+export function planCreate(options?: Record<string, unknown>): Record<string, unknown>
+export function applyCreate(options?: Record<string, unknown>): Record<string, unknown>
+export function listCreatedPrototypes(options?: Record<string, unknown>): Record<string, unknown>
+export function planGraduate(options?: Record<string, unknown>): Record<string, unknown>
+export function applyGraduate(options?: Record<string, unknown>): Record<string, unknown>
+export function applyProjectPlan(
+  plan: Record<string, unknown>,
+  options?: { dryRun?: boolean; force?: boolean },
+): Record<string, unknown>
+export function toPublicProjectPlan<T extends Record<string, unknown>>(plan: T): Omit<T, '_writes'>
+export function validatePackageName(name: string): string
+export function evaluatePluginDeclaredCompat(
+  pluginDir: string,
+  runtimeVersion: string | null,
+): Record<string, unknown>
+export function planVerification(options?: Record<string, unknown>): Record<string, unknown>
+export function runVerify(options?: Record<string, unknown>): Promise<Record<string, unknown>>
+export function createToolchainService(options?: Record<string, unknown>): Record<string, unknown>
+export function registerConnectionRoutes(ctx: unknown, service: Record<string, unknown>): () => void
 
 export function collectRepro(options?: {
   out?: string

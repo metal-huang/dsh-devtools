@@ -142,6 +142,45 @@ function nextStepsForProfile(profile) {
   return ['pnpm install', 'pnpm run preflight', 'pnpm run check:publish']
 }
 
+export function getTierPackageSpec(profile = 'minimal') {
+  if (!BOOTSTRAP_PROFILES.includes(profile)) {
+    throw new Error(
+      `Invalid bootstrap profile ${JSON.stringify(profile)} (expected: ${BOOTSTRAP_PROFILES.join(', ')})`,
+    )
+  }
+  const versionMap = resolveToolchainPackageVersions()
+  const tier = TOOLCHAIN_TIERS[profile]
+  const devDependencies = Object.fromEntries(tier.packages.map((name) => [name, versionMap[name]]))
+  return {
+    profile,
+    devDependencies,
+    scripts: { ...TIER_SCRIPTS[profile] },
+  }
+}
+
+function planE2eBootstrapFiles(resolvedDir) {
+  const filesToCreate = []
+  const skippedFiles = []
+  const existingLegacyE2e = existsSync(join(resolvedDir, 'e2e.config.mjs'))
+  const existingUnifiedE2e = existsSync(join(resolvedDir, 'dsh-e2e.config.mjs'))
+  if (existingUnifiedE2e) {
+    skippedFiles.push({ path: 'dsh-e2e.config.mjs', reason: 'already exists (preserved)' })
+  } else if (existingLegacyE2e) {
+    skippedFiles.push({
+      path: 'dsh-e2e.config.mjs',
+      reason: 'legacy e2e.config.mjs already exists (preserved, no duplicate created)',
+    })
+  } else {
+    filesToCreate.push({ path: 'dsh-e2e.config.mjs', content: renderMinimalE2eConfig() })
+  }
+  if (existsSync(join(resolvedDir, 'e2e/smoke.spec.mjs'))) {
+    skippedFiles.push({ path: 'e2e/smoke.spec.mjs', reason: 'already exists (preserved)' })
+  } else {
+    filesToCreate.push({ path: 'e2e/smoke.spec.mjs', content: renderMinimalE2eSpec() })
+  }
+  return { filesToCreate, skippedFiles }
+}
+
 /** 计算分档引导变更计划（纯只读，不落盘）。 */
 export function planTierBootstrap({
   dir,
@@ -149,11 +188,7 @@ export function planTierBootstrap({
   force = false,
   baseCwd = null,
 } = {}) {
-  if (!BOOTSTRAP_PROFILES.includes(profile)) {
-    throw new Error(
-      `Invalid bootstrap profile ${JSON.stringify(profile)} (expected: ${BOOTSTRAP_PROFILES.join(', ')})`,
-    )
-  }
+  const tierSpec = getTierPackageSpec(profile)
   const resolvedDir = resolveTargetDir(dir, { field: 'dir', baseCwd, allowDefault: true })
   const packageJsonPath = join(resolvedDir, 'package.json')
   const pkg = readJsonSafe(packageJsonPath)
@@ -161,27 +196,13 @@ export function planTierBootstrap({
     throw new Error(`Cannot read target package.json at ${packageJsonPath}`)
   }
 
-  const versionMap = resolveToolchainPackageVersions()
-  const tier = TOOLCHAIN_TIERS[profile]
-  const desiredDevDeps = Object.fromEntries(tier.packages.map((name) => [name, versionMap[name]]))
-  const devDepMerge = mergeKeyMap(pkg.devDependencies, pkg.dependencies, desiredDevDeps, { force })
-  const scriptMerge = mergeKeyMap(pkg.scripts, null, TIER_SCRIPTS[profile], { force })
+  const devDepMerge = mergeKeyMap(pkg.devDependencies, pkg.dependencies, tierSpec.devDependencies, {
+    force,
+  })
+  const scriptMerge = mergeKeyMap(pkg.scripts, null, tierSpec.scripts, { force })
 
-  const filesToCreate = []
-  const skippedFiles = []
-  if (profile === 'e2e') {
-    const templates = [
-      { path: 'dsh-e2e.config.mjs', content: renderMinimalE2eConfig() },
-      { path: 'e2e/smoke.spec.mjs', content: renderMinimalE2eSpec() },
-    ]
-    for (const tpl of templates) {
-      if (existsSync(join(resolvedDir, tpl.path))) {
-        skippedFiles.push({ path: tpl.path, reason: 'already exists (preserved)' })
-      } else {
-        filesToCreate.push(tpl)
-      }
-    }
-  }
+  const { filesToCreate, skippedFiles } =
+    profile === 'e2e' ? planE2eBootstrapFiles(resolvedDir) : { filesToCreate: [], skippedFiles: [] }
 
   const packageJsonChanged =
     Object.keys(devDepMerge.added).length > 0 ||
