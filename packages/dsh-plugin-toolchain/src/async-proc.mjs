@@ -115,14 +115,15 @@ export async function killProcessTree(child, { taskkillTimeoutMs = TASKKILL_TIME
   await killPosixTree(child)
 }
 
-function spawnTarget(command, args, { env, cwd, shell }) {
+function spawnTarget(command, args, { env, cwd, shell, replaceEnv = false, detached }) {
   const useShell = isWindowsShellTarget(command, shell)
+  const effectiveDetached = typeof detached === 'boolean' ? detached : process.platform !== 'win32'
   const opts = {
     cwd,
-    env: env ? { ...process.env, ...env } : process.env,
+    env: env ? (replaceEnv ? { ...env } : { ...process.env, ...env }) : process.env,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
-    detached: process.platform !== 'win32',
+    detached: effectiveDetached,
   }
   if (useShell) {
     return spawn(buildCmdline(command, args), { ...opts, shell: true })
@@ -152,7 +153,9 @@ export function runAsyncCommand(
     signal,
     timeoutMs = DEFAULT_PROC_TIMEOUT_MS,
     shell,
+    replaceEnv = false,
     closeGraceMs = CLOSE_SETTLE_GRACE_MS,
+    detached,
   } = {},
 ) {
   if (signal?.aborted) {
@@ -163,7 +166,7 @@ export function runAsyncCommand(
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawnTarget(command, args, { env, cwd, shell })
+    const child = spawnTarget(command, args, { env, cwd, shell, replaceEnv, detached })
     const outChunks = []
     const errChunks = []
     const outState = { bytes: 0 }

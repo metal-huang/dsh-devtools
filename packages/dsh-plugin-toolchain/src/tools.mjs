@@ -21,6 +21,7 @@ import {
   summarizeSecurityReport,
   validateAuditRegistryUrl,
 } from './audit-tool.mjs'
+import { PLAN_TOOL_OUTPUT_SCHEMAS, buildPlanningToolDefs } from './adapters/plan-tools.mjs'
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
 const PACK_SKIPPED_NOTE =
@@ -515,7 +516,7 @@ function collectManifestIssues({
   return issues
 }
 
-function inspectPluginManifest(resolvedDir) {
+export function inspectPluginManifest(resolvedDir) {
   const pkg = readJson(join(resolvedDir, 'package.json'))
   if (!pkg) {
     return emptyManifest(`cannot read ${join(resolvedDir, 'package.json')}`)
@@ -850,6 +851,7 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       'summary',
     ],
   },
+  ...PLAN_TOOL_OUTPUT_SCHEMAS,
 })
 
 function buildTool(spec) {
@@ -1077,6 +1079,7 @@ export function createToolchainTools(ctx = null) {
         rawInput: a.packageSpec || a.dir || undefined,
       }),
     }),
+    ...buildPlanningToolDefs({ ctx, buildToolDef: buildTool, resolveSessionCwd }),
   ]
 }
 

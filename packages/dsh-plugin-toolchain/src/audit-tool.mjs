@@ -70,6 +70,7 @@ export const AUDIT_OUTPUT_SCHEMA = {
     ok: { type: 'boolean' },
     target: { type: 'string' },
     mode: { type: 'string', enum: ['npm', 'dir'] },
+    packageName: NULLABLE_STRING,
     version: NULLABLE_STRING,
     risk: { type: 'string', enum: ['none', 'medium', 'high'] },
     unpackedBytes: { type: 'integer' },
@@ -219,6 +220,7 @@ export const AUDIT_OUTPUT_SCHEMA = {
     'ok',
     'target',
     'mode',
+    'packageName',
     'version',
     'risk',
     'unpackedBytes',
@@ -433,6 +435,7 @@ function isTransitiveScanPassing(depsTreeRequested, transitiveInstallScripts) {
 function buildAuditEnvelope({
   mode,
   target,
+  packageName,
   version,
   publish,
   sec,
@@ -455,6 +458,7 @@ function buildAuditEnvelope({
   }
   const transitiveOk = isTransitiveScanPassing(depsTreeRequested, transitiveInstallScripts)
   const ok = risk === 'none' && publishCheck.errors.length === 0 && transitiveOk
+  const packageNameStr = toNullableStr(packageName)
   const versionStr = toNullableStr(version)
   const depsSuffix =
     depsTreeRequested && (!transitiveInstallScripts || !transitiveInstallScripts.complete)
@@ -465,6 +469,7 @@ function buildAuditEnvelope({
     ok,
     target,
     mode,
+    packageName: packageNameStr,
     version: versionStr,
     risk,
     unpackedBytes: toInt(safeSec.unpackedBytes),
@@ -522,59 +527,54 @@ function createScopedAuditFetch(baseFetch, { signal, timeoutMs, target }) {
   return { fetchImpl, assertActive, dispose }
 }
 
-/**
- * 离线安全与发布验货：支持远程 npm spec（无安装安全解包）或本地目录（静态扫描），二选一。
- */
-export async function runAuditPackage({
+async function runNpmSpecAudit({
   packageSpec,
-  dir,
-  depsTree = false,
-  registry,
-  timeoutMs,
-  baseCwd = null,
+  depsTree,
+  registryUrl,
+  effectiveTimeout,
   signal,
-  fetchImpl = globalThis.fetch,
-  resolveDir,
-} = {}) {
-  if (signal?.aborted) throw createAbortError('dsh_toolchain_audit_package aborted', signal.reason)
-  const hasSpec = packageSpec !== undefined
-  const hasDir = dir !== undefined
-  if (hasSpec === hasDir) {
-    throw new Error('invalid arguments: pass exactly one of "packageSpec" or "dir"')
-  }
-  const effectiveTimeout = validateAuditTimeout(timeoutMs)
-  const registryUrl = validateAuditRegistryUrl(registry, 'registry')
-
-  if (hasSpec) {
-    const spec = typeof packageSpec === 'string' ? packageSpec.trim() : ''
-    if (!spec) throw new Error('invalid arguments: "packageSpec" must be a non-empty npm spec')
-    const scoped = createScopedAuditFetch(fetchImpl, {
-      signal,
+  fetchImpl,
+}) {
+  const spec = typeof packageSpec === 'string' ? packageSpec.trim() : ''
+  if (!spec) throw new Error('invalid arguments: "packageSpec" must be a non-empty npm spec')
+  const scoped = createScopedAuditFetch(fetchImpl, {
+    signal,
+    timeoutMs: effectiveTimeout,
+    target: spec,
+  })
+  try {
+    const res = await auditNpmPackage(spec, {
+      registryUrl,
+      checkDepsTree: Boolean(depsTree),
       timeoutMs: effectiveTimeout,
-      target: spec,
+      fetchImpl: scoped.fetchImpl,
     })
-    try {
-      const res = await auditNpmPackage(spec, {
-        registryUrl,
-        checkDepsTree: Boolean(depsTree),
-        timeoutMs: effectiveTimeout,
-        fetchImpl: scoped.fetchImpl,
-      })
-      scoped.assertActive()
-      return buildAuditEnvelope({
-        mode: 'npm',
-        target: spec,
-        version: res.version,
-        publish: res.publish,
-        sec: res.security,
-        transitiveRaw: res.transitiveInstallScripts,
-        depsTreeRequested: Boolean(depsTree),
-      })
-    } finally {
-      scoped.dispose()
-    }
+    scoped.assertActive()
+    return buildAuditEnvelope({
+      mode: 'npm',
+      target: spec,
+      packageName: res.name,
+      version: res.version,
+      publish: res.publish,
+      sec: res.security,
+      transitiveRaw: res.transitiveInstallScripts,
+      depsTreeRequested: Boolean(depsTree),
+    })
+  } finally {
+    scoped.dispose()
   }
+}
 
+async function runLocalDirAudit({
+  dir,
+  depsTree,
+  registryUrl,
+  effectiveTimeout,
+  baseCwd,
+  signal,
+  fetchImpl,
+  resolveDir,
+}) {
   const resolvedDir = resolveDir(dir, { field: 'dir', baseCwd, allowDefault: false })
   const pkg = readJson(join(resolvedDir, 'package.json'))
   const publish = checkPublish(resolvedDir, { pack: false, security: true })
@@ -599,10 +599,56 @@ export async function runAuditPackage({
   return buildAuditEnvelope({
     mode: 'dir',
     target: resolvedDir,
+    packageName: typeof pkg?.name === 'string' ? pkg.name : null,
     version: typeof pkg?.version === 'string' ? pkg.version : null,
     publish,
     sec: publish.security,
     transitiveRaw,
     depsTreeRequested: Boolean(depsTree),
+  })
+}
+
+/**
+ * 离线安全与发布验货：支持远程 npm spec（无安装安全解包）或本地目录（静态扫描），二选一。
+ */
+export async function runAuditPackage({
+  packageSpec,
+  dir,
+  depsTree = false,
+  registry,
+  timeoutMs,
+  baseCwd = null,
+  signal,
+  fetchImpl = globalThis.fetch,
+  resolveDir,
+} = {}) {
+  if (signal?.aborted) throw createAbortError('dsh_toolchain_audit_package aborted', signal.reason)
+  const hasSpec = packageSpec !== undefined
+  const hasDir = dir !== undefined
+  if (hasSpec === hasDir) {
+    throw new Error('invalid arguments: pass exactly one of "packageSpec" or "dir"')
+  }
+  const effectiveTimeout = validateAuditTimeout(timeoutMs)
+  const registryUrl = validateAuditRegistryUrl(registry, 'registry')
+
+  if (hasSpec) {
+    return runNpmSpecAudit({
+      packageSpec,
+      depsTree,
+      registryUrl,
+      effectiveTimeout,
+      signal,
+      fetchImpl,
+    })
+  }
+  return runLocalDirAudit({
+    dir,
+    depsTree,
+    registryUrl,
+    effectiveTimeout,
+    baseCwd,
+    signal,
+    fetchImpl,
+    resolveDir,
   })
 }

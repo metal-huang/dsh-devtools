@@ -112,7 +112,8 @@ test('files 中以 ! 开头的排除模式不误报文件不存在', () => {
 test('--pack 使用 --ignore-scripts，审计第三方目录不触发 prepack/prepare', () => {
   const d = mkdtempSync(join(tmpdir(), 'pc-pack-safe-'))
   const marker = join(d, 'should-not-exist.txt')
-  const trigger = `node -e "require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'pwned')"`
+  // 使用无嵌套双引号的跨平台命令：若任一生命周期脚本真的被执行，POSIX/Windows 均会真实落盘 marker。
+  const trigger = `node -e "require('node:fs').writeFileSync('should-not-exist.txt','pwned')"`
   writeFileSync(join(d, 'index.js'), 'export const x = 1\n')
   writeFileSync(
     join(d, 'package.json'),
@@ -132,6 +133,8 @@ test('--pack 使用 --ignore-scripts，审计第三方目录不触发 prepack/pr
   )
   const r = checkPublish(d, { pack: true })
   assert.deepEqual(r.errors, [])
+  assert.ok(r.checks.some((c) => c.status === 'ok' && c.name === 'npm pack --dry-run'))
+  assert.ok(r.checks.some((c) => c.status === 'ok' && c.name === 'tarball 含入口文件'))
   assert.equal(existsSync(marker), false, '--pack 绝不能执行 prepack/prepare 脚本')
 })
 

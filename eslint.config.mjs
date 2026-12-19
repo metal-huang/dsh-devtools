@@ -38,6 +38,15 @@ export default [
       globals: { ...globals.node, ...globals.browser },
     },
   },
+  {
+    // dsh-plugin-toolchain 的 DSH 0.3 Plugins 页轻量前端脚本在浏览器运行，采用经典脚本加载。
+    files: ['packages/dsh-plugin-toolchain/client.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'script',
+      globals: { ...globals.browser },
+    },
+  },
   js.configs.recommended,
   {
     rules: {

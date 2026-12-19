@@ -1,6 +1,6 @@
 // 发布体检：读包目录，检查"能不能发/发得好不好"及离线安全夹带风险。返回 {checks, errors, warnings, security}。
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { clientEntryPath } from 'dsh-plugin-compat'
 import { inspectPackageSecurity } from './security.mjs'
@@ -224,28 +224,60 @@ function checkFilesAndBundle(dir, pkg, add) {
   }
 }
 
-function runPackDryRun(dir, targets, add) {
-  const r = spawnSync('npm pack --dry-run --json --ignore-scripts', {
+let cachedNpmMajor = undefined
+
+function detectNpmMajorVersion() {
+  if (cachedNpmMajor !== undefined) return cachedNpmMajor
+  const r = spawnSync('npm --version', { encoding: 'utf8', shell: true })
+  const m = r.status === 0 ? /^(\d+)\./.exec(String(r.stdout || '').trim()) : null
+  cachedNpmMajor = m ? Number(m[1]) : null
+  return cachedNpmMajor
+}
+
+function findPosixNoopShell() {
+  if (process.platform === 'win32') return null
+  for (const candidate of ['/bin/true', '/usr/bin/true']) {
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
+function runBundledPacklistSync(dir) {
+  const npmPkgDir = join(dirname(process.execPath), 'node_modules', 'npm')
+  if (!existsSync(join(npmPkgDir, 'package.json'))) return null
+  const script = [
+    'const { createRequire } = require("node:module");',
+    'const req = createRequire(process.env.DSH_PC_NPM_PKG);',
+    'const Arborist = req("@npmcli/arborist");',
+    'const packlist = req("npm-packlist");',
+    'const dir = process.env.DSH_PC_TARGET_DIR;',
+    '(async () => {',
+    '  const arb = new Arborist({ path: dir });',
+    '  const tree = await arb.loadActual();',
+    '  const files = await packlist(tree, { path: dir });',
+    '  process.stdout.write(JSON.stringify(files));',
+    '})().catch((e) => { process.stderr.write(String(e?.message || e)); process.exit(1); });',
+  ].join('\n')
+  const r = spawnSync(process.execPath, ['-e', script], {
     cwd: dir,
     encoding: 'utf8',
-    shell: true,
+    env: {
+      ...process.env,
+      DSH_PC_NPM_PKG: join(npmPkgDir, 'package.json'),
+      DSH_PC_TARGET_DIR: dir,
+    },
   })
-  if (r.status !== 0) {
-    add(
-      'error',
-      'npm pack --dry-run',
-      (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(),
-      '先修打包错误',
-    )
+  if (r.status !== 0) return null
+  try {
+    const parsed = JSON.parse(r.stdout)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
     return null
   }
-  let n = 0
-  let packed = []
-  try {
-    const arr = JSON.parse(r.stdout)
-    n = arr[0]?.files?.length ?? 0
-    packed = (arr[0]?.files || []).map((f) => f.path)
-  } catch {}
+}
+
+function recordPackedEntries(dir, targets, packed, add) {
+  const n = packed.length
   add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
   const missing = entriesMissingFromTarball(targets, packed, dir)
   if (missing.length) {
@@ -261,6 +293,69 @@ function runPackDryRun(dir, targets, add) {
     add('ok', 'tarball 含入口文件', 'exports/bin/main/types 均被打包')
   }
   return packed
+}
+
+function trySafeLegacyPack(dir, pkg, targets, noopShell, add) {
+  if (noopShell || !pkg?.scripts?.prepare) return { handled: false, packed: null }
+  const npmMajor = detectNpmMajorVersion()
+  if (npmMajor !== null && npmMajor >= 11) return { handled: false, packed: null }
+  const safeFiles = runBundledPacklistSync(dir)
+  if (safeFiles) return { handled: true, packed: recordPackedEntries(dir, targets, safeFiles, add) }
+  add(
+    'error',
+    'npm pack --dry-run',
+    '当前 Windows 环境 npm < 11 且目标包声明了 prepare 脚本，--ignore-scripts 无法阻止其执行',
+    '升级 npm 至 >= 11（如 Node 24）后再运行 --pack',
+  )
+  return { handled: true, packed: null }
+}
+
+function parsePackDryRunFiles(stdout, add) {
+  try {
+    const arr = JSON.parse(stdout)
+    return (arr[0]?.files || []).map((f) => f.path)
+  } catch {
+    add(
+      'error',
+      'npm pack --dry-run',
+      '无法解析 npm pack --dry-run --json 输出',
+      '检查生命周期脚本是否污染了 stdout',
+    )
+    return null
+  }
+}
+
+function runPackDryRun(dir, pkg, targets, add) {
+  // npm 10（Node 22 默认自带）的 pacote/DirFetcher 在 npm pack 时不检查 --ignore-scripts，
+  // 仍会执行 prepare 生命周期脚本。POSIX 通过 --script-shell=/bin/true + --foreground-scripts=false
+  // 零执行中和；Windows 且 npm < 11 且声明 prepare 时改走无脚本 npm-packlist 或 fail-closed。
+  const noopShell = findPosixNoopShell()
+  const legacy = trySafeLegacyPack(dir, pkg, targets, noopShell, add)
+  if (legacy.handled) return legacy.packed
+
+  const env = {
+    ...process.env,
+    npm_config_ignore_scripts: 'true',
+    npm_config_foreground_scripts: 'false',
+    ...(noopShell ? { npm_config_script_shell: noopShell } : {}),
+  }
+  const r = spawnSync('npm pack --dry-run --json --ignore-scripts --foreground-scripts=false', {
+    cwd: dir,
+    encoding: 'utf8',
+    shell: true,
+    env,
+  })
+  if (r.status !== 0) {
+    add(
+      'error',
+      'npm pack --dry-run',
+      (String(r.stderr || r.stdout || '').split('\n')[0] || 'failed').trim(),
+      '先修打包错误',
+    )
+    return null
+  }
+  const packed = parsePackDryRunFiles(r.stdout, add)
+  return packed ? recordPackedEntries(dir, targets, packed, add) : null
 }
 
 function recordSecurityChecks(sec, add) {
@@ -366,7 +461,7 @@ export function checkPublish(
   checkBinContracts(dir, pkg, add)
   checkFilesAndBundle(dir, pkg, add)
 
-  const packedPaths = pack ? runPackDryRun(dir, targets, add) : null
+  const packedPaths = pack ? runPackDryRun(dir, pkg, targets, add) : null
   let secReport = null
   if (security) {
     secReport = inspectPackageSecurity(dir, { isExtractedTarball, packedPaths })

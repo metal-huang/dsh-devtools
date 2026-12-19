@@ -4,7 +4,7 @@
   "private": false,
   "license": "MIT",
   "type": "module",
-  "description": "Unified DeepSeek Harness (DSH) plugin entry: native SkillProvider, 5 read-only Agent tools (including zero-execution package audit), tiered workspace bootstrapper, and lightweight CLI for the 14-package DSH plugin toolchain.",
+  "description": "Companion engineering & QA workbench plugin for DeepSeek Harness (DSH): native SkillProvider, 7 read-only Agent tools (zero-execution package audit, project/verify planning), official Plugins-page UI, create/graduate/verify workflows, and CLI for the 14-package DSH plugin toolchain.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -27,11 +27,25 @@
       "import": "./src/index.mjs",
       "default": "./src/index.mjs"
     },
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "scripts": {
+    "build": "node build-client.mjs"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   },
   "dependencies": {
@@ -39,15 +53,18 @@
     "dsh-plugin-diagnose": "^0.2.13",
     "dsh-plugin-gate-kit": "^0.1.5",
     "dsh-plugin-publish-check": "^0.2.0",
-    "dsh-plugin-repro": "^0.1.5"
+    "dsh-plugin-repro": "^0.1.5",
+    "dsh-plugin-scaffold-kit": "^0.1.5"
   },
   "files": [
     "README.md",
     "README.zh-CN.md",
     "LICENSE",
     "cordis.patch.yml",
+    "client.js",
     "icon.svg",
     "assets/",
+    "locale/",
     "skills/",
     "bin/",
     "src/",
