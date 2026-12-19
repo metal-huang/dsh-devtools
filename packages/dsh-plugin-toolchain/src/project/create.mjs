@@ -115,6 +115,17 @@ export function planCreate({
     ...(profile === 'e2e' ? ['pnpm exec dsh-plugin-e2e install-browser', 'pnpm run test:e2e'] : []),
   ]
 
+  const cmdParts = [
+    `npx dsh-plugin-toolchain create ${rendered.name}`,
+    `--dir ${JSON.stringify(targetDir)}`,
+    `--template ${rendered.template}`,
+    ...(id ? [`--id ${rendered.bundleId}`] : []),
+    ...(rendered.hasClient && rendered.slot && rendered.slot !== DEFAULT_SLOT
+      ? [`--slot ${rendered.slot}`]
+      : []),
+    `--profile ${profile}`,
+  ]
+
   return {
     ok: conflicts.length === 0,
     kind: 'create',
@@ -138,7 +149,7 @@ export function planCreate({
     conflicts,
     unresolvedReferences: [],
     nextSteps,
-    recommendedCommand: `npx dsh-plugin-toolchain create ${rendered.name} --dir ${JSON.stringify(targetDir)} --template ${rendered.template} --profile ${profile}`,
+    recommendedCommand: cmdParts.join(' '),
     _writes: writes,
   }
 }

@@ -27,18 +27,27 @@ export const FALLBACK_PACKAGE_VERSIONS = Object.freeze({
   'playwright-core': '1.49.0',
 })
 
-const TIER_SCRIPTS = Object.freeze({
-  minimal: Object.freeze({
+function buildTierScripts(profile, e2eConfigName = 'dsh-e2e.config.mjs') {
+  const base = {
     preflight: 'dsh-plugin-gate-kit preflight',
     'check:publish': 'dsh-plugin-publish-check check --dir . --pack',
-  }),
-  e2e: Object.freeze({
-    preflight: 'dsh-plugin-gate-kit preflight',
-    'check:publish': 'dsh-plugin-publish-check check --dir . --pack',
-    'test:e2e': 'dsh-plugin-e2e run --config dsh-e2e.config.mjs',
-    bench: 'dsh-plugin-bench run --config ./dsh-e2e.config.mjs --runs 5',
-  }),
-})
+  }
+  if (profile === 'e2e') {
+    return {
+      ...base,
+      'test:e2e': `dsh-plugin-e2e run --config ${e2eConfigName}`,
+      bench: `dsh-plugin-bench run --config ./${e2eConfigName} --runs 5`,
+    }
+  }
+  return base
+}
+
+/** 统一决定当前项目应引用的 E2E 配置文件名：优先保留已有的 dsh-e2e.config.mjs 或旧版 e2e.config.mjs。 */
+export function resolveEffectiveE2eConfigName(dir) {
+  if (dir && existsSync(join(dir, 'dsh-e2e.config.mjs'))) return 'dsh-e2e.config.mjs'
+  if (dir && existsSync(join(dir, 'e2e.config.mjs'))) return 'e2e.config.mjs'
+  return 'dsh-e2e.config.mjs'
+}
 
 export function renderMinimalE2eConfig() {
   return [
@@ -102,7 +111,7 @@ export function resolveToolchainPackageVersions() {
   return versions
 }
 
-function mergeKeyMap(existing, existingAlt, desired, { force }) {
+export function mergeKeyMap(existing, existingAlt, desired, { force = false } = {}) {
   const next = { ...(existing || {}) }
   const added = {}
   const updated = {}
@@ -128,7 +137,7 @@ function mergeKeyMap(existing, existingAlt, desired, { force }) {
   return { merged: sorted, added, updated, skipped }
 }
 
-function nextStepsForProfile(profile) {
+function nextStepsForProfile(profile, e2eConfigName = 'dsh-e2e.config.mjs') {
   if (profile === 'e2e') {
     return [
       'pnpm install',
@@ -136,13 +145,16 @@ function nextStepsForProfile(profile) {
       'pnpm run preflight',
       'pnpm run check:publish',
       'pnpm run test:e2e',
-      'pnpm run bench  # paired A/B: pnpm exec dsh-plugin-bench run --config ./dsh-e2e.config.mjs --baseline <baseline.config.mjs> --runs 5 --interleaved',
+      `pnpm run bench  # paired A/B: pnpm exec dsh-plugin-bench run --config ./${e2eConfigName} --baseline <baseline.config.mjs> --runs 5 --interleaved`,
     ]
   }
   return ['pnpm install', 'pnpm run preflight', 'pnpm run check:publish']
 }
 
-export function getTierPackageSpec(profile = 'minimal') {
+export function getTierPackageSpec(
+  profile = 'minimal',
+  { e2eConfigName = 'dsh-e2e.config.mjs' } = {},
+) {
   if (!BOOTSTRAP_PROFILES.includes(profile)) {
     throw new Error(
       `Invalid bootstrap profile ${JSON.stringify(profile)} (expected: ${BOOTSTRAP_PROFILES.join(', ')})`,
@@ -153,8 +165,9 @@ export function getTierPackageSpec(profile = 'minimal') {
   const devDependencies = Object.fromEntries(tier.packages.map((name) => [name, versionMap[name]]))
   return {
     profile,
+    e2eConfigName,
     devDependencies,
-    scripts: { ...TIER_SCRIPTS[profile] },
+    scripts: buildTierScripts(profile, e2eConfigName),
   }
 }
 
@@ -188,8 +201,9 @@ export function planTierBootstrap({
   force = false,
   baseCwd = null,
 } = {}) {
-  const tierSpec = getTierPackageSpec(profile)
   const resolvedDir = resolveTargetDir(dir, { field: 'dir', baseCwd, allowDefault: true })
+  const e2eConfigName = resolveEffectiveE2eConfigName(resolvedDir)
+  const tierSpec = getTierPackageSpec(profile, { e2eConfigName })
   const packageJsonPath = join(resolvedDir, 'package.json')
   const pkg = readJsonSafe(packageJsonPath)
   if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
@@ -234,7 +248,7 @@ export function planTierBootstrap({
       bytes: Buffer.byteLength(f.content, 'utf8'),
     })),
     skippedFiles,
-    nextSteps: nextStepsForProfile(profile),
+    nextSteps: nextStepsForProfile(profile, e2eConfigName),
     _pendingFiles: filesToCreate,
     _nextPackageJson: nextPackageJson,
   }

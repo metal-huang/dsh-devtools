@@ -121,7 +121,7 @@ function applyOnePlanWrite(root, item, force) {
   const safeRel = assertSafeRelativePath(item.path)
   const dest = assertInsideRoot(root, join(root, normalize(safeRel.split('/').join(sep))))
   if (item.operation === 'preserve') return { rel: safeRel, written: false }
-  if (existsSync(dest) && !force && item.operation === 'create') {
+  if (existsSync(dest) && !force) {
     return { rel: safeRel, written: false }
   }
   if (existsSync(dest) && isSymlinkOrReparse(dest)) {

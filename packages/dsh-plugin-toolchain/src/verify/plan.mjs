@@ -4,13 +4,14 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { compareVer } from 'dsh-plugin-compat'
 import { resolveExistingDshCli } from '../async-proc.mjs'
 import { inspectPluginManifest, resolveTargetDir } from '../tools.mjs'
 
 export const VERIFY_STATUSES = Object.freeze([
   'passed',
+  'partial',
   'failed',
   'warning',
   'skipped',
@@ -69,11 +70,97 @@ export function summarizeReleaseReadiness(publish) {
   }
 }
 
+function parseRangeVerToken(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .replace(/^v/i, '')
+  const [core, preText] = clean.split('-', 2)
+  const parts = core.split('.')
+  if (parts.length < 1 || parts.length > 3 || parts.some((n) => !/^\d+$/.test(n))) return null
+  return {
+    major: +parts[0],
+    minor: parts[1] !== undefined ? +parts[1] : null,
+    patch: parts[2] !== undefined ? +parts[2] : null,
+    pre: preText ? preText.split('.') : [],
+  }
+}
+
+function makeTuple(major, minor = 0, patch = 0, pre = []) {
+  return { major, minor, patch, pre }
+}
+
+function expandCaretUpperBound(p) {
+  if (p.major > 0) return makeTuple(p.major + 1, 0, 0, ['0'])
+  const minor = p.minor ?? 0
+  if (minor > 0) return makeTuple(0, minor + 1, 0, ['0'])
+  return makeTuple(0, 0, (p.patch ?? 0) + 1, ['0'])
+}
+
+function expandTildeUpperBound(p) {
+  return p.minor === null
+    ? makeTuple(p.major + 1, 0, 0, ['0'])
+    : makeTuple(p.major, p.minor + 1, 0, ['0'])
+}
+
+function expandRangeComparator(tok) {
+  if (tok === '*' || tok === 'x' || tok === 'X') return [{ op: '>=', v: makeTuple(0) }]
+  const m = /^(\^|~|>=|<=|>|<|=)?(.+)$/.exec(tok)
+  if (!m) return null
+  const op = m[1] || '='
+  const p = parseRangeVerToken(m[2])
+  if (!p) return null
+  const low = makeTuple(p.major, p.minor ?? 0, p.patch ?? 0, p.pre)
+  if (op === '^') {
+    return [
+      { op: '>=', v: low },
+      { op: '<', v: expandCaretUpperBound(p) },
+    ]
+  }
+  if (op === '~') {
+    return [
+      { op: '>=', v: low },
+      { op: '<', v: expandTildeUpperBound(p) },
+    ]
+  }
+  return [{ op, v: low }]
+}
+
+function testOneComparator(cur, comp) {
+  const c = compareVer(cur, comp.v)
+  if (comp.op === '=') return c === 0
+  if (comp.op === '>=') return c >= 0
+  if (comp.op === '>') return c > 0
+  if (comp.op === '<=') return c <= 0
+  if (comp.op === '<') return c < 0
+  return false
+}
+
+function parseRangeClauses(range) {
+  const rawClauses = String(range || '')
+    .split('||')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (rawClauses.length === 0) return null
+  const clauses = []
+  for (const clause of rawClauses) {
+    const normalized = clause.replace(/(>=|<=|>|<|=|\^|~)\s+/g, '$1')
+    const tokens = normalized.split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return null
+    const comps = []
+    for (const tok of tokens) {
+      const expanded = expandRangeComparator(tok)
+      if (!expanded) return null
+      comps.push(...expanded)
+    }
+    clauses.push(comps)
+  }
+  return clauses
+}
+
 function compareDeclaredRange(range, runtimeVersion) {
   const cur = parseDshVersion(runtimeVersion)
-  const minMatch = /^>=?\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(range)
-  const minVer = minMatch ? parseDshVersion(minMatch[1]) : null
-  if (!cur || !minVer) {
+  const clauses = parseRangeClauses(range)
+  if (!cur || !clauses) {
     return {
       status: 'unknown',
       enginesDsh: range,
@@ -81,15 +168,14 @@ function compareDeclaredRange(range, runtimeVersion) {
       detail: `Cannot compare engines.dsh="${range}" against runtime "${runtimeVersion}" statically`,
     }
   }
-  const cmp = compareVer(cur, minVer)
-  const ok = range.startsWith('>=') ? cmp >= 0 : range.startsWith('>') ? cmp > 0 : cmp >= 0
+  const ok = clauses.some((comps) => comps.every((c) => testOneComparator(cur, c)))
   return {
     status: ok ? 'passed' : 'failed',
     enginesDsh: range,
     runtimeVersion,
     detail: ok
       ? `Runtime dsh ${runtimeVersion} satisfies plugin engines.dsh "${range}"`
-      : `Runtime dsh ${runtimeVersion} is below plugin engines.dsh "${range}"`,
+      : `Runtime dsh ${runtimeVersion} does not satisfy plugin engines.dsh "${range}"`,
   }
 }
 
@@ -166,6 +252,50 @@ export function canResolvePackageFrom(targetDir, pkgName) {
     return { resolvable: true, source: 'toolchain-env' }
   } catch {}
   return { resolvable: false, source: 'missing' }
+}
+
+function findPackageRootForEntry(entryPath, expectedName) {
+  let cursor = dirname(resolve(entryPath))
+  for (let i = 0; i < 6; i += 1) {
+    const pkgPath = join(cursor, 'package.json')
+    if (existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+        if (pkg?.name === expectedName) return { pkgDir: cursor, pkg }
+      } catch {}
+    }
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    cursor = parent
+  }
+  return null
+}
+
+/**
+ * 统一解析 dsh-plugin-e2e CLI 入口：仅依赖已公开的包根入口（不要求导出 ./package.json），
+ * 规划层（planVerification）与执行层（runE2eStage）共用此唯一真源。
+ */
+export function resolveE2eCliBin(targetDir) {
+  const attempts = [
+    { source: 'target-workspace', req: () => createRequire(join(targetDir, 'package.json')) },
+    { source: 'toolchain-env', req: () => createRequire(import.meta.url) },
+  ]
+  for (const attempt of attempts) {
+    try {
+      const entry = attempt.req().resolve('dsh-plugin-e2e')
+      const found = findPackageRootForEntry(entry, 'dsh-plugin-e2e')
+      if (!found) continue
+      const relBin =
+        typeof found.pkg.bin === 'string'
+          ? found.pkg.bin
+          : found.pkg.bin?.['dsh-plugin-e2e'] || 'bin/dsh-plugin-e2e.mjs'
+      const binPath = resolve(found.pkgDir, relBin)
+      if (existsSync(binPath)) {
+        return { resolvable: true, binPath, source: attempt.source }
+      }
+    } catch {}
+  }
+  return { resolvable: false, binPath: null, source: 'missing' }
 }
 
 export function findE2eConfigFile(targetDir) {
@@ -281,7 +411,7 @@ export function planVerification({ dir, baseCwd = null, stages = ['static'], dsh
   const manifest = inspectPluginManifest(resolvedDir)
   const unitTestFiles = discoverUnitTestFiles(resolvedDir)
   const isolatedEnv = canResolvePackageFrom(resolvedDir, 'dsh-isolated-env')
-  const e2ePkg = canResolvePackageFrom(resolvedDir, 'dsh-plugin-e2e')
+  const e2ePkg = resolveE2eCliBin(resolvedDir)
   const e2eConfig = findE2eConfigFile(resolvedDir)
   const cliInfo = resolveExistingDshCli(dshCli)
   const stagePlans = buildVerifyStagePlans({

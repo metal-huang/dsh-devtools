@@ -1,4 +1,6 @@
-// Dev Verify 协调器：负责一次性 Worker 进程拉起、总 deadline、单工程/全局并发锁与取消清理。
+// Dev Verify 协调器：负责一次性 Worker 进程拉起（独立 IPC 通道传输报告、隔离插件 stdout 噪声）、
+// 总 deadline、进程内单工程串行锁（跨进程 DSH 实例隔离由 dsh-isolated-env 负责），
+// 以及取消/超时先等待进程树彻底回收再释放互斥锁。
 
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -8,13 +10,31 @@ import { VERIFY_STAGES, planVerification } from './plan.mjs'
 
 const WORKER_SCRIPT = fileURLToPath(new URL('./worker.mjs', import.meta.url))
 const activeByProject = new Set()
-let activeGlobalDynamic = false
 
 function defaultTimeoutForStages(stages) {
   if (stages.includes('e2e')) return 180_000
   if (stages.includes('load')) return 90_000
   if (stages.includes('unit')) return 60_000
   return 15_000
+}
+
+function waitForChildClose(child, fallbackMs = 3000) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  return new Promise((resolveWait) => {
+    const timer = setTimeout(resolveWait, fallbackMs)
+    timer.unref?.()
+    child.once('close', () => {
+      clearTimeout(timer)
+      resolveWait()
+    })
+  })
+}
+
+async function terminateWorkerAndAwaitClose(child) {
+  try {
+    await killProcessTree(child)
+  } catch {}
+  await waitForChildClose(child, 3000)
 }
 
 function spawnVerifyWorker(task, { timeoutMs, signal }) {
@@ -26,11 +46,13 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
     const child = spawn(process.execPath, [WORKER_SCRIPT], {
       cwd: task.dir,
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     })
     let stdout = ''
     let stderr = ''
+    let ipcReport = null
     let settled = false
+    let terminating = false
 
     const finish = (err, value) => {
       if (settled) return
@@ -41,37 +63,48 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
       else resolvePromise(value)
     }
 
+    const abortWith = async (err) => {
+      if (settled || terminating) return
+      terminating = true
+      clearTimeout(timer)
+      await terminateWorkerAndAwaitClose(child)
+      finish(err)
+    }
+
     const onAbort = () => {
-      void killProcessTree(child)
-      finish(createAbortError('verify cancelled', signal?.reason))
+      void abortWith(createAbortError('verify cancelled', signal?.reason))
     }
     if (signal) signal.addEventListener('abort', onAbort, { once: true })
 
     const timer = setTimeout(() => {
-      void killProcessTree(child)
       const err = new Error(`Verify worker timed out after ${timeoutMs}ms`)
       err.code = 'ETIMEDOUT'
-      finish(err)
+      void abortWith(err)
     }, timeoutMs + 5000)
 
+    child.on('message', (msg) => {
+      if (msg && msg.type === 'verify-report' && msg.report) {
+        ipcReport = msg.report
+      }
+    })
     child.stdout.on('data', (chunk) => {
-      if (stdout.length < 2 * 1024 * 1024) stdout += chunk.toString('utf8')
+      if (stdout.length < 256 * 1024) stdout += chunk.toString('utf8')
     })
     child.stderr.on('data', (chunk) => {
       if (stderr.length < 256 * 1024) stderr += chunk.toString('utf8')
     })
     child.once('error', (err) => finish(err))
     child.once('close', (code) => {
-      try {
-        const parsed = JSON.parse(stdout.trim())
-        finish(null, parsed)
-      } catch {
-        finish(
-          new Error(
-            `Verify worker exited ${code} without valid JSON report: ${stderr.trim() || stdout.slice(0, 300)}`,
-          ),
-        )
+      if (terminating) return
+      if (ipcReport) {
+        finish(null, ipcReport)
+        return
       }
+      finish(
+        new Error(
+          `Verify worker exited ${code} without structured IPC report: ${stderr.trim() || stdout.slice(0, 300)}`,
+        ),
+      )
     })
 
     child.stdin.end(JSON.stringify(task), 'utf8')
@@ -80,6 +113,7 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
 
 /**
  * 运行验证协调器：plan=true 仅静态规划；否则通过一次性 Worker 子进程执行所选阶段。
+ * 同进程内按项目目录互斥串行（取消/超时等待子进程树彻底回收后才释放锁）。
  */
 export async function runVerify({
   dir,
@@ -111,13 +145,7 @@ export async function runVerify({
     if (activeByProject.has(lockKey)) {
       throw new Error(`Another dynamic verification is already running for ${resolvedDir}`)
     }
-    if (activeGlobalDynamic) {
-      throw new Error(
-        'Another dynamic verification is already running on this host; wait for it to finish',
-      )
-    }
     activeByProject.add(lockKey)
-    activeGlobalDynamic = true
   }
 
   const effectiveTimeout = Number.isFinite(timeoutMs)
@@ -129,9 +157,6 @@ export async function runVerify({
       { timeoutMs: effectiveTimeout, signal },
     )
   } finally {
-    if (isDynamic) {
-      activeByProject.delete(lockKey)
-      activeGlobalDynamic = false
-    }
+    if (isDynamic) activeByProject.delete(lockKey)
   }
 }

@@ -74,8 +74,16 @@ function classifyAuditRisk(report) {
   return 'clean'
 }
 
-function resolveAuditSpec(report) {
-  return report.name && report.version ? `${report.name}@${report.version}` : report.target
+function resolveAuditPackageName(report) {
+  if (typeof report?.packageName === 'string' && report.packageName.trim()) {
+    return report.packageName.trim()
+  }
+  if (typeof report?.name === 'string' && report.name.trim()) return report.name.trim()
+  return null
+}
+
+function resolveAuditSpec(report, pkgName) {
+  return pkgName && report.version ? `${pkgName}@${report.version}` : report.target
 }
 
 function extractAuditMetrics(report) {
@@ -94,12 +102,13 @@ function normalizeAuditEnvelope(report, { source }) {
   const deps = report.transitiveInstallScripts || null
   const dependencyScanComplete = deps ? !isDepsIncomplete(deps) : null
   const publish = report.publishCheck || {}
+  const packageName = resolveAuditPackageName(report)
   return {
     ok: Boolean(report.ok),
     source,
-    packageName: report.name || null,
+    packageName,
     resolvedVersion: report.version || null,
-    resolvedSpec: resolveAuditSpec(report),
+    resolvedSpec: resolveAuditSpec(report, packageName),
     networkUsed: source === 'registry',
     targetCodeExecuted: false,
     dependencyScanComplete,
@@ -330,24 +339,42 @@ async function runAuditTarget({
   depsTree,
   timeoutMs,
   signal,
+  fetchImpl,
+  registry,
 }) {
+  const netOpts = {
+    ...(fetchImpl ? { fetchImpl } : {}),
+    ...(registry ? { registry } : {}),
+  }
   if (bundleName) {
     const localDir = resolveTrustedInstalledBundleDir(profileDir, bundleName)
     if (localDir) {
       return {
         source: 'local',
-        rawReport: await runAuditPackage({ dir: localDir, depsTree, timeoutMs, signal }),
+        rawReport: await runAuditPackage({
+          dir: localDir,
+          depsTree,
+          timeoutMs,
+          signal,
+          ...netOpts,
+        }),
       }
     }
     return {
       source: 'registry',
-      rawReport: await runAuditPackage({ packageSpec: bundleName, depsTree, timeoutMs, signal }),
+      rawReport: await runAuditPackage({
+        packageSpec: bundleName,
+        depsTree,
+        timeoutMs,
+        signal,
+        ...netOpts,
+      }),
     }
   }
   if (!packageSpec) throw new Error('auditPackage requires packageSpec or bundleName')
   return {
     source: 'registry',
-    rawReport: await runAuditPackage({ packageSpec, depsTree, timeoutMs, signal }),
+    rawReport: await runAuditPackage({ packageSpec, depsTree, timeoutMs, signal, ...netOpts }),
   }
 }
 
@@ -359,6 +386,8 @@ export function createToolchainService({
   profileDir = null,
   dshCli = null,
   getAuthorizedWorkspaces = null,
+  fetchImpl = null,
+  registry = null,
 } = {}) {
   const recentReports = []
   const auditCacheByPackage = new Map()
@@ -420,6 +449,8 @@ export function createToolchainService({
         depsTree: Boolean(depsTree),
         timeoutMs,
         signal,
+        fetchImpl,
+        registry,
       })
       const envelope = normalizeAuditEnvelope(rawReport, { source })
       if (envelope.packageName) auditCacheByPackage.set(envelope.packageName, envelope)

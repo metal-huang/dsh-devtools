@@ -7,6 +7,8 @@ import {
   CREATED_PLUGINS_DIR,
   applyCreate,
   applyGraduate,
+  applyProjectPlan,
+  applyTierBootstrap,
   createToolchainTools,
   listCreatedPrototypes,
   parseSkillFrontmatter,
@@ -14,6 +16,7 @@ import {
   planGraduate,
   planTierBootstrap,
   readBundledSkill,
+  resolveEffectiveE2eConfigName,
 } from '../src/index.mjs'
 import { captureCli, withTempDir } from './_helpers.mjs'
 
@@ -102,45 +105,59 @@ describe('Unified create workflow & E2E config deduplication', () => {
   })
 })
 
-describe('Graduate workflow: exporting .dsh-created-plugins prototypes safely', () => {
-  function seedPrototype(ws, id, { withSrcClient = false } = {}) {
-    const pDir = join(ws, CREATED_PLUGINS_DIR, id)
-    mkdirSync(pDir, { recursive: true })
-    const oldPkg = `@dsh-local/view-${id}`
-    writeFileSync(
-      join(pDir, 'package.json'),
-      JSON.stringify(
-        {
-          name: oldPkg,
-          version: '0.1.0',
-          private: true,
-          type: 'module',
-          exports: { '.': './index.js', './client': './client.js' },
-          dsh: {
-            bundle: { patch: './cordis.patch.yml' },
-            client: { platform: 'web', immediately: true, inject: [] },
-          },
+function seedPrototype(
+  ws,
+  id,
+  {
+    withSrcClient = false,
+    withLegacyE2e = false,
+    extraPkg = {},
+    patchYaml = null,
+    indexJs = 'export function apply() {}\n',
+  } = {},
+) {
+  const pDir = join(ws, CREATED_PLUGINS_DIR, id)
+  mkdirSync(pDir, { recursive: true })
+  const oldPkg = `@dsh-local/view-${id}`
+  writeFileSync(
+    join(pDir, 'package.json'),
+    JSON.stringify(
+      {
+        name: oldPkg,
+        version: '0.1.0',
+        private: true,
+        type: 'module',
+        exports: { '.': './index.js', './client': './client.js' },
+        dsh: {
+          bundle: { patch: './cordis.patch.yml' },
+          client: { platform: 'web', immediately: true, inject: [] },
         },
-        null,
-        2,
-      ) + '\n',
-    )
-    writeFileSync(
-      join(pDir, 'cordis.patch.yml'),
-      `- insert:\n    - id: ${oldPkg}:main\n      name: '${oldPkg}'\n`,
-    )
-    writeFileSync(join(pDir, 'index.js'), 'export function apply() {}\n')
-    const clientCode = `window.__ModuleLoader__.load({ id: '${oldPkg}', factory(req) { const storageKey = '${oldPkg}:state'; return { inject: [], apply() { return storageKey } } } })\n`
-    writeFileSync(join(pDir, 'client.js'), clientCode)
-    if (withSrcClient) {
-      mkdirSync(join(pDir, 'src'), { recursive: true })
-      writeFileSync(join(pDir, 'src', 'client.js'), clientCode)
-    }
-    // Seed secret file that MUST be excluded during graduation
-    writeFileSync(join(pDir, '.env.local'), 'SECRET=should-not-copy\n')
-    return { pDir, oldPkg }
+        ...extraPkg,
+      },
+      null,
+      2,
+    ) + '\n',
+  )
+  writeFileSync(
+    join(pDir, 'cordis.patch.yml'),
+    patchYaml ?? `- insert:\n    - id: ${oldPkg}:main\n      name: '${oldPkg}'\n`,
+  )
+  writeFileSync(join(pDir, 'index.js'), indexJs)
+  const clientCode = `window.__ModuleLoader__.load({ id: '${oldPkg}', factory(req) { const storageKey = '${oldPkg}:state'; return { inject: [], apply() { return storageKey } } } })\n`
+  writeFileSync(join(pDir, 'client.js'), clientCode)
+  if (withSrcClient) {
+    mkdirSync(join(pDir, 'src'), { recursive: true })
+    writeFileSync(join(pDir, 'src', 'client.js'), clientCode)
   }
+  if (withLegacyE2e) {
+    writeFileSync(join(pDir, 'e2e.config.mjs'), 'export default { plugin: "." }\n')
+  }
+  // Seed secret file that MUST be excluded during graduation
+  writeFileSync(join(pDir, '.env.local'), 'SECRET=should-not-copy\n')
+  return { pDir, oldPkg }
+}
 
+describe('Graduate workflow: exporting .dsh-created-plugins prototypes safely', () => {
   it('discovers prototypes, migrates structured identities, flags unresolved references, and preserves original', async () => {
     await withTempDir('tc-grad-', (ws) => {
       const { pDir, oldPkg } = seedPrototype(ws, 'board-42')
@@ -245,6 +262,201 @@ describe('Graduate workflow: exporting .dsh-created-plugins prototypes safely', 
         false,
         'Agent tool must stay strictly read-only',
       )
+    })
+  })
+})
+
+function seedRichPrototype(ws, id, { withLegacyE2e = false } = {}) {
+  const oldPkg = `@dsh-local/view-${id}`
+  return seedPrototype(ws, id, {
+    withLegacyE2e,
+    extraPkg: {
+      description: `Prototype metadata referencing ${oldPkg}`,
+      scripts: { preflight: 'echo custom-preflight', dev: 'node index.js' },
+      devDependencies: { 'dsh-isolated-env': '^9.9.9', 'custom-dev-tool': '^1.2.3' },
+    },
+    patchYaml: [
+      '- insert:',
+      `    - id: ${oldPkg}:main`,
+      `      name: '${oldPkg}'`,
+      '      config:',
+      `        id: '${oldPkg}'`,
+      `        name: '${oldPkg}'`,
+      '        items:',
+      `          - id: '${oldPkg}:nested-item'`,
+      `            name: '${oldPkg}'`,
+      '',
+    ].join('\n'),
+    indexJs: `export const name = '${oldPkg}'\nexport function apply() {}\n`,
+  })
+}
+
+describe('Graduate conflict safety & YAML/scripts preservation (P1-1, P1-2, P1-3)', () => {
+  it('reports conflicts, throws on apply, and leaves existing non-package files byte-identical without --force (P1-1)', async () => {
+    await withTempDir('tc-grad-conflict-', (ws) => {
+      seedRichPrototype(ws, 'conflict-1')
+      const dest = join(ws, 'existing-dest')
+      mkdirSync(dest, { recursive: true })
+      const sentinelPatch = Buffer.from('# pre-existing cordis.patch.yml — MUST NOT CHANGE\n')
+      const sentinelClient = Buffer.from('// pre-existing client.js — MUST NOT CHANGE\n')
+      writeFileSync(join(dest, 'cordis.patch.yml'), sentinelPatch)
+      writeFileSync(join(dest, 'client.js'), sentinelClient)
+      assert.equal(existsSync(join(dest, 'package.json')), false)
+
+      const plan = planGraduate({
+        prototypeId: 'conflict-1',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-grad-conflict',
+      })
+      assert.equal(plan.ok, false)
+      assert.ok(plan.conflicts.some((c) => c.path === 'cordis.patch.yml'))
+      assert.ok(plan.conflicts.some((c) => c.path === 'client.js'))
+
+      assert.throws(
+        () =>
+          applyGraduate({
+            prototypeId: 'conflict-1',
+            workspaceDir: ws,
+            targetDir: dest,
+            name: 'dsh-grad-conflict',
+          }),
+        /conflict/,
+      )
+      assert.equal(existsSync(join(dest, 'package.json')), false)
+      assert.equal(Buffer.compare(readFileSync(join(dest, 'cordis.patch.yml')), sentinelPatch), 0)
+      assert.equal(Buffer.compare(readFileSync(join(dest, 'client.js')), sentinelClient), 0)
+
+      // Even direct applyProjectPlan with empty conflicts refuses to overwrite existing files without force
+      const direct = applyProjectPlan(
+        {
+          ok: true,
+          kind: 'graduate',
+          target: dest,
+          conflicts: [],
+          _writes: [{ path: 'client.js', operation: 'merge', content: '// overwritten\n' }],
+        },
+        { dryRun: false, force: false },
+      )
+      assert.deepEqual(direct.writtenFiles, [])
+      assert.deepEqual(direct.preservedFiles, ['client.js'])
+      assert.equal(Buffer.compare(readFileSync(join(dest, 'client.js')), sentinelClient), 0)
+    })
+  })
+
+  it('preserves scripts/devDependencies, keeps YAML config untouched, and flags residual refs in package.json, patch, and index.js (P1-2 & P1-3)', async () => {
+    await withTempDir('tc-grad-preserve-', (ws) => {
+      const { oldPkg } = seedRichPrototype(ws, 'nested-2')
+      const dest = join(ws, 'dsh-nested-out')
+
+      const plan = planGraduate({
+        prototypeId: 'nested-2',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-nested-out',
+        profile: 'minimal',
+      })
+      assert.equal(plan.ok, true)
+      assert.equal(plan.preservedScripts.preflight, 'echo custom-preflight')
+      assert.equal(plan.preservedDevDependencies['dsh-isolated-env'], '^9.9.9')
+
+      const unresolvedFiles = new Set(plan.unresolvedReferences.map((u) => u.file))
+      assert.ok(unresolvedFiles.has('package.json'), 'must report residual old ref in package.json')
+      assert.ok(
+        unresolvedFiles.has('cordis.patch.yml'),
+        'must report residual old ref in cordis.patch.yml config:',
+      )
+      assert.ok(unresolvedFiles.has('index.js'), 'must report residual old ref in index.js')
+      assert.ok(plan.unresolvedReferences.every((u) => u.token === oldPkg))
+
+      applyGraduate({
+        prototypeId: 'nested-2',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-nested-out',
+        profile: 'minimal',
+      })
+
+      const pkg = JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8'))
+      assert.equal(pkg.name, 'dsh-nested-out')
+      assert.equal(pkg.scripts.preflight, 'echo custom-preflight')
+      assert.equal(pkg.scripts.dev, 'node index.js')
+      assert.ok(pkg.scripts['check:publish'])
+      assert.equal(pkg.devDependencies['dsh-isolated-env'], '^9.9.9')
+      assert.equal(pkg.devDependencies['custom-dev-tool'], '^1.2.3')
+      assert.ok(pkg.devDependencies['dsh-plugin-publish-check'])
+
+      const patch = readFileSync(join(dest, 'cordis.patch.yml'), 'utf8')
+      assert.ok(patch.includes('- id: dsh-nested-out:main'))
+      assert.ok(patch.includes("      name: 'dsh-nested-out'"))
+      // Nested config fields (map keys and list items) must NOT be rewritten
+      assert.ok(patch.includes("        id: '@dsh-local/view-nested-2'"))
+      assert.ok(patch.includes("        name: '@dsh-local/view-nested-2'"))
+      assert.ok(patch.includes("          - id: '@dsh-local/view-nested-2:nested-item'"))
+      assert.ok(patch.includes("            name: '@dsh-local/view-nested-2'"))
+    })
+  })
+})
+
+describe('Legacy E2E config preservation & recommendedCommand fidelity (P1-4 & P2-4)', () => {
+  it('points test:e2e & bench to legacy e2e.config.mjs on init/graduate and preserves --id/--slot/--source in recommendedCommand (P1-4 & P2-4)', async () => {
+    await withTempDir('tc-legacy-e2e-', (ws) => {
+      // 1. init --profile e2e with legacy e2e.config.mjs
+      const initDir = join(ws, 'legacy-init')
+      mkdirSync(initDir, { recursive: true })
+      writeFileSync(
+        join(initDir, 'package.json'),
+        JSON.stringify({ name: 'dsh-legacy-init', version: '0.1.0' }) + '\n',
+      )
+      writeFileSync(join(initDir, 'e2e.config.mjs'), 'export default { plugin: "." }\n')
+      assert.equal(resolveEffectiveE2eConfigName(initDir), 'e2e.config.mjs')
+
+      applyTierBootstrap({ dir: initDir, profile: 'e2e' })
+      const initPkg = JSON.parse(readFileSync(join(initDir, 'package.json'), 'utf8'))
+      assert.equal(initPkg.scripts['test:e2e'], 'dsh-plugin-e2e run --config e2e.config.mjs')
+      assert.equal(initPkg.scripts.bench, 'dsh-plugin-bench run --config ./e2e.config.mjs --runs 5')
+      assert.equal(existsSync(join(initDir, 'dsh-e2e.config.mjs')), false)
+
+      // 2. graduate --profile e2e with legacy e2e.config.mjs & --source recommendedCommand
+      const { pDir } = seedRichPrototype(ws, 'legacy-grad', { withLegacyE2e: true })
+      const gradDest = join(ws, 'dsh-legacy-grad')
+      const gradPlan = planGraduate({
+        sourceDir: pDir,
+        targetDir: gradDest,
+        name: 'dsh-legacy-grad',
+        profile: 'e2e',
+      })
+      assert.ok(
+        gradPlan.recommendedCommand.includes(`--source ${JSON.stringify(pDir)}`),
+        `expected --source in recommendedCommand: ${gradPlan.recommendedCommand}`,
+      )
+      assert.match(gradPlan.recommendedCommand, /--name dsh-legacy-grad/)
+      assert.match(gradPlan.recommendedCommand, /--profile e2e/)
+
+      applyGraduate({
+        sourceDir: pDir,
+        targetDir: gradDest,
+        name: 'dsh-legacy-grad',
+        profile: 'e2e',
+      })
+      const gradPkg = JSON.parse(readFileSync(join(gradDest, 'package.json'), 'utf8'))
+      assert.equal(gradPkg.scripts['test:e2e'], 'dsh-plugin-e2e run --config e2e.config.mjs')
+      assert.equal(gradPkg.scripts.bench, 'dsh-plugin-bench run --config ./e2e.config.mjs --runs 5')
+      assert.equal(existsSync(join(gradDest, 'e2e.config.mjs')), true)
+      assert.equal(existsSync(join(gradDest, 'dsh-e2e.config.mjs')), false)
+
+      // 3. create recommendedCommand preserves --id and --slot
+      const createPlan = planCreate({
+        dir: join(ws, 'slot-demo'),
+        name: 'dsh-slot-demo',
+        template: 'ui-panel',
+        id: 'custom-slot-id',
+        slot: 'plugins.detail.section',
+        profile: 'e2e',
+      })
+      assert.match(createPlan.recommendedCommand, /--id custom-slot-id/)
+      assert.match(createPlan.recommendedCommand, /--slot plugins\.detail\.section/)
+      assert.match(createPlan.recommendedCommand, /--profile e2e/)
     })
   })
 })

@@ -5,6 +5,11 @@ export interface ToolchainPluginConfig {
   skills?: boolean
   tools?: boolean
   skillEntry?: string
+  ui?: boolean
+  connection?: boolean
+  allowedWorkspaces?: string[]
+  profileDir?: string | null
+  dshCli?: string | null
 }
 
 export function apply(ctx: unknown, config?: ToolchainPluginConfig): void
@@ -335,6 +340,7 @@ export interface AuditPackageResult {
   ok: boolean
   target: string
   mode: 'npm' | 'dir'
+  packageName: string | null
   version: string | null
   risk: SecurityRiskLevel
   unpackedBytes: number
@@ -428,6 +434,8 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<{
   dsh_toolchain_compat: Record<string, unknown>
   dsh_toolchain_preflight: Record<string, unknown>
   dsh_toolchain_audit_package: Record<string, unknown>
+  dsh_toolchain_project_plan: Record<string, unknown>
+  dsh_toolchain_verify_plan: Record<string, unknown>
 }>
 
 export function validateAuditRegistryUrl(rawUrl?: string | null, field?: string): string
@@ -525,34 +533,533 @@ export function registerToolchainTools(ctx: unknown): () => void
 
 export const CREATED_PLUGINS_DIR: string
 export const ISOLATION_BOUNDARY_NOTE: string
-export const VERIFY_STAGES: readonly ('static' | 'unit' | 'load' | 'e2e')[]
-export const VERIFY_STATUSES: readonly string[]
-export const CONNECTION_ROUTES: Readonly<Record<string, string>>
 
-export function getTierPackageSpec(profile?: BootstrapProfile): {
+export type VerifyStage = 'static' | 'unit' | 'load' | 'e2e'
+export type VerifyStatus =
+  | 'passed'
+  | 'partial'
+  | 'failed'
+  | 'warning'
+  | 'skipped'
+  | 'unsupported'
+  | 'unknown'
+  | 'cancelled'
+  | 'timed_out'
+
+export const VERIFY_STAGES: readonly VerifyStage[]
+export const VERIFY_STATUSES: readonly VerifyStatus[]
+export const CONNECTION_ROUTES: Readonly<{
+  overview: string
+  audit: string
+  inspectProject: string
+  prototypes: string
+  projectPlan: string
+  verifyPlan: string
+}>
+
+export interface KeyMapMergeResult {
+  merged: Record<string, string>
+  added: Record<string, string>
+  updated: Record<string, string>
+  skipped: Record<string, string>
+}
+
+export function resolveEffectiveE2eConfigName(dir?: string | null): 'dsh-e2e.config.mjs' | 'e2e.config.mjs'
+export function mergeKeyMap(
+  existing: Record<string, string> | null | undefined,
+  existingAlt: Record<string, string> | null | undefined,
+  desired: Record<string, string>,
+  options?: { force?: boolean },
+): KeyMapMergeResult
+export function getTierPackageSpec(
+  profile?: BootstrapProfile,
+  options?: { e2eConfigName?: string },
+): {
   profile: BootstrapProfile
+  e2eConfigName: string
   devDependencies: Record<string, string>
   scripts: Record<string, string>
 }
-export function planCreate(options?: Record<string, unknown>): Record<string, unknown>
-export function applyCreate(options?: Record<string, unknown>): Record<string, unknown>
-export function listCreatedPrototypes(options?: Record<string, unknown>): Record<string, unknown>
-export function planGraduate(options?: Record<string, unknown>): Record<string, unknown>
-export function applyGraduate(options?: Record<string, unknown>): Record<string, unknown>
+
+export interface ProjectFileChange {
+  path: string
+  operation: 'create' | 'merge' | 'preserve'
+  bytes: number
+  sha256?: string
+  note?: string
+}
+
+export interface ProjectDependencyChange {
+  name: string
+  version: string
+  section: 'dependencies' | 'devDependencies'
+  operation: 'add' | 'preserve' | 'update'
+}
+
+export interface ProjectPlanWarning {
+  code: string
+  detail: string
+}
+
+export interface ProjectPlanConflict {
+  path: string
+  reason: string
+}
+
+export interface UnresolvedIdentityReference {
+  file: string
+  line: number
+  token: string
+  snippet: string
+}
+
+export interface ProjectPlan {
+  ok: boolean
+  kind: 'create' | 'graduate' | 'init'
+  target: string
+  source: string | null
+  packageName: string
+  bundleId: string
+  profile: BootstrapProfile
+  files: ProjectFileChange[]
+  dependencies: ProjectDependencyChange[]
+  warnings: ProjectPlanWarning[]
+  conflicts: ProjectPlanConflict[]
+  unresolvedReferences: UnresolvedIdentityReference[]
+  nextSteps: string[]
+  recommendedCommand: string
+  template?: string
+  slot?: string | null
+  hasClient?: boolean
+  prototypeId?: string
+  oldPackageName?: string | null
+  rowIdMap?: Record<string, string>
+  sourceComplete?: boolean | 'unknown'
+  buildReproducible?: boolean | 'unknown'
+  originalPrototypePreserved?: boolean
+  liveProfileUnchanged?: boolean
+  publishingDisabled?: boolean
+  preservedScripts?: Record<string, string>
+  preservedDevDependencies?: Record<string, string>
+}
+
+export interface ProjectPlanApplyResult extends ProjectPlan {
+  dryRun: boolean
+  applied: boolean
+  writtenFiles?: string[]
+  preservedFiles?: string[]
+  verifiedCount?: number
+}
+
+export interface PrototypeInfo {
+  id: string
+  dir?: string
+  valid: boolean
+  packageName: string | null
+  version: string | null
+  description: string | null
+  isReservedLocalName: boolean
+  hasPatch: boolean
+  hasHostEntry: boolean
+  hasClientEntry: boolean
+  sourceComplete: boolean | 'unknown'
+  buildReproducible: boolean | 'unknown'
+}
+
+export interface PrototypeListingResult {
+  workspaceDir: string
+  prototypesRoot: string
+  exists: boolean
+  prototypes: PrototypeInfo[]
+}
+
+export interface CreateProjectOptions {
+  dir?: string
+  name?: string
+  template?: 'host-tool' | 'ui-panel' | 'fullstack'
+  id?: string
+  slot?: string
+  profile?: BootstrapProfile
+  dryRun?: boolean
+  force?: boolean
+  baseCwd?: string | null
+}
+
+export interface GraduateProjectOptions {
+  prototypeId?: string
+  sourceDir?: string
+  workspaceDir?: string
+  targetDir?: string
+  name?: string
+  profile?: BootstrapProfile
+  dryRun?: boolean
+  force?: boolean
+  baseCwd?: string | null
+}
+
+export function planCreate(options?: CreateProjectOptions): ProjectPlan
+export function applyCreate(options?: CreateProjectOptions): ProjectPlanApplyResult
+export function listCreatedPrototypes(options?: {
+  workspaceDir?: string
+  baseCwd?: string | null
+}): PrototypeListingResult
+export function planGraduate(options?: GraduateProjectOptions): ProjectPlan
+export function applyGraduate(options?: GraduateProjectOptions): ProjectPlanApplyResult
 export function applyProjectPlan(
-  plan: Record<string, unknown>,
+  plan: ProjectPlan,
   options?: { dryRun?: boolean; force?: boolean },
-): Record<string, unknown>
-export function toPublicProjectPlan<T extends Record<string, unknown>>(plan: T): Omit<T, '_writes'>
+): ProjectPlanApplyResult
+export function toPublicProjectPlan<T extends ProjectPlan>(plan: T): Omit<T, '_writes'>
 export function validatePackageName(name: string): string
+
+export interface DeclaredCompatResult {
+  status: 'passed' | 'failed' | 'warning' | 'unknown'
+  enginesDsh: string | null
+  runtimeVersion: string | null
+  detail: string
+}
+
+export interface E2eCliResolution {
+  resolvable: boolean
+  binPath: string | null
+  source: 'target-workspace' | 'toolchain-env' | 'missing'
+}
+
+export interface VerifyPlan {
+  ok: boolean
+  mode?: 'plan'
+  resolvedDir: string
+  pluginName: string | null
+  pluginVersion: string | null
+  requestedStages: VerifyStage[]
+  executesTargetCode: boolean
+  isolationBoundaryNote: string
+  stages: {
+    static: {
+      stage: 'static'
+      level: 'V0'
+      requested: boolean
+      executesTargetCode: false
+      ready: boolean
+      reason: string
+    }
+    unit: {
+      stage: 'unit'
+      level: 'V1'
+      requested: boolean
+      executesTargetCode: true
+      ready: boolean
+      testFileCount: number
+      testFiles: string[]
+      reason: string
+    }
+    load: {
+      stage: 'load'
+      level: 'V2'
+      requested: boolean
+      executesTargetCode: true
+      ready: boolean
+      isolatedEnvAvailable: boolean
+      isolatedEnvSource: string
+      dshCliAvailable: boolean
+      dshCli?: string | null
+      reason: string
+    }
+    e2e: {
+      stage: 'e2e'
+      level: 'V3'
+      requested: boolean
+      executesTargetCode: true
+      ready: boolean
+      e2eConfig: string | null
+      e2ePackageAvailable: boolean
+      reason: string
+    }
+  }
+  warnings: string[]
+  recommendedCommands: {
+    static: string
+    unitAndLoad: string
+    e2e: string
+  }
+}
+
+export interface VerifyStaticStageResult {
+  stage: 'static'
+  level: 'V0'
+  status: VerifyStatus
+  durationMs: number
+  structure: {
+    status: 'passed' | 'failed'
+    issues: string[]
+    manifest: PluginManifestInspection
+  }
+  declaredCompat: DeclaredCompatResult
+  publishCheck: {
+    status: VerifyStatus
+    privateRepo: boolean
+    errorCount: number
+    warningCount: number
+    errors: string[]
+    warnings: string[]
+  }
+  preflight: {
+    status: 'passed' | 'failed' | 'skipped'
+    checked: boolean
+    problemCount: number
+    problems: PreflightProblem[]
+  }
+}
+
+export interface VerifyUnitStageResult {
+  stage: 'unit'
+  level: 'V1'
+  status: VerifyStatus
+  durationMs: number
+  exitCode?: number | null
+  testFiles: string[]
+  detail: string
+  output: string
+  truncated: boolean
+}
+
+export interface VerifyLoadStageResult {
+  stage: 'load'
+  level: 'V2'
+  status: VerifyStatus
+  durationMs: number
+  layers: {
+    runtime: { status: VerifyStatus; detail: string }
+    plugin: {
+      status: VerifyStatus
+      bundleDiscovered: boolean
+      expectedRowFound: boolean | 'unknown'
+      hostImported?: boolean
+      hostActivated: boolean
+      disposedCleanly?: boolean
+      clientActivationInspected?: boolean
+      registeredTools?: string[]
+      registeredSkillProviders?: string[]
+      registeredRoutes?: string[]
+      profileCheck?: {
+        status: VerifyStatus
+        diagnoseIssueCount?: number
+        diagnoseIssues?: string[]
+        dumpExitCode?: number | null
+        expectedRowFound?: boolean | 'unknown'
+        detail: string
+      }
+      issues?: string[]
+      error?: string | null
+    }
+    behavior: { status: VerifyStatus; detail: string }
+  }
+  cleanup: { status: VerifyStatus; detail: string }
+}
+
+export interface VerifyE2eStageResult {
+  stage: 'e2e'
+  level: 'V3'
+  status: VerifyStatus
+  durationMs: number
+  exitCode?: number | null
+  configFile?: string
+  detail: string
+  output: string
+  truncated: boolean
+}
+
+export interface VerifyReport {
+  ok: boolean
+  status: VerifyStatus
+  resolvedDir: string
+  stagesRequested: VerifyStage[]
+  executesTargetCode: boolean
+  isolationBoundaryNote: string
+  durationMs: number
+  results: {
+    static?: VerifyStaticStageResult
+    unit?: VerifyUnitStageResult
+    load?: VerifyLoadStageResult
+    e2e?: VerifyE2eStageResult
+  }
+}
+
+export function resolveE2eCliBin(targetDir: string): E2eCliResolution
 export function evaluatePluginDeclaredCompat(
   pluginDir: string,
   runtimeVersion: string | null,
-): Record<string, unknown>
-export function planVerification(options?: Record<string, unknown>): Record<string, unknown>
-export function runVerify(options?: Record<string, unknown>): Promise<Record<string, unknown>>
-export function createToolchainService(options?: Record<string, unknown>): Record<string, unknown>
-export function registerConnectionRoutes(ctx: unknown, service: Record<string, unknown>): () => void
+): DeclaredCompatResult
+export function planVerification(options?: {
+  dir?: string
+  baseCwd?: string | null
+  stages?: VerifyStage[]
+  dshCli?: string | null
+}): VerifyPlan
+export function runVerify(options: {
+  dir?: string
+  baseCwd?: string | null
+  stages?: VerifyStage[]
+  planOnly: true
+  dshCli?: string | null
+  timeoutMs?: number
+  signal?: AbortSignal
+}): Promise<VerifyPlan>
+export function runVerify(options?: {
+  dir?: string
+  baseCwd?: string | null
+  stages?: VerifyStage[]
+  planOnly?: false
+  dshCli?: string | null
+  timeoutMs?: number
+  signal?: AbortSignal
+}): Promise<VerifyReport>
+export function runVerify(options?: {
+  dir?: string
+  baseCwd?: string | null
+  stages?: VerifyStage[]
+  planOnly?: boolean
+  dshCli?: string | null
+  timeoutMs?: number
+  signal?: AbortSignal
+}): Promise<VerifyPlan | VerifyReport>
+
+export interface ServiceAuditEnvelope {
+  ok: boolean
+  source: 'local' | 'registry'
+  packageName: string | null
+  resolvedVersion: string | null
+  resolvedSpec: string
+  networkUsed: boolean
+  targetCodeExecuted: false
+  dependencyScanComplete: boolean | null
+  risk: 'clean' | 'review' | 'native_code' | 'incomplete' | 'error'
+  fileCount: number
+  unpackedBytes: number
+  nativeBinaryCount: number
+  disguisedBinaryCount: number
+  wasmCount: number
+  findingCount: number
+  findings: AuditFindingItem[]
+  publishErrors: string[]
+  publishWarnings: string[]
+  transitiveInstallScripts: AuditTransitiveInstallScriptsReport | null
+  summary: string
+  auditedAt: string
+}
+
+export interface ServiceOverview {
+  ok: true
+  workspaces: Array<{
+    workspaceId: string
+    label: string
+    hasCreatedPrototypes: boolean
+  }>
+  projects: Array<{
+    projectId: string
+    workspaceId: string
+    label: string
+    name: string
+    version: string | null
+    isDshBundle: boolean
+  }>
+  recentReports: Array<{
+    kind: 'audit' | 'project'
+    label: string
+    risk: string
+    ok: boolean
+    source: string
+    auditedAt: string
+  }>
+  cachedPackages: string[]
+}
+
+export interface ServiceProjectInspection {
+  ok: boolean
+  projectId: string
+  label: string
+  name: string | null
+  version: string | null
+  targetCodeExecuted: false
+  checks: {
+    structure: {
+      status: 'passed' | 'failed'
+      issues: string[]
+      hasBundlePatch: boolean
+      hasClient: boolean
+    }
+    declaredCompat: DeclaredCompatResult
+    releaseReadiness: {
+      status: VerifyStatus
+      privateRepo: boolean
+      errorCount: number
+      warningCount: number
+      errors: string[]
+      warnings: string[]
+    }
+    preflight: {
+      status: 'passed' | 'failed' | 'skipped'
+      problemCount: number
+      problems: PreflightProblem[]
+    }
+    verification: {
+      status: 'skipped'
+      unitTestCount: number
+      loadReady: boolean
+      recommendedCommand: string
+    }
+  }
+  checkedAt: string
+}
+
+export interface ToolchainServiceOptions {
+  allowedWorkspaces?: string[]
+  profileDir?: string | null
+  dshCli?: string | null
+  getAuthorizedWorkspaces?: (() => string[]) | null
+  fetchImpl?: typeof fetch | null
+  registry?: string | null
+}
+
+export interface ToolchainService {
+  getOverview(): ServiceOverview
+  getCachedAudit(packageName: string): ServiceAuditEnvelope | null
+  auditPackage(options?: {
+    packageSpec?: string
+    bundleName?: string
+    depsTree?: boolean
+    timeoutMs?: number
+    signal?: AbortSignal
+  }): Promise<ServiceAuditEnvelope>
+  inspectProject(options?: {
+    projectId: string
+    signal?: AbortSignal
+  }): Promise<ServiceProjectInspection>
+  listPrototypes(options?: { workspaceId: string }): {
+    ok: true
+    workspaceId: string
+    workspaceLabel: string
+    exists: boolean
+    prototypes: Array<Omit<PrototypeInfo, 'dir'>>
+  }
+  planProject(params?: {
+    action: 'create' | 'graduate' | 'init'
+    workspaceId?: string
+    projectId?: string
+    name?: string
+    template?: 'host-tool' | 'ui-panel' | 'fullstack'
+    prototypeId?: string
+    targetName?: string
+    profile?: BootstrapProfile
+  }): ProjectPlan | (TierBootstrapResult & { ok: true; kind: 'init'; projectId: string; target: string })
+  planVerification(options?: {
+    projectId: string
+    stages?: VerifyStage[]
+  }): VerifyPlan & { projectId: string; label: string }
+}
+
+export function createToolchainService(options?: ToolchainServiceOptions): ToolchainService
+export function registerConnectionRoutes(ctx: unknown, service: ToolchainService): () => void
 
 export function collectRepro(options?: {
   out?: string

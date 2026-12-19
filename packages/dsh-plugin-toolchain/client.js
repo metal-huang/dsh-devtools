@@ -729,11 +729,12 @@ window.__ModuleLoader__.load({
 
     function PluginDetailAuditSection(props) {
       const subject = props && props.subject
-      // `item` subjects have no `pkg`; render null cleanly.
-      if (!subject || (subject.kind !== 'bundle' && subject.kind !== 'row') || !subject.pkg?.name) {
-        return null
-      }
-      const pkg = subject.pkg
+      const pkg =
+        subject && (subject.kind === 'bundle' || subject.kind === 'row') && subject.pkg?.name
+          ? subject.pkg
+          : null
+      const pkgName = pkg ? pkg.name : ''
+      const pkgVersion = pkg && typeof pkg.version === 'string' ? pkg.version : ''
       const t = props && typeof props.t === 'function' ? props.t : (k) => FALLBACK_EN[k] || k
       const [report, setReport] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
@@ -742,17 +743,26 @@ window.__ModuleLoader__.load({
 
       // Read cached report only; zero network or disk scan on browse.
       React.useEffect(() => {
+        if (!pkgName) return undefined
         const ac = new AbortController()
         abortRef.current = ac
         setReport(null)
         setErr(null)
-        postJson(ROUTES.overview, { cachedPackage: pkg.name }, ac.signal)
+        postJson(ROUTES.overview, { cachedPackage: pkgName }, ac.signal)
           .then((data) => {
-            if (data?.cachedAudit) setReport(data.cachedAudit)
+            const cached = data?.cachedAudit
+            if (!cached) return
+            if (pkgVersion && cached.resolvedVersion && cached.resolvedVersion !== pkgVersion) {
+              return
+            }
+            setReport(cached)
           })
           .catch(() => {})
         return () => ac.abort()
-      }, [pkg.name])
+      }, [pkgName, pkgVersion])
+
+      // `item` subjects have no `pkg`; render null cleanly after unconditional hooks.
+      if (!pkg) return null
 
       const triggerScan = () => {
         if (busy) return

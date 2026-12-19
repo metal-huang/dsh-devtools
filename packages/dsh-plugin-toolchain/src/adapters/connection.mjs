@@ -101,11 +101,11 @@ export function registerConnectionRoutes(ctx, service) {
     {
       path: CONNECTION_ROUTES.overview,
       handler: wrapStatic(['cachedPackage'], (body) => {
-        const base = service.getOverview()
-        if (body.cachedPackage) {
-          return { ...base, cachedAudit: service.getCachedAudit(body.cachedPackage) }
+        // Detail-page browse only checks in-memory cache; never triggers workspace directory scans.
+        if (typeof body.cachedPackage === 'string' && body.cachedPackage.trim()) {
+          return { ok: true, cachedAudit: service.getCachedAudit(body.cachedPackage) }
         }
-        return base
+        return service.getOverview()
       }),
     },
     {

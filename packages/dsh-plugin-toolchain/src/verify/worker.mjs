@@ -15,6 +15,7 @@ import {
   discoverUnitTestFiles,
   evaluatePluginDeclaredCompat,
   findE2eConfigFile,
+  resolveE2eCliBin,
   summarizeReleaseReadiness,
 } from './plan.mjs'
 
@@ -254,17 +255,19 @@ async function probeHostActivation(targetDir, pkg) {
     }
     await mod.apply(spyCtx, {})
     let disposedCleanly = true
+    let disposeError = null
     for (const d of disposers) {
       try {
         await d()
-      } catch {
+      } catch (err) {
         disposedCleanly = false
+        if (!disposeError) disposeError = err?.message || String(err)
       }
     }
     return {
       hostImported: true,
       hostActivated: true,
-      error: null,
+      error: disposeError ? `Host disposer failed: ${disposeError}` : null,
       registeredTools,
       registeredSkillProviders,
       registeredRoutes,
@@ -350,28 +353,32 @@ function buildUnsupportedRuntimeProbe(reason, profileReason) {
   }
 }
 
-function evaluateDumpProbeResult(diag, dumpRes) {
+function evaluateDumpProbeResult(diag, dumpRes, pkgName) {
   const dumpCombined = [dumpRes.stdout, dumpRes.stderr].filter(Boolean).join('\n')
   const hasFatalError =
     /\b(SyntaxError|ReferenceError|TypeError|ERR_MODULE_NOT_FOUND|Cannot find module)\b/.test(
       dumpCombined,
     )
-  const diagOk = diag.issues.length === 0 && !hasFatalError
+  const dumpOk = dumpRes.status === 0 && !hasFatalError
+  const diagOk = diag.issues.length === 0 && dumpOk
+  const expectedRowFound = dumpOk
+    ? Boolean(pkgName && dumpRes.stdout && dumpRes.stdout.includes(pkgName))
+    : 'unknown'
   const runtime = {
-    status: dumpRes.status === 0 ? 'passed' : 'warning',
-    detail:
-      dumpRes.status === 0
-        ? 'Temporary DSH_HOME created and `dsh --dump-config` succeeded'
-        : `Temporary DSH_HOME created; --dump-config exited ${dumpRes.status}`,
+    status: dumpOk ? 'passed' : 'failed',
+    detail: dumpOk
+      ? 'Temporary DSH_HOME created and `dsh --dump-config` succeeded'
+      : `Temporary DSH_HOME created, but \`dsh --dump-config\` exited ${dumpRes.status}`,
   }
   const profileCheck = {
     status: diagOk ? 'passed' : 'failed',
     diagnoseIssueCount: diag.issues.length,
     diagnoseIssues: diag.issues,
     dumpExitCode: dumpRes.status,
+    expectedRowFound,
     detail: diagOk
       ? 'Isolated profile recognized plugin bundle without load exceptions'
-      : `Isolated profile check reported issues (${diag.issues.length} diagnose issue(s))`,
+      : `Isolated profile check failed (${diag.issues.length} diagnose issue(s), dumpExitCode=${dumpRes.status})`,
   }
   return { runtime, profileCheck }
 }
@@ -404,7 +411,7 @@ async function runIsolatedRuntimeProbe({ targetDir, pkg, dshCli, deadlineMs }) {
       env: minimalWorkerEnv({ DSH_HOME: tempHome, DSH_AGENTS_HOME: join(tempHome, '.agents') }),
       replaceEnv: true,
     })
-    const evaluated = evaluateDumpProbeResult(diag, dumpRes)
+    const evaluated = evaluateDumpProbeResult(diag, dumpRes, pkg.name)
     runtime = evaluated.runtime
     profileCheck = evaluated.profileCheck
   } catch (err) {
@@ -489,7 +496,9 @@ function resolveLoadOverallStatus(pluginOk, runtimeProbe, behavior) {
   ) {
     return 'failed'
   }
-  return runtimeProbe.runtime.status === 'timed_out' ? 'timed_out' : 'passed'
+  if (runtimeProbe.runtime.status === 'timed_out') return 'timed_out'
+  if (runtimeProbe.runtime.status === 'unsupported') return 'partial'
+  return 'passed'
 }
 
 async function runLoadStage(targetDir, dshCli, deadlineMs, unitStageResult) {
@@ -502,9 +511,16 @@ async function runLoadStage(targetDir, dshCli, deadlineMs, unitStageResult) {
 
   const hostProbe = await probeHostActivation(targetDir, pkg)
   const runtimeProbe = await runIsolatedRuntimeProbe({ targetDir, pkg, dshCli, deadlineMs })
-  const pluginOk = hostProbe.hostActivated && runtimeProbe.profileCheck.status !== 'failed'
+  const pluginOk =
+    hostProbe.hostActivated &&
+    hostProbe.disposedCleanly &&
+    runtimeProbe.profileCheck.status !== 'failed'
   const behavior = evaluateBehaviorLayer(unitStageResult, hasPluginCapabilities(hostProbe, pkg))
   const overallStatus = resolveLoadOverallStatus(pluginOk, runtimeProbe, behavior)
+  const expectedRowFound =
+    runtimeProbe.profileCheck.expectedRowFound !== undefined
+      ? runtimeProbe.profileCheck.expectedRowFound
+      : 'unknown'
 
   return {
     stage: 'load',
@@ -516,7 +532,7 @@ async function runLoadStage(targetDir, dshCli, deadlineMs, unitStageResult) {
       plugin: {
         status: pluginOk ? 'passed' : 'failed',
         bundleDiscovered: Boolean(manifest.hasBundle && manifest.patchPath),
-        expectedRowFound: manifest.patchExists,
+        expectedRowFound,
         hostImported: hostProbe.hostImported,
         hostActivated: hostProbe.hostActivated,
         disposedCleanly: hostProbe.disposedCleanly,
@@ -547,15 +563,8 @@ async function runE2eStage(targetDir, deadlineMs) {
       truncated: false,
     }
   }
-  let binPath = null
-  try {
-    const req = createRequire(join(targetDir, 'package.json'))
-    const pkgPath = req.resolve('dsh-plugin-e2e/package.json')
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-    const relBin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.['dsh-plugin-e2e']
-    if (relBin) binPath = resolve(join(pkgPath, '..'), relBin)
-  } catch {}
-  if (!binPath || !existsSync(binPath)) {
+  const e2eCli = resolveE2eCliBin(targetDir)
+  if (!e2eCli.resolvable || !e2eCli.binPath) {
     return {
       stage: 'e2e',
       level: 'V3',
@@ -567,12 +576,16 @@ async function runE2eStage(targetDir, deadlineMs) {
     }
   }
   try {
-    const res = await runAsyncCommand(process.execPath, [binPath, 'run', '--config', cfgName], {
-      cwd: targetDir,
-      timeoutMs: Math.min(180000, remainingBudget(deadlineMs)),
-      env: minimalWorkerEnv(),
-      replaceEnv: true,
-    })
+    const res = await runAsyncCommand(
+      process.execPath,
+      [e2eCli.binPath, 'run', '--config', cfgName],
+      {
+        cwd: targetDir,
+        timeoutMs: Math.min(180000, remainingBudget(deadlineMs)),
+        env: minimalWorkerEnv(),
+        replaceEnv: true,
+      },
+    )
     const trimmed = trimLog([res.stdout, res.stderr].filter(Boolean).join('\n').trim())
     return {
       stage: 'e2e',
@@ -599,13 +612,17 @@ async function runE2eStage(targetDir, deadlineMs) {
   }
 }
 
-function summarizeOverallStatus(results) {
-  const statuses = Object.values(results).map((r) => r.status)
-  if (statuses.includes('failed')) return 'failed'
-  if (statuses.includes('timed_out')) return 'timed_out'
-  if (statuses.includes('cancelled')) return 'cancelled'
-  if (statuses.every((s) => s === 'skipped' || s === 'unsupported')) return 'unsupported'
-  if (statuses.includes('warning')) return 'warning'
+const INCOMPLETE_STAGE_STATUSES = new Set(['partial', 'skipped', 'unsupported', 'unknown'])
+
+function summarizeOverallStatus(results, requestedStages) {
+  const entries = requestedStages.map((s) => results[s]?.status).filter(Boolean)
+  if (entries.length === 0) return 'unsupported'
+  if (entries.includes('failed')) return 'failed'
+  if (entries.includes('timed_out')) return 'timed_out'
+  if (entries.includes('cancelled')) return 'cancelled'
+  if (entries.every((s) => s === 'skipped' || s === 'unsupported')) return 'unsupported'
+  if (entries.some((s) => INCOMPLETE_STAGE_STATUSES.has(s))) return 'partial'
+  if (entries.includes('warning')) return 'warning'
   return 'passed'
 }
 
@@ -635,7 +652,7 @@ export async function executeWorkerTask(task) {
     results.e2e = await runE2eStage(targetDir, deadlineMs)
   }
 
-  const overallStatus = summarizeOverallStatus(results)
+  const overallStatus = summarizeOverallStatus(results, stages)
   return {
     ok: overallStatus === 'passed',
     status: overallStatus,
@@ -648,7 +665,8 @@ export async function executeWorkerTask(task) {
   }
 }
 
-// Standalone child-process entry when spawned by coordinator.mjs
+// Standalone child-process entry when spawned by coordinator.mjs.
+// Prefers Node IPC channel so plugin stdout noise can never corrupt the structured JSON report.
 const isMain =
   process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
 if (isMain) {
@@ -657,6 +675,12 @@ if (isMain) {
   for await (const chunk of process.stdin) raw += chunk
   const task = JSON.parse(raw || '{}')
   const report = await executeWorkerTask(task)
-  process.stdout.write(JSON.stringify(report) + '\n')
+  if (typeof process.send === 'function') {
+    await new Promise((resolveSend) => {
+      process.send({ type: 'verify-report', report }, () => resolveSend())
+    })
+  } else {
+    process.stdout.write(JSON.stringify(report) + '\n')
+  }
   process.exit(report.ok ? 0 : 1)
 }

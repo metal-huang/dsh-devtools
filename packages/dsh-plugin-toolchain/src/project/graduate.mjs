@@ -12,6 +12,7 @@ import { normalizeBundleId } from 'dsh-plugin-scaffold-kit'
 import {
   BOOTSTRAP_PROFILES,
   getTierPackageSpec,
+  mergeKeyMap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
 } from '../bootstrap.mjs'
@@ -20,7 +21,6 @@ import {
   applyProjectPlan,
   assertValidProfile,
   buildFileChange,
-  checkDestPackageConflict,
   isSymlinkOrReparse,
   readFileTextSafe,
   toPublicProjectPlan,
@@ -164,39 +164,82 @@ function collectSourceFiles(rootDir, relPrefix = '') {
   return collected
 }
 
+function rewritePatchRowId(line, { oldPkgName, newBundleId, rowIdMap }) {
+  const idMatch = line.match(/^(\s*-?\s*id:\s*)(['"]?)([^\s'"#]+)\2(\s*(?:#.*)?)$/)
+  if (!idMatch) return null
+  const [, head, quote, oldId, tail] = idMatch
+  const oldPrefix = oldPkgName ? `${oldPkgName}:` : null
+  let nextId = oldId
+  if (oldPrefix && oldId.startsWith(oldPrefix)) {
+    nextId = `${newBundleId}:${oldId.slice(oldPrefix.length)}`
+  } else if (oldPkgName && oldId === oldPkgName) {
+    nextId = newBundleId
+  }
+  if (nextId !== oldId) rowIdMap[oldId] = nextId
+  return `${head}${quote}${nextId}${quote}${tail}`
+}
+
+function rewritePatchRowName(line, { oldPkgName, newPkgName }) {
+  if (!oldPkgName) return line
+  const nameMatch = line.match(/^(\s*-?\s*name:\s*)(['"]?)([^\s'"#]+)\2(\s*(?:#.*)?)$/)
+  if (!nameMatch) return line
+  const [, head, quote, oldMod, tail] = nameMatch
+  const q = quote || "'"
+  if (oldMod === oldPkgName) return `${head}${q}${newPkgName}${q}${tail}`
+  if (oldMod.startsWith(`${oldPkgName}/`)) {
+    return `${head}${q}${newPkgName}${oldMod.slice(oldPkgName.length)}${q}${tail}`
+  }
+  return line
+}
+
+function rewritePatchRowField(line, ctx) {
+  const rewrittenId = rewritePatchRowId(line, ctx)
+  return rewrittenId !== null ? rewrittenId : rewritePatchRowName(line, ctx)
+}
+
+/**
+ * 结构化迁移 cordis.patch.yml 中的 `- insert:` 插件行身份（id / name）。
+ * 严禁修改嵌套 `config:` 业务配置键（含嵌套对象与数组项）；未迁移或位于其他位置的旧引用交由残余扫描器显式报告。
+ */
 function migrateCordisPatch(rawYaml, oldPkgName, newPkgName, newBundleId) {
   const rowIdMap = {}
   const lines = rawYaml.split(/\r?\n/)
-  const oldPrefix = oldPkgName ? `${oldPkgName}:` : null
+  let insertIndent = null
+  let rowDashIndent = null
+  let rowFieldIndent = null
+  const ctx = { oldPkgName, newPkgName, newBundleId, rowIdMap }
   const updatedLines = lines.map((line) => {
-    // 1. Structurally update `id: <oldRowId>`
-    const idMatch = line.match(/^(\s*-?\s*id:\s*)(['"]?)([^\s'"]+)\2(\s*)$/)
-    if (idMatch) {
-      const [, head, quote, oldId, tail] = idMatch
-      let nextId = oldId
-      if (oldPrefix && oldId.startsWith(oldPrefix)) {
-        nextId = `${newBundleId}:${oldId.slice(oldPrefix.length)}`
-      } else if (oldPkgName && oldId === oldPkgName) {
-        nextId = newBundleId
-      }
-      if (nextId !== oldId) rowIdMap[oldId] = nextId
-      return `${head}${quote}${nextId}${quote}${tail}`
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) return line
+    const indent = line.length - line.trimStart().length
+    if (/^-\s*insert:\s*(?:#.*)?$/.test(trimmed)) {
+      insertIndent = indent
+      rowDashIndent = null
+      rowFieldIndent = null
+      return line
     }
-    // 2. Structurally update `name: '<oldPkgName>'` or `name: '<oldPkgName>/subpath'`
-    if (oldPkgName) {
-      const nameMatch = line.match(/^(\s*-?\s*name:\s*)(['"]?)([^\s'"]+)\2(\s*)$/)
-      if (nameMatch) {
-        const [, head, quote, oldMod, tail] = nameMatch
-        if (oldMod === oldPkgName) {
-          return `${head}${quote || "'"}${newPkgName}${quote || "'"}${tail}`
-        }
-        if (oldMod.startsWith(`${oldPkgName}/`)) {
-          const suffix = oldMod.slice(oldPkgName.length)
-          return `${head}${quote || "'"}${newPkgName}${suffix}${quote || "'"}${tail}`
-        }
-      }
+    if (insertIndent !== null && indent <= insertIndent && trimmed.startsWith('-')) {
+      insertIndent = null
+      rowDashIndent = null
+      rowFieldIndent = null
+      return line
     }
-    return line
+    if (insertIndent === null) return line
+    const dashMatch = /^(\s*-\s+)/.exec(line)
+    if (dashMatch) {
+      if (rowDashIndent === null) {
+        rowDashIndent = indent
+        rowFieldIndent = dashMatch[1].length
+      } else if (indent > rowDashIndent) {
+        return line
+      }
+      return rewritePatchRowField(line, ctx)
+    }
+    if (rowFieldIndent === null && /^\s*(?:id|name):/.test(line)) {
+      rowFieldIndent = indent
+    }
+    if (rowFieldIndent !== null && indent > rowFieldIndent) return line
+    return rewritePatchRowField(line, ctx)
   })
   return { content: updatedLines.join('\n'), rowIdMap }
 }
@@ -234,39 +277,46 @@ function scanUnresolvedReferences(relPath, text, needles) {
   return hits
 }
 
-function buildGraduatedPackageJson(oldPkg, newName, profile) {
-  const tierSpec = getTierPackageSpec(profile)
-  const scripts = {
-    ...(oldPkg.scripts || {}),
-    ...tierSpec.scripts,
-  }
-  const devDependencies = {
-    ...(oldPkg.devDependencies || {}),
-    ...tierSpec.devDependencies,
-  }
+function buildGraduatedPackageJson(
+  oldPkg,
+  newName,
+  profile,
+  { e2eConfigName, force = false } = {},
+) {
+  const tierSpec = getTierPackageSpec(profile, { e2eConfigName })
+  const scriptMerge = mergeKeyMap(oldPkg.scripts, null, tierSpec.scripts, { force })
+  const devDepMerge = mergeKeyMap(
+    oldPkg.devDependencies,
+    oldPkg.dependencies,
+    tierSpec.devDependencies,
+    { force },
+  )
   const next = {
     ...oldPkg,
     name: newName,
     private: true,
-    scripts: Object.fromEntries(
-      Object.keys(scripts)
-        .sort()
-        .map((k) => [k, scripts[k]]),
-    ),
-    devDependencies: Object.fromEntries(
-      Object.keys(devDependencies)
-        .sort()
-        .map((k) => [k, devDependencies[k]]),
-    ),
+    scripts: scriptMerge.merged,
+    devDependencies: devDepMerge.merged,
   }
-  return {
-    content: JSON.stringify(next, null, 2) + '\n',
-    dependencies: Object.entries(next.devDependencies).map(([name, version]) => ({
+  const dependencies = [
+    ...Object.entries(devDepMerge.added).map(([name, version]) => ({
       name,
       version,
       section: 'devDependencies',
       operation: 'add',
     })),
+    ...Object.entries(devDepMerge.skipped).map(([name, version]) => ({
+      name,
+      version,
+      section: 'devDependencies',
+      operation: 'preserve',
+    })),
+  ]
+  return {
+    content: JSON.stringify(next, null, 2) + '\n',
+    dependencies,
+    preservedScripts: scriptMerge.skipped,
+    preservedDevDependencies: devDepMerge.skipped,
   }
 }
 
@@ -329,18 +379,21 @@ function resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd 
 }
 
 function migratePrototypeFile(sf, { pkgBuilt, migratedPatch, oldPkgName, newPkgName, needles }) {
+  const scanResidual = (text) =>
+    needles.length > 0 ? scanUnresolvedReferences(sf.rel, text, needles) : []
+
   if (sf.rel === 'package.json') {
     return {
       write: { path: sf.rel, operation: 'merge', content: pkgBuilt.content },
       file: buildFileChange({ path: sf.rel, operation: 'merge', content: pkgBuilt.content }),
-      unresolved: [],
+      unresolved: scanResidual(pkgBuilt.content),
     }
   }
   if (sf.rel === 'cordis.patch.yml' && migratedPatch) {
     return {
       write: { path: sf.rel, operation: 'merge', content: migratedPatch.content },
       file: buildFileChange({ path: sf.rel, operation: 'merge', content: migratedPatch.content }),
-      unresolved: [],
+      unresolved: scanResidual(migratedPatch.content),
     }
   }
   const ext = extname(sf.rel).toLowerCase()
@@ -359,11 +412,10 @@ function migratePrototypeFile(sf, { pkgBuilt, migratedPatch, oldPkgName, newPkgN
     text = mod.content
     if (mod.changed) operation = 'merge'
   }
-  const unresolved = needles.length > 0 ? scanUnresolvedReferences(sf.rel, text, needles) : []
   return {
     write: { path: sf.rel, operation, content: text },
     file: buildFileChange({ path: sf.rel, operation, content: text }),
-    unresolved,
+    unresolved: scanResidual(text),
   }
 }
 
@@ -442,6 +494,34 @@ function prepareGraduateContext({
   return { resolvedSource, protoInfo, oldPkg, oldPkgName, newPkgName, newBundleId, destRoot }
 }
 
+function collectDestinationConflicts(destRoot, writes, force) {
+  if (force) return []
+  const conflicts = []
+  for (const w of writes) {
+    if (existsSync(join(destRoot, w.path))) {
+      conflicts.push({
+        path: w.path,
+        reason:
+          w.path === 'package.json'
+            ? 'Destination already contains an existing package.json (choose a clean directory or pass --force)'
+            : 'Destination file already exists (choose a clean directory or pass --force)',
+      })
+    }
+  }
+  return conflicts
+}
+
+function buildGraduateRecommendedCommand({
+  sourceDir,
+  resolvedSource,
+  newPkgName,
+  destRoot,
+  profile,
+}) {
+  const sourceArg = sourceDir ? `--source ${JSON.stringify(resolvedSource.dir)}` : resolvedSource.id
+  return `npx dsh-plugin-toolchain graduate ${sourceArg} --name ${newPkgName} --dir ${JSON.stringify(destRoot)} --profile ${profile}`
+}
+
 /**
  * 纯只读规划 `graduate`（零磁盘写入，不改原原型、不改真实 profile）。
  */
@@ -466,20 +546,22 @@ export function planGraduate({
       baseCwd,
     })
 
-  const conflicts = checkDestPackageConflict(
-    destRoot,
-    force,
-    'Destination already contains an existing package.json (choose a clean directory or pass --force)',
-  )
-
   const sourceFiles = collectSourceFiles(resolvedSource.dir)
   const existingRelSet = new Set(sourceFiles.map((f) => f.rel))
+  const e2eConfigName = existingRelSet.has('dsh-e2e.config.mjs')
+    ? 'dsh-e2e.config.mjs'
+    : existingRelSet.has('e2e.config.mjs')
+      ? 'e2e.config.mjs'
+      : 'dsh-e2e.config.mjs'
   const rawPatch = readFileTextSafe(join(resolvedSource.dir, 'cordis.patch.yml'))
   const migratedPatch =
     rawPatch !== null ? migrateCordisPatch(rawPatch, oldPkgName, newPkgName, newBundleId) : null
   const rowIdMap = migratedPatch ? migratedPatch.rowIdMap : {}
   const needles = [oldPkgName, ...Object.keys(rowIdMap)].filter(Boolean)
-  const pkgBuilt = buildGraduatedPackageJson(oldPkg, newPkgName, profile)
+  const pkgBuilt = buildGraduatedPackageJson(oldPkg, newPkgName, profile, {
+    e2eConfigName,
+    force,
+  })
 
   const writes = []
   const files = []
@@ -507,6 +589,7 @@ export function planGraduate({
     files,
   })
 
+  const conflicts = collectDestinationConflicts(destRoot, writes, force)
   const warnings = buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences)
   return {
     ok: conflicts.length === 0,
@@ -526,6 +609,8 @@ export function planGraduate({
     publishingDisabled: true,
     files,
     dependencies: pkgBuilt.dependencies,
+    preservedScripts: pkgBuilt.preservedScripts,
+    preservedDevDependencies: pkgBuilt.preservedDevDependencies,
     warnings,
     conflicts,
     unresolvedReferences,
@@ -538,7 +623,13 @@ export function planGraduate({
       'npx dsh-plugin-toolchain verify --dir . --unit --load',
       'npx dsh-plugin-publish-check check --dir . --pack',
     ],
-    recommendedCommand: `npx dsh-plugin-toolchain graduate ${resolvedSource.id} --name ${newPkgName} --dir ${JSON.stringify(destRoot)} --profile ${profile}`,
+    recommendedCommand: buildGraduateRecommendedCommand({
+      sourceDir,
+      resolvedSource,
+      newPkgName,
+      destRoot,
+      profile,
+    }),
     _writes: writes,
   }
 }

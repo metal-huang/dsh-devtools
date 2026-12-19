@@ -55,9 +55,11 @@ import {
   FALLBACK_PACKAGE_VERSIONS,
   applyTierBootstrap,
   getTierPackageSpec,
+  mergeKeyMap,
   planTierBootstrap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
+  resolveEffectiveE2eConfigName,
   resolveToolchainPackageVersions,
 } from './bootstrap.mjs'
 import { applyCreate, planCreate } from './project/create.mjs'
@@ -74,6 +76,7 @@ import {
   VERIFY_STATUSES,
   evaluatePluginDeclaredCompat,
   planVerification,
+  resolveE2eCliBin,
 } from './verify/plan.mjs'
 import { runVerify } from './verify/coordinator.mjs'
 import { createToolchainService } from './services/toolchain-service.mjs'
@@ -189,10 +192,12 @@ export {
   BOOTSTRAP_PROFILES,
   FALLBACK_PACKAGE_VERSIONS,
   getTierPackageSpec,
+  mergeKeyMap,
   planTierBootstrap,
   applyTierBootstrap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
+  resolveEffectiveE2eConfigName,
   resolveToolchainPackageVersions,
   planCreate,
   applyCreate,
@@ -208,6 +213,7 @@ export {
   VERIFY_STATUSES,
   evaluatePluginDeclaredCompat,
   planVerification,
+  resolveE2eCliBin,
   runVerify,
   createToolchainService,
   CONNECTION_ROUTES,
