@@ -18,23 +18,48 @@ function defaultTimeoutForStages(stages) {
   return 15_000
 }
 
-function waitForChildClose(child, fallbackMs = 3000) {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+function waitForClose(closePromise, isClosed, timeoutMs) {
+  if (isClosed()) return Promise.resolve(true)
   return new Promise((resolveWait) => {
-    const timer = setTimeout(resolveWait, fallbackMs)
+    const timer = setTimeout(() => resolveWait(false), timeoutMs)
     timer.unref?.()
-    child.once('close', () => {
+    closePromise.then(() => {
       clearTimeout(timer)
-      resolveWait()
+      resolveWait(true)
     })
   })
 }
 
-async function terminateWorkerAndAwaitClose(child) {
+function destroyWorkerStreams(child) {
   try {
-    await killProcessTree(child)
+    child.stdout?.destroy()
   } catch {}
-  await waitForChildClose(child, 3000)
+  try {
+    child.stderr?.destroy()
+  } catch {}
+  try {
+    child.disconnect?.()
+  } catch {}
+}
+
+async function terminateWorkerAndAwaitClose(child, closePromise, isClosed) {
+  if (!isClosed() && child.connected) {
+    try {
+      child.send({ type: 'cancel' })
+    } catch {}
+    await waitForClose(closePromise, isClosed, 1500)
+  }
+  // POSIX 始终对 detached 进程组做一次终态收口（空组即 ESRCH 立即返回），避免孙进程残留。
+  if (!isClosed() || process.platform !== 'win32') {
+    try {
+      await killProcessTree(child)
+    } catch {}
+  }
+  const settled = await waitForClose(closePromise, isClosed, 3000)
+  if (!settled) {
+    destroyWorkerStreams(child)
+    await waitForClose(closePromise, isClosed, 500)
+  }
 }
 
 function spawnVerifyWorker(task, { timeoutMs, signal }) {
@@ -46,6 +71,7 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
     const child = spawn(process.execPath, [WORKER_SCRIPT], {
       cwd: task.dir,
       windowsHide: true,
+      detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     })
     let stdout = ''
@@ -53,6 +79,14 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
     let ipcReport = null
     let settled = false
     let terminating = false
+    let closed = false
+    const isClosed = () => closed
+    const closePromise = new Promise((resolveClose) => {
+      child.once('close', (code) => {
+        closed = true
+        resolveClose(code)
+      })
+    })
 
     const finish = (err, value) => {
       if (settled) return
@@ -67,7 +101,7 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
       if (settled || terminating) return
       terminating = true
       clearTimeout(timer)
-      await terminateWorkerAndAwaitClose(child)
+      await terminateWorkerAndAwaitClose(child, closePromise, isClosed)
       finish(err)
     }
 
@@ -94,7 +128,7 @@ function spawnVerifyWorker(task, { timeoutMs, signal }) {
       if (stderr.length < 256 * 1024) stderr += chunk.toString('utf8')
     })
     child.once('error', (err) => finish(err))
-    child.once('close', (code) => {
+    closePromise.then((code) => {
       if (terminating) return
       if (ipcReport) {
         finish(null, ipcReport)

@@ -136,30 +136,43 @@ function applyOnePlanWrite(root, item, force) {
   return { rel: safeRel, written: true }
 }
 
+function assertExecutablePlan(plan, force) {
+  const hasWrites = Array.isArray(plan?._writes)
+  const expectedFiles = Array.isArray(plan?.files) ? plan.files.length : 0
+  if (!hasWrites || (expectedFiles > 0 && plan._writes.length === 0)) {
+    throw new Error(
+      'applyProjectPlan requires an executable plan with internal _writes (do not pass a public plan from toPublicProjectPlan)',
+    )
+  }
+  const conflicts = Array.isArray(plan.conflicts) ? plan.conflicts : []
+  if (conflicts.length > 0 && !force) {
+    const preview = conflicts
+      .slice(0, 5)
+      .map((c) => `${c.path}: ${c.reason}`)
+      .join('; ')
+    throw new Error(
+      `Project plan has ${conflicts.length} conflict(s) (pass --force to overwrite): ${preview}`,
+    )
+  }
+}
+
 /**
- * 落盘执行 ProjectPlan：dryRun=true 不写任何字节；存在冲突且未 force 时直接拒绝。
+ * 落盘执行 ExecutableProjectPlan：dryRun=true 不写任何字节；拒绝无 `_writes` 的公开只读计划，
+ * 存在冲突且未 force 时在创建任何目标目录前直接拒绝。
  */
 export function applyProjectPlan(plan, { dryRun = false, force = false } = {}) {
   const publicPlan = toPublicProjectPlan(plan)
   if (dryRun) {
     return { ...publicPlan, dryRun: true, applied: false, writtenFiles: [], preservedFiles: [] }
   }
-  if (plan.conflicts.length > 0 && !force) {
-    const preview = plan.conflicts
-      .slice(0, 5)
-      .map((c) => `${c.path}: ${c.reason}`)
-      .join('; ')
-    throw new Error(
-      `Project plan has ${plan.conflicts.length} conflict(s) (pass --force to overwrite): ${preview}`,
-    )
-  }
+  assertExecutablePlan(plan, force)
 
   const root = resolve(plan.target)
   mkdirSync(root, { recursive: true })
   const writtenFiles = []
   const preservedFiles = []
 
-  for (const item of plan._writes || []) {
+  for (const item of plan._writes) {
     const res = applyOnePlanWrite(root, item, force)
     if (res.written) writtenFiles.push(res.rel)
     else preservedFiles.push(res.rel)

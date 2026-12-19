@@ -197,49 +197,50 @@ function rewritePatchRowField(line, ctx) {
   return rewrittenId !== null ? rewrittenId : rewritePatchRowName(line, ctx)
 }
 
+function rewriteInsertBlockLine(line, indent, state, ctx) {
+  const dashMatch = /^(\s*-\s+)/.exec(line)
+  if (dashMatch) {
+    if (state.rowDashIndent === null) {
+      state.rowDashIndent = indent
+      state.rowFieldIndent = dashMatch[1].length
+    } else if (indent > state.rowDashIndent) {
+      return line
+    }
+    return rewritePatchRowField(line, ctx)
+  }
+  if (state.rowFieldIndent === null && /^\s*(?:id|name):/.test(line)) {
+    state.rowFieldIndent = indent
+  }
+  if (state.rowFieldIndent !== null && indent > state.rowFieldIndent) return line
+  return rewritePatchRowField(line, ctx)
+}
+
 /**
- * 结构化迁移 cordis.patch.yml 中的 `- insert:` 插件行身份（id / name）。
- * 严禁修改嵌套 `config:` 业务配置键（含嵌套对象与数组项）；未迁移或位于其他位置的旧引用交由残余扫描器显式报告。
+ * 结构化迁移 cordis.patch.yml 顶层 `- insert:` 插件行身份（id / name）。
+ * 仅在顶层操作缩进（topOpIndent）处切换 `- insert:` 块；嵌套在 `config:` 内的
+ * 对象、列表与 `- insert:` 均原样保留，交由残余扫描器显式报告。
  */
 function migrateCordisPatch(rawYaml, oldPkgName, newPkgName, newBundleId) {
   const rowIdMap = {}
   const lines = rawYaml.split(/\r?\n/)
-  let insertIndent = null
-  let rowDashIndent = null
-  let rowFieldIndent = null
+  let topOpIndent = null
+  let inInsert = false
+  const state = { rowDashIndent: null, rowFieldIndent: null }
   const ctx = { oldPkgName, newPkgName, newBundleId, rowIdMap }
   const updatedLines = lines.map((line) => {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) return line
     const indent = line.length - line.trimStart().length
-    if (/^-\s*insert:\s*(?:#.*)?$/.test(trimmed)) {
-      insertIndent = indent
-      rowDashIndent = null
-      rowFieldIndent = null
+    if (topOpIndent === null && /^-\s+[A-Za-z0-9_-]+:/.test(trimmed)) {
+      topOpIndent = indent
+    }
+    if (topOpIndent !== null && indent === topOpIndent && trimmed.startsWith('-')) {
+      inInsert = /^-\s*insert:\s*(?:#.*)?$/.test(trimmed)
+      state.rowDashIndent = null
+      state.rowFieldIndent = null
       return line
     }
-    if (insertIndent !== null && indent <= insertIndent && trimmed.startsWith('-')) {
-      insertIndent = null
-      rowDashIndent = null
-      rowFieldIndent = null
-      return line
-    }
-    if (insertIndent === null) return line
-    const dashMatch = /^(\s*-\s+)/.exec(line)
-    if (dashMatch) {
-      if (rowDashIndent === null) {
-        rowDashIndent = indent
-        rowFieldIndent = dashMatch[1].length
-      } else if (indent > rowDashIndent) {
-        return line
-      }
-      return rewritePatchRowField(line, ctx)
-    }
-    if (rowFieldIndent === null && /^\s*(?:id|name):/.test(line)) {
-      rowFieldIndent = indent
-    }
-    if (rowFieldIndent !== null && indent > rowFieldIndent) return line
-    return rewritePatchRowField(line, ctx)
+    return inInsert ? rewriteInsertBlockLine(line, indent, state, ctx) : line
   })
   return { content: updatedLines.join('\n'), rowIdMap }
 }
@@ -359,11 +360,12 @@ function buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences) {
 function resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd }) {
   if (sourceDir) {
     const abs = resolveTargetDir(sourceDir, { field: 'sourceDir', baseCwd, allowDefault: false })
-    return { dir: abs, id: prototypeId || abs.split(/[\\/]/).pop() }
+    return { dir: abs, id: prototypeId || abs.split(/[\\/]/).pop(), explicitWorkspaceDir: null }
   }
   if (!prototypeId) {
     throw new Error('graduate requires either a prototype <id> or --source <dir>')
   }
+  const hasExplicitWorkspace = typeof workspaceDir === 'string' && workspaceDir.trim().length > 0
   const ws = resolveTargetDir(workspaceDir, { field: 'workspaceDir', baseCwd, allowDefault: true })
   const safeId = String(prototypeId).trim()
   if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
@@ -375,7 +377,7 @@ function resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd 
       `Prototype "${safeId}" not found under ${join(ws, CREATED_PLUGINS_DIR)} (run \`graduate --list\` to discover prototypes)`,
     )
   }
-  return { dir, id: safeId }
+  return { dir, id: safeId, explicitWorkspaceDir: hasExplicitWorkspace ? ws : null }
 }
 
 function migratePrototypeFile(sf, { pkgBuilt, migratedPatch, oldPkgName, newPkgName, needles }) {
@@ -518,8 +520,17 @@ function buildGraduateRecommendedCommand({
   destRoot,
   profile,
 }) {
-  const sourceArg = sourceDir ? `--source ${JSON.stringify(resolvedSource.dir)}` : resolvedSource.id
-  return `npx dsh-plugin-toolchain graduate ${sourceArg} --name ${newPkgName} --dir ${JSON.stringify(destRoot)} --profile ${profile}`
+  const parts = ['npx dsh-plugin-toolchain graduate']
+  if (sourceDir) {
+    parts.push(`--source ${JSON.stringify(resolvedSource.dir)}`)
+  } else {
+    parts.push(resolvedSource.id)
+    if (resolvedSource.explicitWorkspaceDir) {
+      parts.push(`--workspace ${JSON.stringify(resolvedSource.explicitWorkspaceDir)}`)
+    }
+  }
+  parts.push(`--name ${newPkgName}`, `--dir ${JSON.stringify(destRoot)}`, `--profile ${profile}`)
+  return parts.join(' ')
 }
 
 /**

@@ -135,7 +135,7 @@ export function handleGraduateCommand(rest, io, { parseOptions, emitOutput }) {
   const res = applyGraduate({
     prototypeId: positionals[0],
     sourceDir: values.source,
-    workspaceDir: values.workspace || process.cwd(),
+    workspaceDir: values.workspace,
     targetDir: values.dir,
     name: values.name,
     profile: values.profile || 'minimal',

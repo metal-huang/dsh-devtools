@@ -17,6 +17,7 @@ import {
   planTierBootstrap,
   readBundledSkill,
   resolveEffectiveE2eConfigName,
+  toPublicProjectPlan,
 } from '../src/index.mjs'
 import { captureCli, withTempDir } from './_helpers.mjs'
 
@@ -341,6 +342,14 @@ describe('Graduate conflict safety & YAML/scripts preservation (P1-1, P1-2, P1-3
       assert.deepEqual(direct.writtenFiles, [])
       assert.deepEqual(direct.preservedFiles, ['client.js'])
       assert.equal(Buffer.compare(readFileSync(join(dest, 'client.js')), sentinelClient), 0)
+
+      // P1-R2-5: stripped public plan from toPublicProjectPlan must throw before creating target directory
+      const strippedDest = join(ws, 'must-not-be-created')
+      const strippedPlan = toPublicProjectPlan(
+        planCreate({ dir: strippedDest, name: 'dsh-stripped-demo', template: 'host-tool' }),
+      )
+      assert.throws(() => applyProjectPlan(strippedPlan), /_writes|public plan/i)
+      assert.equal(existsSync(strippedDest), false, 'must not create empty target dir')
     })
   })
 
@@ -396,6 +405,53 @@ describe('Graduate conflict safety & YAML/scripts preservation (P1-1, P1-2, P1-3
       assert.ok(patch.includes("            name: '@dsh-local/view-nested-2'"))
     })
   })
+
+  it('ignores nested - insert: inside config.items and still migrates the second sibling plugin row (P1-R2-3)', async () => {
+    await withTempDir('tc-grad-nested-insert-', (ws) => {
+      const oldPkg = '@dsh-local/view-dual'
+      seedPrototype(ws, 'dual', {
+        patchYaml: [
+          '- insert:',
+          `    - id: ${oldPkg}:first`,
+          `      name: '${oldPkg}'`,
+          '      config:',
+          '        items:',
+          '          - insert:',
+          `              - id: ${oldPkg}:inner`,
+          `                name: '${oldPkg}'`,
+          `    - id: ${oldPkg}:second`,
+          `      name: '${oldPkg}/sub'`,
+          '',
+        ].join('\n'),
+      })
+      const dest = join(ws, 'dsh-dual-out')
+      const plan = planGraduate({
+        prototypeId: 'dual',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-dual-out',
+      })
+      assert.equal(plan.ok, true)
+      assert.equal(plan.rowIdMap[`${oldPkg}:first`], 'dsh-dual-out:first')
+      assert.equal(plan.rowIdMap[`${oldPkg}:second`], 'dsh-dual-out:second')
+      assert.equal(plan.rowIdMap[`${oldPkg}:inner`], undefined)
+      assert.ok(plan.unresolvedReferences.some((u) => u.file === 'cordis.patch.yml'))
+
+      applyGraduate({
+        prototypeId: 'dual',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-dual-out',
+      })
+      const patch = readFileSync(join(dest, 'cordis.patch.yml'), 'utf8')
+      assert.ok(patch.includes('- id: dsh-dual-out:first'))
+      assert.ok(patch.includes("      name: 'dsh-dual-out'"))
+      assert.ok(patch.includes(`              - id: ${oldPkg}:inner`))
+      assert.ok(patch.includes(`                name: '${oldPkg}'`))
+      assert.ok(patch.includes('- id: dsh-dual-out:second'))
+      assert.ok(patch.includes("      name: 'dsh-dual-out/sub'"))
+    })
+  })
 })
 
 describe('Legacy E2E config preservation & recommendedCommand fidelity (P1-4 & P2-4)', () => {
@@ -445,7 +501,20 @@ describe('Legacy E2E config preservation & recommendedCommand fidelity (P1-4 & P
       assert.equal(existsSync(join(gradDest, 'e2e.config.mjs')), true)
       assert.equal(existsSync(join(gradDest, 'dsh-e2e.config.mjs')), false)
 
-      // 3. create recommendedCommand preserves --id and --slot
+      // 3. graduate with explicit workspaceDir preserves --workspace in recommendedCommand (P2-R2-1)
+      const wsGradPlan = planGraduate({
+        prototypeId: 'legacy-grad',
+        workspaceDir: ws,
+        targetDir: join(ws, 'dsh-ws-grad'),
+        name: 'dsh-ws-grad',
+        profile: 'minimal',
+      })
+      assert.ok(
+        wsGradPlan.recommendedCommand.includes(`--workspace ${JSON.stringify(ws)}`),
+        `expected --workspace in recommendedCommand: ${wsGradPlan.recommendedCommand}`,
+      )
+
+      // 4. create recommendedCommand preserves --id and --slot
       const createPlan = planCreate({
         dir: join(ws, 'slot-demo'),
         name: 'dsh-slot-demo',

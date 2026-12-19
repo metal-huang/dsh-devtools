@@ -70,19 +70,32 @@ export function summarizeReleaseReadiness(publish) {
   }
 }
 
+const WILD_TOKENS = new Set(['*', 'x', 'X'])
+
+function parseNumericOrWild(part) {
+  if (part === undefined || WILD_TOKENS.has(part)) return { ok: true, value: null }
+  return /^\d+$/.test(part) ? { ok: true, value: +part } : { ok: false, value: null }
+}
+
 function parseRangeVerToken(raw) {
   const clean = String(raw || '')
     .trim()
     .replace(/^v/i, '')
+    .replace(/\+[0-9A-Za-z.-]+$/, '')
   const [core, preText] = clean.split('-', 2)
   const parts = core.split('.')
-  if (parts.length < 1 || parts.length > 3 || parts.some((n) => !/^\d+$/.test(n))) return null
-  return {
-    major: +parts[0],
-    minor: parts[1] !== undefined ? +parts[1] : null,
-    patch: parts[2] !== undefined ? +parts[2] : null,
-    pre: preText ? preText.split('.') : [],
+  if (parts.length < 1 || parts.length > 3) return null
+  const parsed = [0, 1, 2].map((i) => parseNumericOrWild(parts[i]))
+  if (parsed.some((p) => !p.ok)) return null
+  const [major, minor, patch] = parsed.map((p) => p.value)
+  if (
+    (major === null && (minor !== null || patch !== null)) ||
+    (minor === null && patch !== null)
+  ) {
+    return null
   }
+  if (preText !== undefined && (patch === null || !/^[0-9A-Za-z.-]+$/.test(preText))) return null
+  return { major, minor, patch, pre: preText ? preText.split('.') : [] }
 }
 
 function makeTuple(major, minor = 0, patch = 0, pre = []) {
@@ -91,15 +104,46 @@ function makeTuple(major, minor = 0, patch = 0, pre = []) {
 
 function expandCaretUpperBound(p) {
   if (p.major > 0) return makeTuple(p.major + 1, 0, 0, ['0'])
-  const minor = p.minor ?? 0
-  if (minor > 0) return makeTuple(0, minor + 1, 0, ['0'])
-  return makeTuple(0, 0, (p.patch ?? 0) + 1, ['0'])
+  if (p.minor === null) return makeTuple(1, 0, 0, ['0'])
+  if (p.minor > 0) return makeTuple(0, p.minor + 1, 0, ['0'])
+  if (p.patch === null) return makeTuple(0, 1, 0, ['0'])
+  return makeTuple(0, 0, p.patch + 1, ['0'])
 }
 
 function expandTildeUpperBound(p) {
   return p.minor === null
     ? makeTuple(p.major + 1, 0, 0, ['0'])
     : makeTuple(p.major, p.minor + 1, 0, ['0'])
+}
+
+function expandEqualityComparator(p) {
+  if (p.major === null) return [{ op: '>=', v: makeTuple(0) }]
+  if (p.minor === null) {
+    return [
+      { op: '>=', v: makeTuple(p.major, 0, 0) },
+      { op: '<', v: makeTuple(p.major + 1, 0, 0, ['0']) },
+    ]
+  }
+  if (p.patch === null) {
+    return [
+      { op: '>=', v: makeTuple(p.major, p.minor, 0) },
+      { op: '<', v: makeTuple(p.major, p.minor + 1, 0, ['0']) },
+    ]
+  }
+  return [{ op: '=', v: makeTuple(p.major, p.minor, p.patch, p.pre) }]
+}
+
+function expandOrderedComparator(op, p) {
+  if (p.major === null) return op.includes('=') ? [{ op: '>=', v: makeTuple(0) }] : null
+  if (op === '>' && p.minor === null) return [{ op: '>=', v: makeTuple(p.major + 1, 0, 0) }]
+  if (op === '>' && p.patch === null) return [{ op: '>=', v: makeTuple(p.major, p.minor + 1, 0) }]
+  if (op === '<=' && p.minor === null) {
+    return [{ op: '<', v: makeTuple(p.major + 1, 0, 0, ['0']) }]
+  }
+  if (op === '<=' && p.patch === null) {
+    return [{ op: '<', v: makeTuple(p.major, p.minor + 1, 0, ['0']) }]
+  }
+  return [{ op, v: makeTuple(p.major, p.minor ?? 0, p.patch ?? 0, p.pre) }]
 }
 
 function expandRangeComparator(tok) {
@@ -109,20 +153,17 @@ function expandRangeComparator(tok) {
   const op = m[1] || '='
   const p = parseRangeVerToken(m[2])
   if (!p) return null
-  const low = makeTuple(p.major, p.minor ?? 0, p.patch ?? 0, p.pre)
-  if (op === '^') {
+  if (op === '=') return expandEqualityComparator(p)
+  if (op === '^' || op === '~') {
+    if (p.major === null) return [{ op: '>=', v: makeTuple(0) }]
+    const low = makeTuple(p.major, p.minor ?? 0, p.patch ?? 0, p.pre)
+    const hi = op === '^' ? expandCaretUpperBound(p) : expandTildeUpperBound(p)
     return [
       { op: '>=', v: low },
-      { op: '<', v: expandCaretUpperBound(p) },
+      { op: '<', v: hi },
     ]
   }
-  if (op === '~') {
-    return [
-      { op: '>=', v: low },
-      { op: '<', v: expandTildeUpperBound(p) },
-    ]
-  }
-  return [{ op, v: low }]
+  return expandOrderedComparator(op, p)
 }
 
 function testOneComparator(cur, comp) {

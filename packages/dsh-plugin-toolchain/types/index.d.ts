@@ -97,6 +97,7 @@ export interface AsyncCommandOptions {
   shell?: boolean
   replaceEnv?: boolean
   closeGraceMs?: number
+  detached?: boolean
 }
 
 export interface ResolvedCliInfo {
@@ -613,7 +614,19 @@ export interface UnresolvedIdentityReference {
   snippet: string
 }
 
-export interface ProjectPlan {
+export type PublicTierBootstrapPlan = Omit<
+  TierBootstrapResult,
+  'resolvedDir' | 'packageJsonPath'
+>
+
+export interface ProjectPlanWrite {
+  readonly path: string
+  readonly operation: 'create' | 'merge' | 'preserve'
+  readonly content: string | Buffer
+  readonly encoding?: 'buffer'
+}
+
+export interface PublicProjectPlan {
   ok: boolean
   kind: 'create' | 'graduate' | 'init'
   target: string
@@ -643,7 +656,13 @@ export interface ProjectPlan {
   preservedDevDependencies?: Record<string, string>
 }
 
-export interface ProjectPlanApplyResult extends ProjectPlan {
+export interface ExecutableProjectPlan extends PublicProjectPlan {
+  readonly _writes: readonly ProjectPlanWrite[]
+}
+
+export type ProjectPlan = PublicProjectPlan
+
+export interface ProjectPlanApplyResult extends PublicProjectPlan {
   dryRun: boolean
   applied: boolean
   writtenFiles?: string[]
@@ -697,19 +716,19 @@ export interface GraduateProjectOptions {
   baseCwd?: string | null
 }
 
-export function planCreate(options?: CreateProjectOptions): ProjectPlan
+export function planCreate(options?: CreateProjectOptions): ExecutableProjectPlan
 export function applyCreate(options?: CreateProjectOptions): ProjectPlanApplyResult
 export function listCreatedPrototypes(options?: {
   workspaceDir?: string
   baseCwd?: string | null
 }): PrototypeListingResult
-export function planGraduate(options?: GraduateProjectOptions): ProjectPlan
+export function planGraduate(options?: GraduateProjectOptions): ExecutableProjectPlan
 export function applyGraduate(options?: GraduateProjectOptions): ProjectPlanApplyResult
 export function applyProjectPlan(
-  plan: ProjectPlan,
+  plan: ExecutableProjectPlan,
   options?: { dryRun?: boolean; force?: boolean },
 ): ProjectPlanApplyResult
-export function toPublicProjectPlan<T extends ProjectPlan>(plan: T): Omit<T, '_writes'>
+export function toPublicProjectPlan<T extends PublicProjectPlan>(plan: T): Omit<T, '_writes'>
 export function validatePackageName(name: string): string
 
 export interface DeclaredCompatResult {
@@ -1051,7 +1070,9 @@ export interface ToolchainService {
     prototypeId?: string
     targetName?: string
     profile?: BootstrapProfile
-  }): ProjectPlan | (TierBootstrapResult & { ok: true; kind: 'init'; projectId: string; target: string })
+  }):
+    | PublicProjectPlan
+    | (PublicTierBootstrapPlan & { ok: true; kind: 'init'; projectId: string; target: string })
   planVerification(options?: {
     projectId: string
     stages?: VerifyStage[]

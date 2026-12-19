@@ -55,6 +55,18 @@ describe('Dev Verify (V0 static, V1 unit, V2 one-shot worker load probe + negati
       assert.equal(checkRange('>=0.3.0', '0.3.0-rc.4'), 'failed')
       assert.equal(checkRange('>=0.2.0 <0.2.5 || ^0.3.0', '0.3.1'), 'passed')
       assert.equal(checkRange('~0.3.0', '0.4.0'), 'failed')
+      // Incomplete-version SemVer comparators (P1-R2-4)
+      assert.equal(checkRange('0.3', '0.3.2'), 'passed')
+      assert.equal(checkRange('>0.3', '0.3.2'), 'failed')
+      assert.equal(checkRange('>0.3', '0.4.0'), 'passed')
+      assert.equal(checkRange('^0', '0.3.2'), 'passed')
+      assert.equal(checkRange('<=0.3', '0.3.9'), 'passed')
+      assert.equal(checkRange('<=0.3', '0.4.0'), 'failed')
+      assert.equal(checkRange('1', '1.5.0'), 'passed')
+      assert.equal(checkRange('1', '2.0.0'), 'failed')
+      assert.equal(checkRange('^0.0', '0.0.5'), 'passed')
+      assert.equal(checkRange('^0.0', '0.1.0'), 'failed')
+      assert.equal(checkRange('not-a-semver', '0.3.0'), 'unknown')
     })
   })
 
@@ -145,7 +157,7 @@ describe('Dev Verify (V0 static, V1 unit, V2 one-shot worker load probe + negati
       })
       const stubPath = writeStubDshCli(root, 'fake-dsh', {
         version: '0.3.0-rc.4',
-        dumpStdout: 'bundles:\n  - name: dsh-probe-demo\n    id: dsh-probe-demo:main',
+        dumpStdout: JSON.stringify([{ id: 'dsh-probe-demo:main', name: 'dsh-probe-demo' }]),
       })
 
       const report = await runVerify({
@@ -284,7 +296,7 @@ describe('Verify resilience: IPC stdout noise, disposer fail, V2 runtime & lock 
 
       const okStub = writeStubDshCli(root, 'dsh-ok', {
         version: '0.3.0-rc.4',
-        dumpStdout: 'bundles:\n  - name: dsh-noisy-demo\n    id: dsh-noisy-demo:main',
+        dumpStdout: '# == dsh-noisy-demo\n- id: dsh-noisy-demo:main\n  name: dsh-noisy-demo',
       })
       const failDumpStub = writeStubDshCli(root, 'dsh-fail-dump', {
         version: '0.3.0-rc.4',
@@ -351,6 +363,53 @@ describe('Verify resilience: IPC stdout noise, disposer fail, V2 runtime & lock 
         dispRep.results.load.layers.plugin.error,
         /Host disposer failed: disposer exploded/,
       )
+    })
+  })
+
+  it('enforces exact structural matching for V2 expectedRowFound on empty, lookalike, and unstructured dumps (P1-R2-1)', async () => {
+    await withTempDir('tc-exact-row-', async (root) => {
+      const dir = join(root, 'demo')
+      applyCreate({ dir, name: 'demo', template: 'host-tool', profile: 'minimal' })
+
+      // 1. Empty config array [] -> expectedRowFound=false, profileCheck=failed, V2=failed
+      const emptyStub = writeStubDshCli(root, 'dsh-empty', { dumpStdout: '[]' })
+      const emptyRep = await runVerify({ dir, stages: ['load'], dshCli: emptyStub })
+      assert.equal(emptyRep.ok, false)
+      assert.equal(emptyRep.status, 'failed')
+      assert.equal(emptyRep.results.load.status, 'failed')
+      assert.equal(emptyRep.results.load.layers.plugin.expectedRowFound, false)
+      assert.equal(emptyRep.results.load.layers.plugin.profileCheck.status, 'failed')
+
+      // 2. Lookalike package name demo-extra -> must NOT substring-match demo -> failed
+      const extraStub = writeStubDshCli(root, 'dsh-extra', {
+        dumpStdout: JSON.stringify([{ id: 'demo-extra:main', name: 'demo-extra' }]),
+      })
+      const extraRep = await runVerify({ dir, stages: ['load'], dshCli: extraStub })
+      assert.equal(extraRep.ok, false)
+      assert.equal(extraRep.status, 'failed')
+      assert.equal(extraRep.results.load.status, 'failed')
+      assert.equal(extraRep.results.load.layers.plugin.expectedRowFound, false)
+      assert.equal(extraRep.results.load.layers.plugin.profileCheck.status, 'failed')
+
+      // 3. Unstructured / non-plugin JSON {"ok":true} -> expectedRowFound='unknown', V2='partial', ok=false
+      const okObjStub = writeStubDshCli(root, 'dsh-ok-obj', { dumpStdout: '{"ok":true}' })
+      const okObjRep = await runVerify({ dir, stages: ['load'], dshCli: okObjStub })
+      assert.equal(okObjRep.ok, false)
+      assert.equal(okObjRep.status, 'partial')
+      assert.equal(okObjRep.results.load.status, 'partial')
+      assert.equal(okObjRep.results.load.layers.plugin.expectedRowFound, 'unknown')
+      assert.equal(okObjRep.results.load.layers.plugin.profileCheck.status, 'unknown')
+
+      // 4. Exact structured plugin row JSON -> expectedRowFound=true, V2=passed, ok=true
+      const exactStub = writeStubDshCli(root, 'dsh-exact', {
+        dumpStdout: JSON.stringify([{ id: 'demo:main', name: 'demo' }]),
+      })
+      const exactRep = await runVerify({ dir, stages: ['load'], dshCli: exactStub })
+      assert.equal(exactRep.ok, true)
+      assert.equal(exactRep.status, 'passed')
+      assert.equal(exactRep.results.load.status, 'passed')
+      assert.equal(exactRep.results.load.layers.plugin.expectedRowFound, true)
+      assert.equal(exactRep.results.load.layers.plugin.profileCheck.status, 'passed')
     })
   })
 
@@ -422,7 +481,7 @@ describe('Verify resilience: IPC stdout noise, disposer fail, V2 runtime & lock 
 
       const okStub = writeStubDshCli(root, 'dsh-timeout-ok', {
         version: '0.3.0-rc.4',
-        dumpStdout: 'bundles:\n  - name: dsh-lock-demo',
+        dumpStdout: JSON.stringify([{ id: 'dsh-lock-demo:main', name: 'dsh-lock-demo' }]),
       })
       writeFileSync(
         join(dir, 'index.js'),
