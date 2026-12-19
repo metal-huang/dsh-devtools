@@ -399,14 +399,17 @@ test('inspectPackageSecurity：识别安装钩子、原生编译触发器、高/
   }
 })
 
-test('checkPublish 对干净工作区包保持 0 error / 0 warn', () => {
+test('checkPublish 对干净工作区包保持 0 error 与 0 安全误报', () => {
   const pkgRoot = fileURLToPath(new URL('../../', import.meta.url))
   const dirs = readdirSync(pkgRoot, { withFileTypes: true }).filter((e) => e.isDirectory())
-  assert.equal(dirs.length, 13)
+  assert.equal(dirs.length, 14)
   for (const d of dirs) {
     const r = checkPublish(join(pkgRoot, d.name))
     assert.deepEqual(r.errors, [], `${d.name} 不应有 errors`)
-    assert.deepEqual(r.warnings, [], `${d.name} 不应有 warnings`)
+    assert.equal(r.security.risk, 'none', `${d.name} 不应有安全风险`)
+    assert.deepEqual(r.security.findings, [], `${d.name} 不应有安全 findings 误报`)
+    const expectedWarnings = d.name === 'dsh-plugin-toolchain' ? ['运行时 dependencies'] : []
+    assert.deepEqual(r.warnings, expectedWarnings, `${d.name} warnings 与预期不符`)
   }
 })
 

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="dsh-plugin-toolchain">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0e3a5c"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="164" height="164" rx="34" fill="url(#bg)"/>
+  <rect x="12" y="12" width="156" height="156" rx="30" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="2"/>
+  <!-- Protective hexagon / quality-gate shield -->
+  <path d="M90 28 L138 52 L138 98 C138 127 117 146 90 154 C63 146 42 127 42 98 L42 52 Z" fill="url(#shield)" stroke="url(#accent)" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Precision wrench / toolchain node -->
+  <path d="M68 74 L86 92 M95 83 L114 64" stroke="#e2e8f0" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="64" cy="70" r="10" fill="#0f172a" stroke="#38bdf8" stroke-width="4.5"/>
+  <circle cx="118" cy="60" r="9" fill="#0f172a" stroke="#34d399" stroke-width="4.5"/>
+  <!-- Verification checkmark -->
+  <path d="M68 106 L84 122 L116 88" fill="none" stroke="url(#accent)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

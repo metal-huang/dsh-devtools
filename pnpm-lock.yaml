@@ -110,6 +110,24 @@ importers:
 
   packages/dsh-plugin-testkit: {}
 
+  packages/dsh-plugin-toolchain:
+    dependencies:
+      dsh-plugin-compat:
+        specifier: ^0.2.13
+        version: link:../dsh-plugin-compat
+      dsh-plugin-diagnose:
+        specifier: ^0.2.13
+        version: link:../dsh-plugin-diagnose
+      dsh-plugin-gate-kit:
+        specifier: ^0.1.5
+        version: link:../dsh-plugin-gate-kit
+      dsh-plugin-publish-check:
+        specifier: ^0.2.0
+        version: link:../dsh-plugin-publish-check
+      dsh-plugin-repro:
+        specifier: ^0.1.5
+        version: link:../dsh-plugin-repro
+
   packages/dsh-plugin-ui-actions:
     dependencies:
       pixelmatch:
